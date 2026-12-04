@@ -108,13 +108,13 @@ void main() {
     await auth.createUser(
       name: 'Cashier',
       username: 'cashier',
-      password: 'cashier-password',
+      password: 'till-drawer-key',
       role: UserRole.cashier,
     );
     for (var i = 0; i < LoginThrottle.freeAttempts; i++) {
       await wrong();
     }
-    expect((await auth.login('cashier', 'cashier-password')).isOk, isTrue);
+    expect((await auth.login('cashier', 'till-drawer-key')).isOk, isTrue);
   });
 
   test('the wait is described without promising less than the real time', () {

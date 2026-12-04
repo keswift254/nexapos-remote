@@ -6,9 +6,11 @@ import '../../domain/entities/user_role.dart';
 import '../../domain/region/regions.dart';
 import '../../domain/services/auth_service.dart';
 import '../../domain/services/clock_health_service.dart';
+import '../../domain/services/password_rules.dart';
 import '../../domain/services/region_settings_service.dart';
 import '../../domain/services/session_service.dart';
 import '../region/region_picker.dart';
+import 'sign_in_kind_picker.dart';
 
 /// Shown once, on first launch, when no users exist yet. Unlike PHP's
 /// install SQL (which seeds a known admin@pos.local/admin123 row), a
@@ -27,6 +29,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
+  // PIN or password: the owner chooses for their own account.
+  SignInKind _signInKind = SignInKind.password;
   bool _submitting = false;
   String? _error;
 
@@ -52,7 +56,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (_passwordController.text != _confirmController.text) {
-      setState(() => _error = 'Passwords do not match.');
+      setState(() => _error = _signInKind == SignInKind.pin ? 'The PINs do not match.' : 'Passwords do not match.');
       return;
     }
 
@@ -66,6 +70,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           username: _usernameController.text,
           password: _passwordController.text,
           role: UserRole.admin,
+          signInKind: _signInKind,
         );
 
     await result.when(
@@ -128,18 +133,33 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a username' : null,
                   ),
                   const SizedBox(height: 12),
+                  SignInKindPicker(
+                    value: _signInKind,
+                    onChanged: (kind) => setState(() {
+                      _signInKind = kind;
+                      _passwordController.clear();
+                      _confirmController.clear();
+                    }),
+                  ),
+                  const SizedBox(height: 12),
                   TextFormField(
                     controller: _passwordController,
-                    decoration: const InputDecoration(labelText: 'Password'),
+                    decoration: InputDecoration(
+                      labelText: _signInKind == SignInKind.pin ? 'PIN' : 'Password',
+                      helperText: signInHelp(_signInKind),
+                    ),
                     obscureText: true,
-                    validator: (v) =>
-                        (v == null || v.length < 6) ? 'At least 6 characters' : null,
+                    keyboardType: signInKeyboard(_signInKind),
+                    inputFormatters: signInFormatters(_signInKind),
+                    validator: (v) => passwordProblem(v ?? '', kind: _signInKind, username: _usernameController.text),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _confirmController,
-                    decoration: const InputDecoration(labelText: 'Confirm password'),
+                    decoration: InputDecoration(labelText: _signInKind == SignInKind.pin ? 'Confirm PIN' : 'Confirm password'),
                     obscureText: true,
+                    keyboardType: signInKeyboard(_signInKind),
+                    inputFormatters: signInFormatters(_signInKind),
                   ),
                   const SizedBox(height: 24),
                   Text("Your shop's region", style: Theme.of(context).textTheme.titleSmall),

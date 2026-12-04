@@ -6,6 +6,7 @@ import '../../core/providers.dart';
 import '../../domain/entities/user.dart';
 import '../../domain/services/auth_service.dart';
 import '../../domain/services/license_service.dart';
+import '../../domain/services/password_rules.dart';
 
 class SupportRecoveryDialog extends ConsumerStatefulWidget {
   final String initialPassword;
@@ -70,11 +71,11 @@ class _SupportRecoveryState extends ConsumerState<SupportRecoveryDialog> {
         }
         final account = selected;
         if (account == null) throw StateError('Select the account to recover.');
-        if (newPassword.text.length < 8 ||
-            newPassword.text != confirmPassword.text) {
-          throw StateError(
-            'Enter matching passwords of at least 8 characters.',
-          );
+        // A PIN (4-8 digits) or a password (8+ characters with a letter), judged by what was typed.
+        final weak = passwordProblem(newPassword.text, kind: signInKindOf(newPassword.text), username: account.username);
+        if (weak != null) throw StateError(weak);
+        if (newPassword.text != confirmPassword.text) {
+          throw StateError('The two entries do not match.');
         }
         final result = await auth.resetUserPassword(account.id, newPassword.text);
         result.when(
@@ -161,6 +162,7 @@ class _SupportRecoveryState extends ConsumerState<SupportRecoveryDialog> {
               enabled: !busy,
               decoration: const InputDecoration(
                 labelText: 'New password (at least 8 characters)',
+                helperText: 'Or a PIN of $minPinLength to $maxPinLength digits.',
               ),
             ),
             TextField(

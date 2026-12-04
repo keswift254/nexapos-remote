@@ -149,4 +149,64 @@ void main() {
     expect(find.text('Incorrect username or password.'), findsOneWidget);
     expect(find.text('Admin'), findsNothing);
   });
+
+  // Security review 2026-11-26, finding 4, and the owner's choice (2026-12-04): whoever sets a sign-in chooses a PIN
+  // (4-8 digits) or a password (8+ characters with a letter); the obvious ones are refused with the reason, and nothing
+  // is created until the sign-in is acceptable.
+  testWidgets('the set-up screen offers a PIN or a password and refuses the obvious ones with the reason', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWith((ref) {
+            final db = AppDatabase(NativeDatabase.memory());
+            ref.onDispose(db.close);
+            return db;
+          }),
+          hasCachedLicenseProvider.overrideWith((ref) async => true),
+          currentPaymentCredentialsProvider.overrideWith((ref) async => _testCredentials),
+        ],
+        child: const NexaPosApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Your name'), 'Wanjiku');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Username'), 'wanjiku');
+    Future<void> trySecret(String field, String confirm, String secret) async {
+      await tester.enterText(find.widgetWithText(TextFormField, field), secret);
+      await tester.enterText(find.widgetWithText(TextFormField, confirm), secret);
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Create admin account'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Create admin account'));
+      await tester.pumpAndSettle();
+    }
+
+    // A password (the default).
+    await trySecret('Password', 'Confirm password', 'short1');
+    expect(find.text('A password must be at least 8 characters.'), findsOneWidget);
+    await trySecret('Password', 'Confirm password', '12345678');
+    expect(find.text('A password needs at least one letter. For numbers only, choose PIN.'), findsOneWidget);
+    await trySecret('Password', 'Confirm password', 'wanjiku2026');
+    expect(find.text('The password cannot contain the username.'), findsOneWidget);
+
+    // A PIN instead: the field takes digits only, at most 8.
+    await tester.tap(find.text('PIN'));
+    await tester.pumpAndSettle();
+    await trySecret('PIN', 'Confirm PIN', '1234');
+    expect(find.text('That PIN is too easy to guess (like 1234 or 0000). Choose another.'), findsOneWidget);
+    await trySecret('PIN', 'Confirm PIN', '258');
+    expect(find.text('A PIN must be 4 to 8 digits.'), findsOneWidget);
+    expect(find.text('Set up NexaPOS'), findsOneWidget, reason: 'no account may be created with a refused sign-in');
+
+    await trySecret('PIN', 'Confirm PIN', '2580');
+    expect(find.text('Set up NexaPOS'), findsNothing);
+
+    // The owner signs back in with the PIN.
+    await tester.tap(find.byIcon(Icons.logout));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Username'), 'wanjiku');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Password'), '2580');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Incorrect username or password.'), findsNothing);
+    expect(find.byIcon(Icons.logout), findsOneWidget, reason: 'signed in with the PIN');
+  });
 }

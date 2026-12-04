@@ -49,11 +49,11 @@ void main() {
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Password'),
-        'ownerpass',
+        'mango-tree-7',
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Confirm password'),
-        'ownerpass',
+        'mango-tree-7',
       );
       await tester.ensureVisible(
         find.widgetWithText(FilledButton, 'Create admin account'),
