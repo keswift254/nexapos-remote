@@ -126,7 +126,7 @@ final class DashboardChangeTickerProvider
 }
 
 String _$dashboardChangeTickerHash() =>
-    r'16c747b73a10549b5e2c4133c40e17b19ba49c6e';
+    r'2445e1f49b7bbc0a2287e2ae9620326c1ea1a464';
 
 @ProviderFor(dashboardData)
 final dashboardDataProvider = DashboardDataProvider._();

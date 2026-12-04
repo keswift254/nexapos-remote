@@ -21,7 +21,17 @@ abstract class SaleItem with _$SaleItem {
     required Money lineTotal,
     // Refund lines only: the line of the original sale this one gives back.
     String? refundOfItemId,
+    // Chemist features: a line sold by the pack - quantity counts packs of packUnits single units each (null on a line
+    // of single units).
+    String? packName,
+    int? packUnits,
   }) = _SaleItem;
 
   const SaleItem._();
+
+  /// Single units this line moved (a refund line's quantity is negative, and so is this).
+  int get units => quantity * (packUnits ?? 1);
+
+  /// "Strip (10)" for a pack line, null for single units.
+  String? get packLabel => packName == null ? null : '$packName (${packUnits ?? 1})';
 }

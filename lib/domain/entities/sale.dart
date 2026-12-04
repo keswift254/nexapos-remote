@@ -30,12 +30,18 @@ abstract class Sale with _$Sale {
     // Refunds only - see SalesTable.refundOfSaleId. Null on every ordinary sale.
     String? refundOfSaleId,
     String? refundReason,
+    // Chemist features: the prescription a prescription-only medicine was sold on (null on every other sale).
+    String? patientName,
+    String? prescriberName,
+    String? prescriptionNumber,
   }) = _Sale;
 
   const Sale._();
 
   /// A refund is its own sale row with negative amounts (saleType 'refund').
   bool get isRefund => saleType == 'refund';
+
+  bool get hasPrescription => (prescriptionNumber ?? '').isNotEmpty;
 
   bool get isPaid => status == 'paid';
 

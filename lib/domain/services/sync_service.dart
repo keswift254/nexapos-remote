@@ -13,6 +13,8 @@ import '../../data/sync/platform_sync_gateway.dart';
 import '../../data/sync/server_reachability.dart';
 import '../../data/sync/sync_table_registry.dart';
 import '../../data/payments/platform_onboarding_gateway.dart';
+import '../entities/product_pack.dart';
+import 'stock_service.dart' show isExpiryDate;
 import 'paystack_credentials_service.dart';
 import 'license_service.dart';
 
@@ -1623,6 +1625,94 @@ class SyncService {
       received += result.changes.length;
       _progress('Receiving newer shop changes', completed: received);
       if (!result.hasMore) break;
+    }
+    await _fillInChemistFieldsOnce(baseUrl, apiKey);
+  }
+
+  static const _chemistFieldsFilledFlag = 'chemist_fields_filled';
+
+  /// Chemist features (1.0.100), once per till: a till that ran an older version while other tills used the features
+  /// dropped the fields from everything it pulled, and nothing makes the shop send those rows again. So it asks the shop
+  /// once what it knows and fills in what it does not have. Until the shop server can answer (an older one) or while
+  /// the internet is down, it is simply asked again on the next sync - nothing else waits for it.
+  Future<void> _fillInChemistFieldsOnce(String baseUrl, String apiKey) async {
+    final done = await _db
+        .customSelect("SELECT 1 FROM local_safety_state WHERE id = '$_chemistFieldsFilledFlag'")
+        .get();
+    if (done.isNotEmpty) return;
+    try {
+      for (final table in chemistPayloadKeys.keys) {
+        var after = 0;
+        while (true) {
+          final page = await _gateway.chemistFields(baseUrl: baseUrl, apiKey: apiKey, table: table, after: after);
+          await fillInChemistFields(table, page.records);
+          final next = page.next;
+          if (next == null || next <= after) break;
+          after = next;
+        }
+      }
+    } on Object {
+      return;
+    }
+    await _db.customStatement(
+      "INSERT OR REPLACE INTO local_safety_state(id, value) VALUES('$_chemistFieldsFilledFlag', '1')",
+    );
+  }
+
+  /// Writes what the shop knows of [table]'s Chemist features fields ([records]: an id and the fields that are set)
+  /// into this till's rows that do not have them (NULL) - never over a value the till has, and not as an edit of its
+  /// own: no new change number and the row's time unchanged, so nothing is sent back. A value of the wrong kind is
+  /// skipped.
+  Future<void> fillInChemistFields(String table, List<Map<String, dynamic>> records) async {
+    final keys = chemistPayloadKeys[table];
+    if (keys == null || records.isEmpty) return;
+    await _db.applyingShopChanges(() => _db.keepingUpdatedAt(() async {
+          for (final record in records) {
+            final id = record['id'];
+            if (id is! String || id.isEmpty) continue;
+            for (final key in keys) {
+              final value = _chemistColumnValue(key, record[key]);
+              if (value == null) continue;
+              final column = _chemistColumns[key]!;
+              await _db.customStatement(
+                'UPDATE "$table" SET "$column" = ? WHERE id = ? AND "$column" IS NULL',
+                [value, id],
+              );
+            }
+          }
+        }));
+  }
+
+  static const _chemistColumns = {
+    'prescriptionOnly': 'prescription_only',
+    'packs': 'packs',
+    'patientName': 'patient_name',
+    'prescriberName': 'prescriber_name',
+    'prescriptionNumber': 'prescription_number',
+    'packName': 'pack_name',
+    'packUnits': 'pack_units',
+    'batchNumber': 'batch_number',
+    'expiryDate': 'expiry_date',
+    'chemistFeatures': 'chemist_features',
+    'expiryWarningDays': 'expiry_warning_days',
+  };
+
+  /// [value] as the column stores it, or null when it is not a value of the right kind for [key].
+  static Object? _chemistColumnValue(String key, Object? value) {
+    switch (key) {
+      case 'prescriptionOnly':
+      case 'chemistFeatures':
+        return value is bool ? (value ? 1 : 0) : null;
+      case 'packUnits':
+        return value is int && value >= 2 && value <= ProductPack.maxUnits ? value : null;
+      case 'expiryWarningDays':
+        return value is int && value >= 1 && value <= 3650 ? value : null;
+      case 'expiryDate':
+        return value is String && isExpiryDate(value) ? value : null;
+      case 'packs':
+        return value is String && value.length <= 20000 ? value : null;
+      default:
+        return value is String && value.trim().isNotEmpty && value.length <= 200 ? value : null;
     }
   }
 

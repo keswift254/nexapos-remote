@@ -42,4 +42,10 @@ class Sales extends Table with SyncedColumns {
   // refunded typed; both are null on every ordinary sale.
   TextColumn get refundOfSaleId => text().nullable()();
   TextColumn get refundReason => text().nullable()();
+
+  // Chemist features: a sale with a prescription-only medicine records the prescription it was sold on (the
+  // Prescription register report). Null on every other sale.
+  TextColumn get patientName => text().nullable()();
+  TextColumn get prescriberName => text().nullable()();
+  TextColumn get prescriptionNumber => text().nullable()();
 }

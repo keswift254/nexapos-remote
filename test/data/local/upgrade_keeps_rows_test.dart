@@ -95,6 +95,56 @@ void main() {
     }
   });
 
+  test('a database from before Chemist features (1.0.99) gains their columns, empty, and nothing else changes',
+      () async {
+    const chemistColumns = {
+      'products': ['prescription_only', 'packs'],
+      'stock_movements': ['batch_number', 'expiry_date'],
+      'sales': ['patient_name', 'prescriber_name', 'prescription_number'],
+      'sale_items': ['pack_name', 'pack_units'],
+      'business_settings': ['chemist_features', 'expiry_warning_days'],
+    };
+    final before = read();
+    // As 1.0.99 left it: schema 6, none of the chemist columns.
+    final db = raw.sqlite3.open(file.path);
+    for (final entry in chemistColumns.entries) {
+      for (final column in entry.value) {
+        db.execute('ALTER TABLE "${entry.key}" DROP COLUMN "$column"');
+      }
+    }
+    db.execute('PRAGMA user_version = 6');
+    db.close();
+
+    await open();
+
+    // Every record exactly as 1.0.99 had it (the chemist columns aside: 1.0.99 had none).
+    List<Map<String, Object?>>? withoutChemist(String table, List<Map<String, Object?>>? rows) => rows == null
+        ? null
+        : [
+            for (final row in rows)
+              {...row}..removeWhere((column, _) => chemistColumns[table]?.contains(column) ?? false),
+          ];
+    final after = read();
+    for (final table in before.keys) {
+      expect(withoutChemist(table, after[table]), withoutChemist(table, before[table]),
+          reason: 'the update changed $table');
+    }
+    final check = raw.sqlite3.open(file.path);
+    try {
+      expect(check.select('PRAGMA user_version').single.values.single, 7);
+      for (final entry in chemistColumns.entries) {
+        final columns = {for (final row in check.select('PRAGMA table_info("${entry.key}")')) row['name']};
+        expect(columns, containsAll(entry.value), reason: entry.key);
+        for (final column in entry.value) {
+          expect(check.select('SELECT COUNT(*) AS n FROM "${entry.key}" WHERE "$column" IS NOT NULL').single['n'], 0,
+              reason: '${entry.key}.$column');
+        }
+      }
+    } finally {
+      check.close();
+    }
+  });
+
   test('opening the app again (a restart, an update of the same version) leaves every record as it was', () async {
     final before = read();
     await open();

@@ -47,6 +47,8 @@ class _Settings implements BusinessSettingsRepository {
   );
   @override
   Future<void> update(BusinessSettings settings) async {}
+  @override
+  Future<void> updateChemistFeatures({required bool enabled, required int expiryWarningDays}) async {}
 }
 
 class _Sound implements SupportSound {

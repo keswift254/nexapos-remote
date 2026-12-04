@@ -50,6 +50,9 @@ class SaleRepositoryImpl implements SaleRepository {
         cashReceived: row.cashReceivedCents == null ? null : Money(row.cashReceivedCents!),
         refundOfSaleId: row.refundOfSaleId,
         refundReason: row.refundReason,
+        patientName: row.patientName,
+        prescriberName: row.prescriberName,
+        prescriptionNumber: row.prescriptionNumber,
       );
 
   @override
@@ -80,6 +83,9 @@ class SaleRepositoryImpl implements SaleRepository {
         cashReceivedCents: Value(sale.cashReceived?.cents),
         refundOfSaleId: Value(sale.refundOfSaleId),
         refundReason: Value(sale.refundReason),
+        patientName: Value(sale.patientName),
+        prescriberName: Value(sale.prescriberName),
+        prescriptionNumber: Value(sale.prescriptionNumber),
         createdAt: now,
         updatedAt: now,
         localRev: rev,

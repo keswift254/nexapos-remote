@@ -23,4 +23,9 @@ class SaleItems extends Table with SyncedColumns {
   // the ORIGINAL sale it gives back, so what is still refundable can be worked out
   // exactly (names and prices repeat, ids do not). Null on every ordinary sale line.
   TextColumn get refundOfItemId => text().nullable()();
+
+  // Chemist features: a line sold by the pack ("2 x Strip (10)"): quantity counts packs, unitPriceCents is the pack's
+  // price, costPriceCents a pack's cost, and the stock moved is quantity x packUnits. Null on a line of single units.
+  TextColumn get packName => text().nullable()();
+  IntColumn get packUnits => integer().nullable()();
 }

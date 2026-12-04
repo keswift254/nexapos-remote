@@ -64,7 +64,7 @@ final class ReceiptDataProvider
   }
 }
 
-String _$receiptDataHash() => r'99a2f91f2e5bebd48fd3190955cec529dfb7b7d2';
+String _$receiptDataHash() => r'd78b396412ac70ec1587cb9b6b9a6de7f3b13527';
 
 final class ReceiptDataFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<ReceiptData>, String> {

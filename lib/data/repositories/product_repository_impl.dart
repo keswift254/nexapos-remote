@@ -47,6 +47,8 @@ class ProductRepositoryImpl implements ProductRepository {
         stockQty: row.stockQty,
         reorderLevel: row.reorderLevel,
         status: row.status,
+        prescriptionOnly: row.prescriptionOnly ?? false,
+        packs: ProductPack.listFromColumn(row.packs),
       );
 
   @override
@@ -99,6 +101,10 @@ class ProductRepositoryImpl implements ProductRepository {
         stockQty: const Value(0),
         reorderLevel: Value(product.reorderLevel),
         status: Value(product.status),
+        // Chemist features: stored only when set. Unset stays NULL - "not known" - and is left out of what this till sends
+        // (see sync_table_registry.dart), the same as a product made before the feature.
+        prescriptionOnly: product.prescriptionOnly ? const Value(true) : const Value.absent(),
+        packs: product.packs.isEmpty ? const Value.absent() : Value(ProductPack.listToColumn(product.packs)),
         createdAt: now,
         updatedAt: now,
         localRev: rev,
@@ -113,6 +119,13 @@ class ProductRepositoryImpl implements ProductRepository {
     await _db.transaction(() async {
       final now = _clock.now().toIso8601String();
       final rev = await _syncMeta.nextLocalRev();
+      // Chemist features: written only when this edit changes them. A till that ran an older version while another till
+      // marked the product keeps them as NULL ("not known") until it fills them in from the shop; a price change made
+      // here meanwhile must not send "not prescription-only, no packs" over the shop's real values. A change the user
+      // makes is written as it is - false, or "[]" for no packs - so that it reaches every till.
+      final stored = await _dao.findById(product.id);
+      final changesPrescription = stored == null || (stored.prescriptionOnly ?? false) != product.prescriptionOnly;
+      final changesPacks = stored == null || !_samePacks(ProductPack.listFromColumn(stored.packs), product.packs);
       await _dao.updateProduct(
         product.id,
         ProductsCompanion(
@@ -126,12 +139,22 @@ class ProductRepositoryImpl implements ProductRepository {
           costPriceCents: Value(product.costPrice.cents),
           reorderLevel: Value(product.reorderLevel),
           status: Value(product.status),
+          prescriptionOnly: changesPrescription ? Value(product.prescriptionOnly) : const Value.absent(),
+          packs: changesPacks ? Value(ProductPack.listToColumn(product.packs)) : const Value.absent(),
           updatedAt: Value(now),
           localRev: Value(rev),
           // stockQty deliberately omitted - see class doc comment.
         ),
       );
     });
+  }
+
+  static bool _samePacks(List<ProductPack> a, List<ProductPack> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   @override

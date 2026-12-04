@@ -1,5 +1,8 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import '../../core/utils/money.dart';
+import 'product_pack.dart';
+
+export 'product_pack.dart';
 
 part 'product.freezed.dart';
 
@@ -18,6 +21,9 @@ abstract class Product with _$Product {
     required int stockQty,
     required int reorderLevel,
     required String status,
+    // Chemist features (1.0.100): see products_table.dart.
+    @Default(false) bool prescriptionOnly,
+    @Default(<ProductPack>[]) List<ProductPack> packs,
   }) = _Product;
 
   const Product._();
@@ -32,4 +38,13 @@ abstract class Product with _$Product {
       : retailPrice;
 
   bool get isLowStock => stockQty <= reorderLevel;
+
+  /// The pack of this product called [name], or null (also for a pack it no longer has).
+  ProductPack? packNamed(String? name) {
+    if (name == null) return null;
+    for (final pack in packs) {
+      if (pack.name == name) return pack;
+    }
+    return null;
+  }
 }

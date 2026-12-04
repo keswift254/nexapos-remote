@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$CartItem {
 
- String? get productId; String get name; Money get unitPrice; Money get costPrice; int get quantity; Money? get retailPrice; Money? get wholesalePrice;
+ String? get productId; String get name; Money get unitPrice; Money get costPrice; int get quantity; Money? get retailPrice; Money? get wholesalePrice; String? get packName; int? get packUnits;
 /// Create a copy of CartItem
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +27,20 @@ $CartItemCopyWith<CartItem> get copyWith => _$CartItemCopyWithImpl<CartItem>(thi
 @override
 bool operator ==(Object other) {
   final _this = this as CartItem;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is CartItem&&(identical(other.productId, _this.productId) || other.productId == _this.productId)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.unitPrice, _this.unitPrice) || other.unitPrice == _this.unitPrice)&&(identical(other.costPrice, _this.costPrice) || other.costPrice == _this.costPrice)&&(identical(other.quantity, _this.quantity) || other.quantity == _this.quantity)&&(identical(other.retailPrice, _this.retailPrice) || other.retailPrice == _this.retailPrice)&&(identical(other.wholesalePrice, _this.wholesalePrice) || other.wholesalePrice == _this.wholesalePrice));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is CartItem&&(identical(other.productId, _this.productId) || other.productId == _this.productId)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.unitPrice, _this.unitPrice) || other.unitPrice == _this.unitPrice)&&(identical(other.costPrice, _this.costPrice) || other.costPrice == _this.costPrice)&&(identical(other.quantity, _this.quantity) || other.quantity == _this.quantity)&&(identical(other.retailPrice, _this.retailPrice) || other.retailPrice == _this.retailPrice)&&(identical(other.wholesalePrice, _this.wholesalePrice) || other.wholesalePrice == _this.wholesalePrice)&&(identical(other.packName, _this.packName) || other.packName == _this.packName)&&(identical(other.packUnits, _this.packUnits) || other.packUnits == _this.packUnits));
 }
 
 
 @override
 int get hashCode {
   final _this = this as CartItem;
-  return Object.hash(runtimeType,_this.productId,_this.name,_this.unitPrice,_this.costPrice,_this.quantity,_this.retailPrice,_this.wholesalePrice);
+  return Object.hash(runtimeType,_this.productId,_this.name,_this.unitPrice,_this.costPrice,_this.quantity,_this.retailPrice,_this.wholesalePrice,_this.packName,_this.packUnits);
 }
 
 @override
 String toString() {
   final _this = this as CartItem;
-  return 'CartItem(productId: ${_this.productId}, name: ${_this.name}, unitPrice: ${_this.unitPrice}, costPrice: ${_this.costPrice}, quantity: ${_this.quantity}, retailPrice: ${_this.retailPrice}, wholesalePrice: ${_this.wholesalePrice})';
+  return 'CartItem(productId: ${_this.productId}, name: ${_this.name}, unitPrice: ${_this.unitPrice}, costPrice: ${_this.costPrice}, quantity: ${_this.quantity}, retailPrice: ${_this.retailPrice}, wholesalePrice: ${_this.wholesalePrice}, packName: ${_this.packName}, packUnits: ${_this.packUnits})';
 }
 
 
@@ -51,7 +51,7 @@ abstract mixin class $CartItemCopyWith<$Res>  {
   factory $CartItemCopyWith(CartItem value, $Res Function(CartItem) _then) = _$CartItemCopyWithImpl;
 @useResult
 $Res call({
- String? productId, String name, Money unitPrice, Money costPrice, int quantity, Money? retailPrice, Money? wholesalePrice
+ String? productId, String name, Money unitPrice, Money costPrice, int quantity, Money? retailPrice, Money? wholesalePrice, String? packName, int? packUnits
 });
 
 
@@ -68,7 +68,7 @@ class _$CartItemCopyWithImpl<$Res>
 
 /// Create a copy of CartItem
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? productId = freezed,Object? name = null,Object? unitPrice = null,Object? costPrice = null,Object? quantity = null,Object? retailPrice = freezed,Object? wholesalePrice = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? productId = freezed,Object? name = null,Object? unitPrice = null,Object? costPrice = null,Object? quantity = null,Object? retailPrice = freezed,Object? wholesalePrice = freezed,Object? packName = freezed,Object? packUnits = freezed,}) {
   return _then(CartItem(
 productId: freezed == productId ? _self.productId : productId // ignore: cast_nullable_to_non_nullable
 as String?,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -77,7 +77,9 @@ as Money,costPrice: null == costPrice ? _self.costPrice : costPrice // ignore: c
 as Money,quantity: null == quantity ? _self.quantity : quantity // ignore: cast_nullable_to_non_nullable
 as int,retailPrice: freezed == retailPrice ? _self.retailPrice : retailPrice // ignore: cast_nullable_to_non_nullable
 as Money?,wholesalePrice: freezed == wholesalePrice ? _self.wholesalePrice : wholesalePrice // ignore: cast_nullable_to_non_nullable
-as Money?,
+as Money?,packName: freezed == packName ? _self.packName : packName // ignore: cast_nullable_to_non_nullable
+as String?,packUnits: freezed == packUnits ? _self.packUnits : packUnits // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 
@@ -162,10 +164,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String? productId,  String name,  Money unitPrice,  Money costPrice,  int quantity,  Money? retailPrice,  Money? wholesalePrice)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String? productId,  String name,  Money unitPrice,  Money costPrice,  int quantity,  Money? retailPrice,  Money? wholesalePrice,  String? packName,  int? packUnits)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _CartItem() when $default != null:
-return $default(_that.productId,_that.name,_that.unitPrice,_that.costPrice,_that.quantity,_that.retailPrice,_that.wholesalePrice);case _:
+return $default(_that.productId,_that.name,_that.unitPrice,_that.costPrice,_that.quantity,_that.retailPrice,_that.wholesalePrice,_that.packName,_that.packUnits);case _:
   return orElse();
 
 }
@@ -183,10 +185,10 @@ return $default(_that.productId,_that.name,_that.unitPrice,_that.costPrice,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String? productId,  String name,  Money unitPrice,  Money costPrice,  int quantity,  Money? retailPrice,  Money? wholesalePrice)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String? productId,  String name,  Money unitPrice,  Money costPrice,  int quantity,  Money? retailPrice,  Money? wholesalePrice,  String? packName,  int? packUnits)  $default,) {final _that = this;
 switch (_that) {
 case _CartItem():
-return $default(_that.productId,_that.name,_that.unitPrice,_that.costPrice,_that.quantity,_that.retailPrice,_that.wholesalePrice);case _:
+return $default(_that.productId,_that.name,_that.unitPrice,_that.costPrice,_that.quantity,_that.retailPrice,_that.wholesalePrice,_that.packName,_that.packUnits);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -203,10 +205,10 @@ return $default(_that.productId,_that.name,_that.unitPrice,_that.costPrice,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String? productId,  String name,  Money unitPrice,  Money costPrice,  int quantity,  Money? retailPrice,  Money? wholesalePrice)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String? productId,  String name,  Money unitPrice,  Money costPrice,  int quantity,  Money? retailPrice,  Money? wholesalePrice,  String? packName,  int? packUnits)?  $default,) {final _that = this;
 switch (_that) {
 case _CartItem() when $default != null:
-return $default(_that.productId,_that.name,_that.unitPrice,_that.costPrice,_that.quantity,_that.retailPrice,_that.wholesalePrice);case _:
+return $default(_that.productId,_that.name,_that.unitPrice,_that.costPrice,_that.quantity,_that.retailPrice,_that.wholesalePrice,_that.packName,_that.packUnits);case _:
   return null;
 
 }
@@ -218,7 +220,7 @@ return $default(_that.productId,_that.name,_that.unitPrice,_that.costPrice,_that
 
 
 class _CartItem extends CartItem {
-  const _CartItem({this.productId, required this.name, required this.unitPrice, required this.costPrice, required this.quantity, this.retailPrice, this.wholesalePrice}): super._();
+  const _CartItem({this.productId, required this.name, required this.unitPrice, required this.costPrice, required this.quantity, this.retailPrice, this.wholesalePrice, this.packName, this.packUnits}): super._();
   
 
 @override final  String? productId;
@@ -228,6 +230,8 @@ class _CartItem extends CartItem {
 @override final  int quantity;
 @override final  Money? retailPrice;
 @override final  Money? wholesalePrice;
+@override final  String? packName;
+@override final  int? packUnits;
 
 /// Create a copy of CartItem
 /// with the given fields replaced by the non-null parameter values.
@@ -239,18 +243,18 @@ _$CartItemCopyWith<_CartItem> get copyWith => __$CartItemCopyWithImpl<_CartItem>
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _CartItem&&(identical(other.productId, productId) || other.productId == productId)&&(identical(other.name, name) || other.name == name)&&(identical(other.unitPrice, unitPrice) || other.unitPrice == unitPrice)&&(identical(other.costPrice, costPrice) || other.costPrice == costPrice)&&(identical(other.quantity, quantity) || other.quantity == quantity)&&(identical(other.retailPrice, retailPrice) || other.retailPrice == retailPrice)&&(identical(other.wholesalePrice, wholesalePrice) || other.wholesalePrice == wholesalePrice));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _CartItem&&(identical(other.productId, productId) || other.productId == productId)&&(identical(other.name, name) || other.name == name)&&(identical(other.unitPrice, unitPrice) || other.unitPrice == unitPrice)&&(identical(other.costPrice, costPrice) || other.costPrice == costPrice)&&(identical(other.quantity, quantity) || other.quantity == quantity)&&(identical(other.retailPrice, retailPrice) || other.retailPrice == retailPrice)&&(identical(other.wholesalePrice, wholesalePrice) || other.wholesalePrice == wholesalePrice)&&(identical(other.packName, packName) || other.packName == packName)&&(identical(other.packUnits, packUnits) || other.packUnits == packUnits));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,productId,name,unitPrice,costPrice,quantity,retailPrice,wholesalePrice);
+    return Object.hash(runtimeType,productId,name,unitPrice,costPrice,quantity,retailPrice,wholesalePrice,packName,packUnits);
 }
 
 @override
 String toString() {
-    return 'CartItem(productId: $productId, name: $name, unitPrice: $unitPrice, costPrice: $costPrice, quantity: $quantity, retailPrice: $retailPrice, wholesalePrice: $wholesalePrice)';
+    return 'CartItem(productId: $productId, name: $name, unitPrice: $unitPrice, costPrice: $costPrice, quantity: $quantity, retailPrice: $retailPrice, wholesalePrice: $wholesalePrice, packName: $packName, packUnits: $packUnits)';
 }
 
 
@@ -261,7 +265,7 @@ abstract mixin class _$CartItemCopyWith<$Res> implements $CartItemCopyWith<$Res>
   factory _$CartItemCopyWith(_CartItem value, $Res Function(_CartItem) _then) = __$CartItemCopyWithImpl;
 @override @useResult
 $Res call({
- String? productId, String name, Money unitPrice, Money costPrice, int quantity, Money? retailPrice, Money? wholesalePrice
+ String? productId, String name, Money unitPrice, Money costPrice, int quantity, Money? retailPrice, Money? wholesalePrice, String? packName, int? packUnits
 });
 
 
@@ -278,7 +282,7 @@ class __$CartItemCopyWithImpl<$Res>
 
 /// Create a copy of CartItem
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? productId = freezed,Object? name = null,Object? unitPrice = null,Object? costPrice = null,Object? quantity = null,Object? retailPrice = freezed,Object? wholesalePrice = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? productId = freezed,Object? name = null,Object? unitPrice = null,Object? costPrice = null,Object? quantity = null,Object? retailPrice = freezed,Object? wholesalePrice = freezed,Object? packName = freezed,Object? packUnits = freezed,}) {
   return _then(_CartItem(
 productId: freezed == productId ? _self.productId : productId // ignore: cast_nullable_to_non_nullable
 as String?,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -287,7 +291,9 @@ as Money,costPrice: null == costPrice ? _self.costPrice : costPrice // ignore: c
 as Money,quantity: null == quantity ? _self.quantity : quantity // ignore: cast_nullable_to_non_nullable
 as int,retailPrice: freezed == retailPrice ? _self.retailPrice : retailPrice // ignore: cast_nullable_to_non_nullable
 as Money?,wholesalePrice: freezed == wholesalePrice ? _self.wholesalePrice : wholesalePrice // ignore: cast_nullable_to_non_nullable
-as Money?,
+as Money?,packName: freezed == packName ? _self.packName : packName // ignore: cast_nullable_to_non_nullable
+as String?,packUnits: freezed == packUnits ? _self.packUnits : packUnits // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 

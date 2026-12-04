@@ -120,7 +120,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -173,6 +173,22 @@ class AppDatabase extends _$AppDatabase {
             await _addColumnIfMissing(m, sales, sales.refundOfSaleId);
             await _addColumnIfMissing(m, sales, sales.refundReason);
             await _addColumnIfMissing(m, saleItems, saleItems.refundOfItemId);
+          }
+          if (from < 7) {
+            // Chemist features (1.0.100): nullable columns only, nothing to backfill - an existing product is not
+            // prescription-only and has no packs, existing stock has no batch, no sale has a prescription or a pack, and
+            // the shop has the switch off.
+            await _addColumnIfMissing(m, products, products.prescriptionOnly);
+            await _addColumnIfMissing(m, products, products.packs);
+            await _addColumnIfMissing(m, stockMovements, stockMovements.batchNumber);
+            await _addColumnIfMissing(m, stockMovements, stockMovements.expiryDate);
+            await _addColumnIfMissing(m, sales, sales.patientName);
+            await _addColumnIfMissing(m, sales, sales.prescriberName);
+            await _addColumnIfMissing(m, sales, sales.prescriptionNumber);
+            await _addColumnIfMissing(m, saleItems, saleItems.packName);
+            await _addColumnIfMissing(m, saleItems, saleItems.packUnits);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.chemistFeatures);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.expiryWarningDays);
           }
         },
         beforeOpen: (details) async {

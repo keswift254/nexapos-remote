@@ -82,6 +82,16 @@ class SyncSnapshotPage {
   }
 }
 
+/// One page of what the shop knows of the Chemist features fields of a table (see [PlatformSyncGateway.chemistFields]).
+class ChemistFieldsPage {
+  final List<Map<String, dynamic>> records;
+
+  /// Where the next page starts; null when there is none.
+  final int? next;
+
+  const ChemistFieldsPage(this.records, this.next);
+}
+
 /// Thin HTTP client for the two sync-data endpoints on the payments
 /// platform backend - kept separate from PlatformOnboardingGateway
 /// (setup-time device/shop identity) and PaystackGateway (checkout-time
@@ -196,6 +206,32 @@ class PlatformSyncGateway {
         platformResponseMessage(response, 'Could not push changes.'),
       );
     }
+  }
+
+  /// Chemist features (1.0.100): what the shop knows of the new fields of [table] - each record whose current version
+  /// has one set, with the ones that are set - for a till that ran an older version while others used them.
+  Future<ChemistFieldsPage> chemistFields({
+    required String baseUrl,
+    required String apiKey,
+    required String table,
+    required int after,
+  }) async {
+    final response = await _abandonable(() => platformRequest(
+      _client,
+      'GET',
+      'chemist_fields',
+      baseUrl,
+      apiKey: apiKey,
+      queryParameters: {'table': table, 'after': '$after'},
+      timeout: platformSyncRequestTimeout,
+    ));
+    if (response['success'] != true) {
+      throw PaystackException(platformResponseMessage(response, 'Could not read what the shop knows.'));
+    }
+    return ChemistFieldsPage(
+      [for (final record in (response['records'] as List?) ?? const []) if (record is Map) record.cast<String, dynamic>()],
+      (response['next'] as num?)?.toInt(),
+    );
   }
 
   Future<PullResult> pullChanges({

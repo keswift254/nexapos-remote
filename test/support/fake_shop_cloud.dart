@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:nexapos_mobile/data/sync/sync_table_registry.dart' show chemistPayloadKeys;
 
 /// The shop server's sync as it really behaves (publish-platform public/index.php push_changes / pull_changes and
 /// MaintenanceService), for tests that put several devices through it:
@@ -10,7 +11,10 @@ import 'package:http/testing.dart';
 ///    (422, with the highest revision held for that device); a change dated more than a day after [now] is refused; a
 ///    relayed change is refused when its source device is not an active device of the shop;
 ///  - pull_changes: every change after the cursor, 500 at a time, the device's own included;
-///  - [compact]: the daily clean-up, which keeps only the newest event of every row.
+///  - [compact]: the daily clean-up, which keeps only the newest event of every row;
+///  - Chemist features (ChemistFields.php): a new revision of a product, sale or the business settings that lacks one of
+///    their fields takes it from the revision held before it; a re-sent revision differing only in them is the same
+///    revision; chemist_fields says what the shop knows of them (every record whose current version has one set).
 class FakeShopCloud {
   FakeShopCloud({DateTime Function()? now}) : now = now ?? DateTime.now;
 
@@ -33,6 +37,9 @@ class FakeShopCloud {
   var pushRequests = 0;
   var pullRequests = 0;
 
+  /// False: a shop server from before Chemist features (it does not know the chemist_fields request).
+  bool answersChemistFields = true;
+
   /// Every push_changes body each device sent (for tests that look at what went up).
   final pushedBy = <String, List<List<Map<String, dynamic>>>>{};
 
@@ -53,7 +60,10 @@ class FakeShopCloud {
   }
 
   bool _same(Map<String, dynamic> held, Map<String, dynamic> sent) {
-    final local = _deviceLocal[sent['table_name']] ?? const <String>{};
+    final local = {
+      ...?_deviceLocal[sent['table_name']],
+      ...?chemistPayloadKeys[sent['table_name']],
+    };
     if (held['table_name'] != sent['table_name'] || held['row_id'] != sent['row_id']) return false;
     if (!local.contains('updatedAt') && held['updated_at'] != sent['updated_at']) return false;
     String canonical(Map<String, dynamic> payload) {
@@ -62,6 +72,38 @@ class FakeShopCloud {
     }
 
     return canonical(held['payload'] as Map<String, dynamic>) == canonical(sent['payload'] as Map<String, dynamic>);
+  }
+
+  /// What the shop knows of [table]'s Chemist fields (the server's ChemistFields::known): nothing unless the switch was
+  /// ever on; each record whose current version (newest updatedAt, then the larger device id; the first for a record
+  /// that never changes) has one set, with the ones that are set.
+  List<Map<String, dynamic>> chemistFieldsKnown(String table) {
+    final fields = chemistPayloadKeys[table] ?? const <String>[];
+    final everUsed = changes.any((c) => c['table_name'] == 'business_settings' && (c['payload'] as Map)['chemistFeatures'] == true);
+    if (!everUsed) return const [];
+    final changing = const {'products', 'sales', 'business_settings'}.contains(table);
+    final current = <String, Map<String, dynamic>>{};
+    for (final change in changes.where((c) => c['table_name'] == table)) {
+      final id = change['row_id'] as String;
+      final held = current[id];
+      if (held == null) {
+        current[id] = change;
+      } else if (changing) {
+        final byTime = (change['updated_at'] as String).compareTo(held['updated_at'] as String);
+        if (byTime > 0 || (byTime == 0 && (change['device_id'] as String).compareTo(held['device_id'] as String) > 0)) {
+          current[id] = change;
+        }
+      }
+    }
+    return [
+      for (final entry in current.entries)
+        if (fields.any((f) => (entry.value['payload'] as Map)[f] != null))
+          {
+            'id': entry.key,
+            for (final f in fields)
+              if ((entry.value['payload'] as Map)[f] != null) f: (entry.value['payload'] as Map)[f],
+          },
+    ];
   }
 
   http.Response _refuse(String message, [Map<String, dynamic> extra = const {}]) => http.Response(
@@ -97,6 +139,12 @@ class FakeShopCloud {
             }),
             200,
           );
+        }
+        if (action == 'chemist_fields') {
+          if (!answersChemistFields) {
+            return http.Response(jsonEncode({'success': false, 'message': 'Unknown action.'}), 404);
+          }
+          return http.Response(jsonEncode({'success': true, 'records': chemistFieldsKnown(request.url.queryParameters['table']!), 'next': null}), 200);
         }
         if (action != 'push_changes') throw StateError('unexpected request: ${request.url}');
         pushRequests++;
@@ -137,6 +185,18 @@ class FakeShopCloud {
           fresh[key] = {...change, 'device_id': source};
         }
         for (final entry in fresh.entries) {
+          final table = entry.value['table_name'] as String;
+          final fields = chemistPayloadKeys[table] ?? const <String>[];
+          if (const {'products', 'sales', 'business_settings'}.contains(table)) {
+            final payload = {...entry.value['payload'] as Map<String, dynamic>};
+            final previous = latest(table, entry.value['row_id'] as String);
+            for (final field in fields) {
+              if (!payload.containsKey(field) && previous != null && previous.containsKey(field)) {
+                payload[field] = previous[field];
+              }
+            }
+            entry.value['payload'] = payload;
+          }
           _byRevision[entry.key] = entry.value;
           changes.add({
             'id': _nextId++,

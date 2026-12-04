@@ -28,6 +28,10 @@ abstract class CartItem with _$CartItem {
     // already in the cart (null for a manual item, which has no catalog price).
     Money? retailPrice,
     Money? wholesalePrice,
+    // Chemist features: a line of packs ("Strip" of 10): quantity counts packs, the prices above are the pack's and
+    // costPrice is a pack's cost (the product's unit cost x packUnits). Null on a line of single units.
+    String? packName,
+    int? packUnits,
   }) = _CartItem;
 
   const CartItem._();
@@ -46,4 +50,15 @@ abstract class CartItem with _$CartItem {
   }
 
   Money get lineTotal => unitPrice * quantity;
+
+  /// Single units this line takes off the shelf.
+  int get units => quantity * (packUnits ?? 1);
+
+  /// "Strip (10)" for a pack line, null for single units.
+  String? get packLabel => packName == null ? null : '$packName (${packUnits ?? 1})';
+
+  /// Whether [other] is the same product sold the same way (the same pack, or both single units) - the cart keeps
+  /// one line for each.
+  bool sameLineAs(CartItem other) =>
+      !isManual && productId == other.productId && packName == other.packName;
 }
