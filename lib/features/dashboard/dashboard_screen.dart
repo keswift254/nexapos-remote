@@ -27,7 +27,6 @@ import '../../domain/services/session_service.dart';
 import '../../domain/services/update_service.dart';
 import '../checkout/cart_notifier.dart';
 import '../settings/biometric_setup_banner.dart';
-import 'sync_health_banner.dart';
 import '../settings/clock_health_banner.dart';
 import 'ios_add_to_home_screen_dialog.dart';
 import 'product_search_dialog.dart';
@@ -615,7 +614,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     ),
                   ],
                   const ClockHealthBanner(),
-                  const SyncHealthBanner(),
                   const BiometricSetupBanner(),
                   if (homeScreenInstall.shouldOffer) ...[
                     const SizedBox(height: 12),

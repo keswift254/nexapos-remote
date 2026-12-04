@@ -2,15 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../domain/entities/user_role.dart';
-import '../../domain/services/session_service.dart';
 import '../../domain/services/sync_health_notice.dart';
 import '../../domain/services/sync_service.dart';
 
-/// What the dashboard should warn about, if anything. Looked at again every few
-/// minutes; any failure to look just means no warning.
+/// What the Sync & Invites screen should note, if anything. Looked at again every
+/// few minutes; any failure to look just means no note.
 final syncNoticeProvider = FutureProvider.autoDispose<SyncNotice?>((ref) async {
   final health = await ref.read(syncServiceProvider).health();
   return syncNoticeFor(health, DateTime.now());
@@ -20,8 +17,14 @@ final quarantineGroupsProvider = FutureProvider.autoDispose<List<QuarantineGroup
   (ref) => ref.read(syncServiceProvider).quarantineGroups(),
 );
 
-/// The dashboard's warning that this device's data is not reaching the cloud, or
-/// that the server refused some of it. Nothing at all while all is well.
+/// A note on the Sync & Invites screen that this device's data has not reached the
+/// cloud for a while, or that the server has not accepted some of it yet.
+/// Nothing at all while all is well.
+///
+/// It used to sit on the dashboard in red. The owner asked for it to go (2026-12-04):
+/// a device that was offline for a while uploads by itself once it is back, so the
+/// person at the till does not need telling - it is not urgent. It is kept here,
+/// calm, for whoever looks at sync on purpose.
 class SyncHealthBanner extends ConsumerStatefulWidget {
   const SyncHealthBanner({super.key, this.lookAgainEvery = const Duration(minutes: 10)});
 
@@ -49,7 +52,6 @@ class _SyncHealthBannerState extends ConsumerState<SyncHealthBanner> {
   }
 
   Future<void> _showDetails(BuildContext context, SyncNotice notice) {
-    final isAdmin = ref.read(sessionProvider)?.role == UserRole.admin;
     return showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -86,15 +88,6 @@ class _SyncHealthBannerState extends ConsumerState<SyncHealthBanner> {
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Close'),
           ),
-          if (isAdmin)
-            FilledButton(
-              key: const Key('sync-health-open-device-sync'),
-              onPressed: () {
-                Navigator.pop(dialogContext);
-                context.push('/device-sync');
-              },
-              child: const Text('Open Sync & Invites'),
-            ),
         ],
       ),
     );
@@ -104,17 +97,14 @@ class _SyncHealthBannerState extends ConsumerState<SyncHealthBanner> {
   Widget build(BuildContext context) {
     final notice = ref.watch(syncNoticeProvider).asData?.value;
     if (notice == null) return const SizedBox.shrink();
-    // Data that is not reaching the cloud at all is urgent; a few records the
-    // server has not accepted yet are retried by the app and only need a calm note.
-    final urgent = notice.kind == SyncNoticeKind.notUploading;
-    final colors = Theme.of(context).colorScheme;
+    final waiting = notice.kind == SyncNoticeKind.notUploading;
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Card(
         key: const Key('sync-health-banner'),
-        color: urgent ? colors.errorContainer : colors.secondaryContainer,
+        color: Theme.of(context).colorScheme.secondaryContainer,
         child: ListTile(
-          leading: Icon(urgent ? Icons.cloud_off : Icons.schedule),
+          leading: Icon(waiting ? Icons.cloud_off : Icons.schedule),
           title: Text(notice.title),
           subtitle: Text(notice.message),
           onTap: () => _showDetails(context, notice),

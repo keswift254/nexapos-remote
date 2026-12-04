@@ -29,6 +29,7 @@ import '../checkout/cart_notifier.dart';
 import '../checkout/held_sales_notifier.dart';
 import '../../domain/services/pending_sales_notifier.dart';
 import 'payment_settings_screen.dart' show currentPaymentCredentialsProvider;
+import 'sync_health_banner.dart';
 
 /// Reachable on its own from the dashboard's Settings menu - deliberately
 /// NOT nested inside Payment Settings the way device sync used to be. A
@@ -945,6 +946,7 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
                         .read(syncServiceProvider)
                         .needsInitialPull;
                     await _safeSyncNow();
+                    if (mounted) ref.invalidate(syncNoticeProvider);
                     if (wasJoining &&
                         mounted &&
                         !await ref.read(syncServiceProvider).needsInitialPull) {
@@ -970,6 +972,8 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
                 )
               : const SizedBox.shrink(),
         ),
+        // Data waiting to upload for a long time: noted here, not on the dashboard.
+        const SyncHealthBanner(),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),

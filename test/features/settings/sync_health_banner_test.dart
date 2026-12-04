@@ -7,7 +7,7 @@ import 'package:nexapos_mobile/domain/entities/user_role.dart';
 import 'package:nexapos_mobile/domain/services/session_service.dart';
 import 'package:nexapos_mobile/domain/services/sync_health_notice.dart';
 import 'package:nexapos_mobile/domain/services/sync_service.dart';
-import 'package:nexapos_mobile/features/dashboard/sync_health_banner.dart';
+import 'package:nexapos_mobile/features/settings/sync_health_banner.dart';
 
 class _Session extends SessionNotifier {
   _Session(this.role);
@@ -89,11 +89,11 @@ void main() {
     expect(tester.widget<Card>(find.byKey(bannerKey)).color, scheme.secondaryContainer);
   });
 
-  testWidgets('a stalled upload is the alarm', (tester) async {
+  testWidgets('a stalled upload is a calm note too - the owner asked: it is not urgent', (tester) async {
     await show(tester, notice: stale);
     final scheme = Theme.of(tester.element(find.byKey(bannerKey))).colorScheme;
     expect(find.byIcon(Icons.cloud_off), findsOneWidget);
-    expect(tester.widget<Card>(find.byKey(bannerKey)).color, scheme.errorContainer);
+    expect(tester.widget<Card>(find.byKey(bannerKey)).color, scheme.secondaryContainer);
   });
 
   testWidgets('tapping a refused-rows warning lists what the server said, grouped', (tester) async {
@@ -110,22 +110,17 @@ void main() {
     expect(find.textContaining('Nothing has been deleted'), findsOneWidget);
   });
 
-  testWidgets('an admin can jump to Device Sync from the details', (tester) async {
-    await show(tester, notice: stale);
-    await tester.tap(find.byKey(bannerKey));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('sync-health-open-device-sync')));
-    await tester.pumpAndSettle();
-    expect(pushed, ['/device-sync']);
-  });
-
-  testWidgets('anyone else just reads it and closes it', (tester) async {
-    await show(tester, notice: stale, role: UserRole.cashier);
-    await tester.tap(find.byKey(bannerKey));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('sync-health-open-device-sync')), findsNothing);
-    await tester.tap(find.byKey(const Key('sync-health-close')));
-    await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
-  });
+  for (final role in [UserRole.admin, UserRole.cashier]) {
+    testWidgets('the details just close - it already lives on Sync & Invites (${role.name})', (tester) async {
+      await show(tester, notice: stale, role: role);
+      await tester.tap(find.byKey(bannerKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sync-health-open-device-sync')), findsNothing);
+      expect(find.text('Open Sync & Invites'), findsNothing);
+      await tester.tap(find.byKey(const Key('sync-health-close')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(pushed, isEmpty);
+    });
+  }
 }
