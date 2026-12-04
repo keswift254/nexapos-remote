@@ -12,6 +12,7 @@ import '../../data/payments/platform_onboarding_gateway.dart';
 import '../../domain/entities/paystack_credentials.dart';
 import '../../domain/services/paystack_credentials_service.dart';
 import 'device_management_screen.dart';
+import '../licensing/free_trial.dart';
 
 part 'payment_settings_screen.g.dart';
 
@@ -274,6 +275,11 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
               // nicety on top of a real server-side gate, not the gate
               // itself.
               if (!status.isOwner || isWeb) return _buildNonOwnerView(status);
+              // The free trial takes cash only (owner, 2026-12-04): nothing to pay out yet, and the shop's server
+              // refuses settlement details until a license is bought.
+              if ((!status.isSettled || _editing) && (ref.watch(freeTrialLimitsProvider).value ?? false)) {
+                return _buildFreeTrialLockedView();
+              }
               if (!status.isSettled || _editing) {
                 _prefillFrom(status);
                 return _buildSettlementForm(credentials, status.isSettled ? status : null);
@@ -396,6 +402,18 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildFreeTrialLockedView() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: const [
+        FreeTrialLockNote(
+          message: 'During the free trial NexaPOS takes cash only, so M-Pesa and card payouts cannot be set up yet. '
+              'Buy a license to set them up.',
+        ),
+      ],
     );
   }
 

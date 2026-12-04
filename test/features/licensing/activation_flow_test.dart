@@ -103,6 +103,7 @@ void main() {
         find.widgetWithText(TextFormField, 'License key'),
         'FRESH12345',
       );
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Activate'));
       await tester.tap(find.widgetWithText(FilledButton, 'Activate'));
       await tester.pumpAndSettle();
 
@@ -135,6 +136,7 @@ void main() {
       find.widgetWithText(TextFormField, 'License key'),
       'L3RLFCH5KA',
     );
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Activate'));
     await tester.tap(find.widgetWithText(FilledButton, 'Activate'));
     await tester.pumpAndSettle();
 
@@ -162,6 +164,7 @@ void main() {
         find.widgetWithText(TextFormField, 'License key'),
         'BADCODE123',
       );
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Activate'));
       await tester.tap(find.widgetWithText(FilledButton, 'Activate'));
       await tester.pumpAndSettle();
 
@@ -185,6 +188,7 @@ void main() {
       find.widgetWithText(TextFormField, 'License key'),
       'L3RLFCH5KA',
     );
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Activate'));
     await tester.tap(find.widgetWithText(FilledButton, 'Activate'));
     await tester.pumpAndSettle();
 

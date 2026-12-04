@@ -17,6 +17,7 @@ import 'package:nexapos_mobile/data/local/sync_metadata.dart';
 import 'package:nexapos_mobile/domain/services/license_purchase_service.dart';
 import 'package:nexapos_mobile/domain/services/license_service.dart';
 import 'package:nexapos_mobile/features/licensing/activation_screen.dart';
+import 'package:nexapos_mobile/features/licensing/purchase_section.dart';
 
 import '../../support/fake_license_server.dart';
 import '../../support/fake_secure_storage.dart';
@@ -146,7 +147,11 @@ void main() {
         findsOneWidget,
         reason: 'the cheapest per month is the year',
       );
-      expect(find.textContaining(RegExp('trial', caseSensitive: false)), findsNothing);
+      // No trial among the plans (the free trial is its own offer above them, see free_trial_test.dart).
+      expect(
+        find.descendant(of: find.byType(PurchaseSection), matching: find.textContaining(RegExp('trial', caseSensitive: false))),
+        findsNothing,
+      );
       // The license key is still right there.
       expect(find.text('or enter a license key'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Activate'), findsOneWidget);

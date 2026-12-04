@@ -15,6 +15,7 @@ import 'license_lease.dart';
 import 'paystack_credentials_service.dart';
 import 'session_service.dart';
 import 'sync_service.dart';
+import 'trial_device_fingerprint.dart';
 
 export 'license_lease.dart' show LeaseOffer, LicenseLease;
 
@@ -26,6 +27,14 @@ const _validUntilKey = 'nexapos.license.validUntil';
 const _ownCountKey = 'nexapos.license.ownCount';
 const _lastEndKey = 'nexapos.license.lastEnd';
 const _membershipKey = 'nexapos.license.shopMembership';
+
+/// '1' while the license this device holds is a free trial (owner, 2026-12-04):
+/// written before the trial's token and removed with it, or when a bought
+/// license replaces it; put right from the license server's word on every check.
+const _trialKey = 'nexapos.license.trial';
+
+/// '1' once this device has started its free trial - it is offered once.
+const _trialUsedKey = 'nexapos.license.trialUsed';
 
 /// The stamp of the ended license this device last told the platform about, so an
 /// ending is reported once (and retried until it gets through).
@@ -98,9 +107,13 @@ class LicenseStatus {
     this.sharedRemaining,
     this.sharedNeverExpires = false,
     this.remaining,
+    this.trial = false,
   });
 
   final LicenseState state;
+
+  /// The license this device holds is its free trial.
+  final bool trial;
 
   /// Time left on the license this device itself holds, as counted here (or as
   /// the server just computed it). Null when it never expires or is not known.
@@ -132,6 +145,9 @@ enum LicenseEndReason {
 
   /// A joined device: the license of the shop it follows ran out.
   shopLicenseExpired,
+
+  /// The free trial's hours are over.
+  trialEnded,
 }
 
 /// Why the license this device used to hold no longer counts - what the
@@ -406,7 +422,8 @@ class LicenseService {
   /// offered, as before.
   Future<LeaseOffer?> leaseToShare() async {
     final own = await _advanceOwn();
-    if (own != null) return _offerOf(own);
+    // A free trial is for this one device: it is never the shop's license to share.
+    if (own != null) return await isOnTrial() ? null : _offerOf(own);
     final ended = await _endedOffer();
     if (ended != null) return ended;
     final lease = await _advanceLease();
@@ -640,6 +657,8 @@ class LicenseService {
       LicenseEndReason.expired => 'expired',
       LicenseEndReason.revoked => 'revoked',
       LicenseEndReason.shopLicenseExpired => null,
+      // Never reported: a free trial was never the shop's license.
+      LicenseEndReason.trialEnded => null,
     };
     if (state == null) return;
     if (await storage.read(key: _endReportedKey) == '$stamp') return;
@@ -873,6 +892,8 @@ class LicenseService {
           );
       final storage = _ref.read(secureStorageProvider);
       await storage.write(key: _tokenKey, value: result.token);
+      // A bought license replaces the free trial, and its limits with it.
+      await storage.delete(key: _trialKey);
       await _syncOwnCount(
         validUntil: result.validUntil,
         serverTime: result.serverTime,
@@ -899,6 +920,99 @@ class LicenseService {
     } on LicenseException catch (e) {
       return Result.failure(e.message);
     }
+  }
+
+  /// Starts this device's free trial (owner, 2026-12-04): a few hours of
+  /// NexaPOS, once per device. The license server hands out a trial as a
+  /// license key bound to this device, so from here on it is held, counted
+  /// down, checked and locked exactly like a bought license - plus the trial
+  /// flag that keeps the shop to one device and cash only (see [trialLimitsApply]).
+  /// Not reported to the platform as the shop's license, and never shared.
+  Future<Result<void>> startTrial() async {
+    if (await membershipBlocked) {
+      return const Result.failure(
+        'This device was removed from its shop. Local records are retained. Contact support to recover them before setting up a new shop.',
+      );
+    }
+    if (await hasValidCachedLicense()) {
+      return const Result.failure('This device already has a license.');
+    }
+    final fingerprint = _ref.read(trialDeviceFingerprintProvider);
+    try {
+      final result = await _ref
+          .read(licenseGatewayProvider)
+          .startTrial(
+            baseUrl: licenseServerBaseUrl,
+            deviceId: await _ref.read(syncMetadataProvider).deviceId(),
+            machineKey: await fingerprint.machineKey(),
+            platform: fingerprint.platform,
+          );
+      final storage = _ref.read(secureStorageProvider);
+      // The flag first: a token without it would be taken for a bought license.
+      await storage.write(key: _trialKey, value: '1');
+      await storage.write(key: _tokenKey, value: result.token);
+      await _syncOwnCount(
+        validUntil: result.validUntil,
+        serverTime: result.serverTime,
+        replace: true,
+      );
+      await _writeValidUntil(storage, result.validUntil);
+      await storage.write(key: _trialUsedKey, value: '1');
+      await storage.delete(key: _lastEndKey);
+      _notifyAccessChanged();
+      return const Result.ok(null);
+    } on LicenseOfflineException {
+      return const Result.failure(
+        'Could not reach the license server. Check your internet connection and try again.',
+      );
+    } on LicenseException catch (e) {
+      return Result.failure(e.message);
+    }
+  }
+
+  /// True while the license this device holds is its free trial.
+  Future<bool> isOnTrial() async {
+    final storage = _ref.read(secureStorageProvider);
+    if (await storage.read(key: _trialKey) != '1') return false;
+    final token = await storage.read(key: _tokenKey);
+    return token != null && token.isNotEmpty;
+  }
+
+  /// The free trial's limits apply: one device (no invite codes) and cash only
+  /// (no M-Pesa prompt, card or till payments). Not for a device that joined a
+  /// licensed shop while its own trial runs - that shop's license counts there.
+  Future<bool> trialLimitsApply() async =>
+      await isOnTrial() && !await isJoinedMember;
+
+  /// The time left on the free trial, as this device counts it; null when it
+  /// is not on one.
+  Future<Duration?> trialRemaining() async {
+    if (!await isOnTrial()) return null;
+    final own = await _advanceOwn();
+    if (own == null || own.neverExpires) return null;
+    return own.isExpired ? Duration.zero : own.remaining;
+  }
+
+  /// This device has had its free trial (it is offered once; the license
+  /// server refuses a second one anyway).
+  Future<bool> get trialUsed async {
+    final storage = _ref.read(secureStorageProvider);
+    return await storage.read(key: _trialUsedKey) == '1' ||
+        await storage.read(key: _trialKey) == '1';
+  }
+
+  /// Whether the activation screen offers the free trial: only on a device
+  /// that has never had one and has never held a license of its own (the
+  /// license server refuses both anyway), was not removed from a shop, and
+  /// does not follow a shop it joined.
+  Future<bool> get trialOffered async {
+    if (await trialUsed) return false;
+    if (await membershipBlocked) return false;
+    if (await isJoinedMember) return false;
+    final storage = _ref.read(secureStorageProvider);
+    final token = await storage.read(key: _tokenKey);
+    if (token != null && token.isNotEmpty) return false;
+    return await _readLastEnd(storage) == null;
   }
 
   /// The offline-enforceable half of "is this device still licensed" -
@@ -950,6 +1064,7 @@ class LicenseService {
     final own = await _advanceOwn();
     final expiredLocally = own?.isExpired ?? false;
     final savedValidUntil = await _savedValidUntil(storage);
+    final trial = await isOnTrial();
 
     if (askServer) {
       try {
@@ -967,6 +1082,7 @@ class LicenseService {
                 : LicenseState.revoked,
             validUntil: result.validUntil ?? savedValidUntil,
             checkedWithServer: true,
+            trial: result.trial ?? trial,
           );
         }
         // Time left as the server itself computes it, when it can; otherwise
@@ -983,6 +1099,7 @@ class LicenseService {
           remaining:
               left ?? (result.validUntil == null ? null : own?.remaining),
           checkedWithServer: true,
+          trial: result.trial ?? trial,
         );
       } on LicenseOfflineException {
         // Fall through to what is saved on this device.
@@ -995,6 +1112,7 @@ class LicenseService {
       state: expiredLocally ? LicenseState.expired : LicenseState.active,
       validUntil: savedValidUntil,
       remaining: own == null || own.neverExpires ? null : own.remaining,
+      trial: trial,
     );
   }
 
@@ -1034,12 +1152,16 @@ class LicenseService {
       if (!result.valid) {
         final now = _ref.read(clockProvider).now();
         final saved = await _savedValidUntil(storage);
+        final ranOut = _ranOut(result.validUntil, result.serverTime ?? now);
+        final wasTrial = result.trial ?? await isOnTrial();
         await _clearLicense(
           storage,
           end: LicenseEnd(
-            reason: _ranOut(result.validUntil, result.serverTime ?? now)
-                ? LicenseEndReason.expired
-                : LicenseEndReason.revoked,
+            reason: !ranOut
+                ? LicenseEndReason.revoked
+                : wasTrial
+                ? LicenseEndReason.trialEnded
+                : LicenseEndReason.expired,
             validUntil: result.validUntil ?? saved,
             noticedAt: now,
             stamp: _stampOf(result.serverTime),
@@ -1077,14 +1199,29 @@ class LicenseService {
       // covers a vendor-side revoke/extend that changed valid_until
       // without this device needing to reactivate.
       await _writeValidUntil(storage, result.validUntil);
-      // What the shop's joined devices follow (only sent when it changed).
-      unawaited(
-        _reportShopLicense(
-          state: 'active',
-          validUntil: result.validUntil,
-          stamp: _stampOf(result.serverTime),
-        ),
-      );
+      // Whether this is a free trial, as the license server says (a server from
+      // before the trial says nothing, and then nothing changes).
+      final trial = result.trial;
+      if (trial == true) {
+        final wasFlagged = await storage.read(key: _trialKey) == '1';
+        await storage.write(key: _trialKey, value: '1');
+        await storage.write(key: _trialUsedKey, value: '1');
+        if (!wasFlagged) _notifyAccessChanged();
+      } else if (trial == false && await storage.read(key: _trialKey) != null) {
+        await storage.delete(key: _trialKey);
+        _notifyAccessChanged();
+      }
+      // What the shop's joined devices follow (only sent when it changed) -
+      // never a free trial, which is not the shop's license.
+      if (!await isOnTrial()) {
+        unawaited(
+          _reportShopLicense(
+            state: 'active',
+            validUntil: result.validUntil,
+            stamp: _stampOf(result.serverTime),
+          ),
+        );
+      }
       await _applyAuthenticatorReset(result.authenticatorGeneration);
     } on LicenseOfflineException {
       // No internet right now - stay licensed, try again next cycle. (Unless
@@ -1249,7 +1386,9 @@ class LicenseService {
   /// device's clock says).
   Future<LicenseEnd> _endFromSavedLicense(FlutterSecureStorage storage) async {
     return LicenseEnd(
-      reason: LicenseEndReason.expired,
+      reason: await storage.read(key: _trialKey) == '1'
+          ? LicenseEndReason.trialEnded
+          : LicenseEndReason.expired,
       validUntil: await _savedValidUntil(storage),
       noticedAt: _ref.read(clockProvider).now(),
       stamp: _stampOf(null),
@@ -1307,6 +1446,7 @@ class LicenseService {
       await storage.write(key: _lastEndKey, value: jsonEncode(end.toJson()));
     }
     await storage.delete(key: _tokenKey);
+    await storage.delete(key: _trialKey);
     await storage.delete(key: _validUntilKey);
     await storage.delete(key: _ownCountKey);
     _ownCountdown.reset();

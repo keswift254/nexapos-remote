@@ -30,6 +30,7 @@ import '../checkout/held_sales_notifier.dart';
 import '../../domain/services/pending_sales_notifier.dart';
 import 'payment_settings_screen.dart' show currentPaymentCredentialsProvider;
 import 'sync_health_banner.dart';
+import '../licensing/free_trial.dart';
 
 /// Reachable on its own from the dashboard's Settings menu - deliberately
 /// NOT nested inside Payment Settings the way device sync used to be. A
@@ -379,6 +380,16 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
   // --- Already connected: add another device, or join a different shop ---
 
   Future<void> _generateInvite(PaystackCredentials credentials) async {
+    // The free trial is for this one device (owner, 2026-12-04; the shop's server refuses the code anyway).
+    var trialLimits = false;
+    try {
+      trialLimits = await ref.read(licenseServiceProvider).trialLimitsApply();
+    } catch (_) {}
+    if (!mounted) return;
+    if (trialLimits) {
+      _showMessage(freeTrialOneDeviceMessage);
+      return;
+    }
     final approval = await requestSensitiveApproval(
       context,
       action: 'Invite a device',
@@ -992,8 +1003,13 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
+                if (ref.watch(freeTrialLimitsProvider).value ?? false) ...[
+                  const FreeTrialLockNote(message: freeTrialOneDeviceMessage),
+                  const SizedBox(height: 8),
+                ],
                 OutlinedButton.icon(
-                  onPressed: _generating
+                  key: const Key('generate-invite'),
+                  onPressed: _generating || (ref.watch(freeTrialLimitsProvider).value ?? false)
                       ? null
                       : () => _generateInvite(credentials),
                   icon: const Icon(Icons.group_add_outlined),

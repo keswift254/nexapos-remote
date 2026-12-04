@@ -14,6 +14,7 @@ import '../../domain/entities/paystack_credentials.dart';
 import '../../domain/entities/user_role.dart';
 import '../../domain/services/paystack_credentials_service.dart';
 import '../../domain/services/session_service.dart';
+import '../licensing/free_trial.dart';
 
 /// Settings > M-Pesa Till Phone (administrators): the phone that passes the shop's M-Pesa payment messages on.
 ///
@@ -231,6 +232,19 @@ class _TillPhoneScreenState extends ConsumerState<TillPhoneScreen> {
         body: const Padding(
           padding: EdgeInsets.all(24),
           child: Text('Only an administrator of the shop can set up the M-Pesa till phone.'),
+        ),
+      );
+    }
+    // The free trial takes cash only (owner, 2026-12-04; the shop's server refuses a till phone anyway).
+    if (ref.watch(freeTrialLimitsProvider).value ?? false) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('M-Pesa Till Phone')),
+        body: const Padding(
+          padding: EdgeInsets.all(16),
+          child: FreeTrialLockNote(
+            message: 'During the free trial NexaPOS takes cash only, so the M-Pesa till phone cannot be set up yet. '
+                'Buy a license to set it up.',
+          ),
         ),
       );
     }

@@ -28,10 +28,14 @@ class ActivationResult {
   /// The license server's own clock when it answered (its HTTP `Date`
   /// header) - real time that does not depend on this device's date.
   final DateTime? serverTime;
+
+  /// A free trial (see [LicenseGateway.startTrial]) rather than a license.
+  final bool trial;
   const ActivationResult({
     required this.token,
     this.validUntil,
     this.serverTime,
+    this.trial = false,
   });
 }
 
@@ -42,11 +46,16 @@ class VerificationResult {
 
   /// See [ActivationResult.serverTime].
   final DateTime? serverTime;
+
+  /// Whether the token is a free trial's. Null when the license server does
+  /// not say (one from before the trial existed): then nothing is changed.
+  final bool? trial;
   const VerificationResult({
     required this.valid,
     this.validUntil,
     this.authenticatorGeneration = 0,
     this.serverTime,
+    this.trial,
   });
 }
 
@@ -218,6 +227,53 @@ class LicenseGateway {
           ? response['authenticator_generation'] as int
           : 0,
       serverTime: serverTime,
+      trial: response.containsKey('trial') ? response['trial'] == true : null,
+    );
+  }
+
+  /// The free trial (owner, 2026-12-04): a few hours of NexaPOS, once per
+  /// device. Answers like [activate] - a token and the end - because a trial IS
+  /// a license key on the server, bound to this device. [machineKey] (see
+  /// TrialDeviceFingerprint) lets the server recognise the same phone or PC
+  /// under a new device ID. A refusal (already used, licensed before, too
+  /// many from this connection) throws [LicenseException] with the server's
+  /// own words, which are meant to be shown as they are.
+  Future<ActivationResult> startTrial({
+    required String baseUrl,
+    required String deviceId,
+    String? machineKey,
+    required String platform,
+  }) async {
+    DateTime? serverTime;
+    final response = await _call(
+      'POST',
+      'start_trial',
+      baseUrl,
+      body: {
+        'device_id': deviceId,
+        'machine_key': ?machineKey,
+        'platform': platform,
+      },
+      onServerTime: (t) => serverTime = t,
+    );
+    if (response['success'] != true) {
+      throw LicenseException(
+        platformResponseMessage(response, 'Could not start the free trial.'),
+      );
+    }
+    final token = (response['activation_token'] as String? ?? '').trim();
+    final validUntil = _parseUtc(response['valid_until']);
+    // A trial always ends: one without an end date would be a license that never expires.
+    if (token.isEmpty || validUntil == null) {
+      throw const LicenseException(
+        'The license server did not start the free trial. Try again.',
+      );
+    }
+    return ActivationResult(
+      token: token,
+      validUntil: validUntil,
+      serverTime: serverTime,
+      trial: true,
     );
   }
 

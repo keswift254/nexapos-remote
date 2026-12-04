@@ -26,6 +26,7 @@ import '../../domain/services/paystack_credentials_service.dart';
 import '../../domain/services/session_service.dart';
 import '../../domain/services/update_service.dart';
 import '../checkout/cart_notifier.dart';
+import '../licensing/free_trial.dart';
 import '../settings/biometric_setup_banner.dart';
 import '../settings/clock_health_banner.dart';
 import 'ios_add_to_home_screen_dialog.dart';
@@ -474,6 +475,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     ],
                   ),
                   const SizedBox(height: 8),
+                  // While the free trial runs: the time left and the plans, above everything (owner, 2026-12-04).
+                  const FreeTrialBanner(),
                   // The actions come first on every screen. On a PC New Sale stands on its own at the left and the
                   // management buttons, smaller, sit at the right; on a phone New Sale is full width with them under it.
                   KeyedSubtree(

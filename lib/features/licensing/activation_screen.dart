@@ -15,6 +15,7 @@ import '../../data/payments/sms_forwarding.dart';
 import '../../domain/entities/paystack_credentials.dart';
 import '../../domain/services/paystack_credentials_service.dart';
 import 'activation_update_notice.dart';
+import 'free_trial.dart';
 import 'purchase_section.dart';
 import 'restore_dialog.dart';
 
@@ -101,6 +102,13 @@ class _LicenseEndedBannerState extends ConsumerState<_LicenseEndedBanner> {
             'internet.',
         Colors.orange.shade800,
         Icons.event_busy,
+      ),
+      LicenseEndReason.trialEnded => (
+        'Your free trial has ended',
+        'Everything you entered is still here. Choose a plan below to keep '
+            'using NexaPOS, or enter a license key you already have.',
+        Colors.orange.shade800,
+        Icons.timer_off_outlined,
       ),
     };
 
@@ -420,6 +428,11 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 16),
+                  // A new device may try NexaPOS first, once (owner, 2026-12-04).
+                  FreeTrialOffer(
+                    enabled: !_submitting,
+                    onStarted: () => unawaited(_registerPrimaryDevice()),
+                  ),
                   // Buy a license right here: pay on Paystack and this device
                   // activates by itself. Never in the way of the key below.
                   PurchaseSection(

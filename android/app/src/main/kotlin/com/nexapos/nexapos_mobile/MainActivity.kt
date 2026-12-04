@@ -43,6 +43,11 @@ class MainActivity : FlutterFragmentActivity() {
         appInfoChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getApkPath" -> result.success(applicationInfo.sourceDir)
+                // The free trial is once per phone: Dart sends only a salted one-way hash of this ID
+                // (TrialDeviceFingerprint). ANDROID_ID stays the same when NexaPOS is reinstalled.
+                "machineId" -> result.success(
+                    Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                )
                 // An app cannot change the clock, but it can open the system's
                 // Date & time screen for the person to do it (Settings > Region
                 // and Time in NexaPOS). False when this device has no such screen.

@@ -14,6 +14,7 @@ import '../../domain/services/paystack_payment_service.dart';
 import '../../domain/services/session_service.dart';
 import '../../domain/services/till_sale_service.dart';
 import '../dashboard/dashboard_screen.dart';
+import '../licensing/free_trial.dart';
 import '../products/products_screen.dart' show allProductsProvider;
 import 'add_item_actions.dart';
 import 'cart_notifier.dart';
@@ -134,6 +135,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// F8: Cash -> M-Pesa Prompt -> M-Pesa Till/Paybill -> Cash.
   void _switchPaymentFromKeyboard() {
     if (!mounted || !_isOnTop || _submitting) return;
+    // The free trial takes cash only: there is nothing to switch to.
+    if (ref.read(freeTrialLimitsProvider).value ?? false) return;
     final at = _paymentCycle.indexOf(ref.read(cartProvider).paymentMethod);
     _choosePayment(_paymentCycle[(at + 1) % _paymentCycle.length]);
   }
@@ -407,6 +410,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
   }
 
+  /// The free trial takes cash only (owner, 2026-12-04; the shop's server refuses the rest anyway): says so instead of
+  /// starting an M-Pesa prompt or a till payment. Reads what this screen already watches (the same answer that locks
+  /// the payment chips and F8), so Complete Sale never waits on a storage read; a tap before it has loaded is refused
+  /// by the shop's server in words instead.
+  bool _refusedByFreeTrial() {
+    final limited = ref.read(freeTrialLimitsProvider).value ?? false;
+    if (limited) _showError(freeTrialCashOnlyMessage);
+    return limited;
+  }
+
   Future<void> _submit(
     CartNotifier cart,
     String paymentMethod,
@@ -414,6 +427,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     // The customer pays by card (or any way the payment page offers) instead of approving an M-Pesa prompt.
     bool usePaymentPage = false,
   }) async {
+    if (paymentMethod != 'cash' && _refusedByFreeTrial()) return;
+    if (!mounted) return;
     if (paymentMethod == 'paystack' && !usePaymentPage && !looksLikeMpesaNumber(ref.read(cartProvider).customerPhone)) {
       _showError('Enter the customer\'s M-Pesa number, like 0712 345 678.');
       return;
@@ -495,6 +510,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     String userId,
     Money cashReceived,
   ) async {
+    if (_refusedByFreeTrial() || !mounted) return;
     if (!looksLikeMpesaNumber(ref.read(cartProvider).customerPhone)) {
       _showError('Enter the customer\'s M-Pesa number, like 0712 345 678.');
       return;
@@ -529,6 +545,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// payment bigger than the sale (or one whose amount could not be read) is asked about first.
   /// [cashReceived]: a split sale - the customer paid that much in cash and the till payment covers the rest.
   Future<void> _submitTill(CartNotifier cart, String userId, {bool acceptAmount = false, Money? cashReceived}) async {
+    if (_refusedByFreeTrial() || !mounted) return;
     setState(() => _submitting = true);
     final state = ref.read(cartProvider);
     final outcome = await ref.read(tillSaleServiceProvider).complete(
@@ -603,6 +620,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         ? const Money.zero()
         : cartState.subtotal - discount;
     final cashShortfall = _isCashShortfall(cartState);
+    // The free trial takes cash only (owner, 2026-12-04): M-Pesa prompt and till are shown locked.
+    final cashOnly = ref.watch(freeTrialLimitsProvider).value ?? false;
+    if (cashOnly && cartState.paymentMethod != 'cash') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ref.read(cartProvider).paymentMethod != 'cash') {
+          ref.read(cartProvider.notifier).setPaymentMethod('cash');
+        }
+      });
+    }
     final searchMatches = _matchesFor(
       ref.watch(allProductsProvider).value ?? const [],
       _query,
@@ -715,18 +741,33 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             spacing: 8,
             children: _paymentMethodLabels.entries
                 .map(
-                  (entry) => Tooltip(
-                    message: 'Switch the payment method (${CartShortcuts.switchPaymentHint})',
-                    child: ChoiceChip(
-                      label: Text(entry.value),
-                      selected: cartState.paymentMethod == entry.key,
-                      onSelected: (_) => _choosePayment(entry.key),
-                    ),
-                  ),
+                  (entry) => cashOnly && entry.key != 'cash'
+                      ? Tooltip(
+                          message: 'Locked during the free trial',
+                          child: ChoiceChip(
+                            key: Key('payment-locked-${entry.key}'),
+                            avatar: const Icon(Icons.lock_outline, size: 16),
+                            label: Text(entry.value),
+                            selected: false,
+                            onSelected: null,
+                          ),
+                        )
+                      : Tooltip(
+                          message: 'Switch the payment method (${CartShortcuts.switchPaymentHint})',
+                          child: ChoiceChip(
+                            label: Text(entry.value),
+                            selected: cartState.paymentMethod == entry.key,
+                            onSelected: (_) => _choosePayment(entry.key),
+                          ),
+                        ),
                 )
                 .toList(),
           ),
-          if (cartState.paymentMethod == 'paystack') ...[
+          if (cashOnly) ...[
+            const SizedBox(height: 8),
+            const FreeTrialLockNote(message: freeTrialCashOnlyMessage),
+          ],
+          if (cartState.paymentMethod == 'paystack' && !cashOnly) ...[
             const SizedBox(height: 16),
             TextField(
               key: const Key('mpesa-phone'),
@@ -766,7 +807,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           _TotalsRow(label: 'Subtotal', value: cartState.subtotal),
           _TotalsRow(label: 'Discount', value: discount),
           _TotalsRow(label: 'Total', value: total, emphasize: true),
-          if (cartState.paymentMethod == 'mpesa_manual') ...[
+          if (cartState.paymentMethod == 'mpesa_manual' && !cashOnly) ...[
             const SizedBox(height: 16),
             TillPaymentsPanel(
               key: _tillPanelKey,
@@ -799,7 +840,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               const SizedBox(height: 4),
               _ChangeDueRow(cashReceived: cartState.cashReceived, total: total),
             ],
-            if (cashShortfall) ...[
+            if (cashShortfall && cashOnly) ...[
+              const SizedBox(height: 12),
+              Text(
+                'During the free trial the whole sale is paid in cash: enter at least ${total.format()}.',
+                key: const Key('free-trial-cash-short'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ],
+            if (cashShortfall && !cashOnly) ...[
               const SizedBox(height: 12),
               Text(
                 'How does the customer pay the rest (${(total - cartState.cashReceived).format()})?',
@@ -893,7 +942,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 child: Tooltip(
                   message: '${cartState.paymentMethod == 'paystack' ? 'Send the M-Pesa prompt' : 'Complete the sale'} (${CartShortcuts.completeHint})',
                   child: FilledButton(
-                  onPressed: (_submitting || cartState.isEmpty || userId == null || (cashShortfall && _restBy != 'till'))
+                  onPressed: (_submitting || cartState.isEmpty || userId == null || (cashShortfall && (_restBy != 'till' || cashOnly)))
                       ? null
                       : cashShortfall
                           ? () => _submitTill(cart, userId, cashReceived: cartState.cashReceived)

@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../core/providers.dart';
 import '../../core/utils/monotonic_clock.dart';
 import '../../domain/services/license_service.dart';
+import '../licensing/free_trial.dart';
 
 /// Settings > License: whether this device's license is active, expired or
 /// revoked, and how long is left. Shows what the device has saved straight
@@ -135,6 +136,14 @@ class _LicenseScreenState extends ConsumerState<LicenseScreen> {
                   now: ref.read(clockProvider).now(),
                   sinceRead: _sinceRead,
                 ),
+                if (status.trial && status.state == LicenseState.active) ...[
+                  const SizedBox(height: 12),
+                  const FreeTrialLockNote(
+                    message: 'During the free trial NexaPOS works on this one device and takes cash only. '
+                        'Buy a license to keep everything you enter, add more devices and take M-Pesa prompt and '
+                        'till payments.',
+                  ),
+                ],
                 const SizedBox(height: 12),
                 _SourceNote(status: status, checking: _checking),
                 if (_deviceId != null) ...[
@@ -195,7 +204,17 @@ class _StatusCard extends StatelessWidget {
     }
 
     final (label, color, icon) = switch (state) {
+      LicenseState.active when status.trial => (
+        'Free trial',
+        Colors.orange.shade800,
+        Icons.timer_outlined,
+      ),
       LicenseState.active => ('Active', Colors.green.shade700, Icons.verified),
+      LicenseState.expired when status.trial => (
+        'Free trial ended',
+        Colors.orange.shade800,
+        Icons.timer_off_outlined,
+      ),
       LicenseState.expired => (
         'Expired',
         Colors.orange.shade800,
@@ -237,13 +256,24 @@ class _StatusCard extends StatelessWidget {
           children.add(const Text('This license never expires.'));
         } else {
           children.addAll([
-            Text('Expires on ${_formatDateTime(validUntil)}'),
+            Text(
+              status.trial
+                  ? 'Your free trial ends on ${_formatDateTime(validUntil)}'
+                  : 'Expires on ${_formatDateTime(validUntil)}',
+            ),
             const SizedBox(height: 16),
             Text('Time remaining', style: theme.textTheme.labelLarge),
             const SizedBox(height: 8),
             _Countdown(remaining: ownLeft),
           ]);
         }
+      case LicenseState.expired when status.trial:
+        children.add(
+          const Text(
+            'Your free trial has ended. Everything you entered is still here - '
+            'buy a license to keep using NexaPOS.',
+          ),
+        );
       case LicenseState.expired:
         children.add(
           Text(
