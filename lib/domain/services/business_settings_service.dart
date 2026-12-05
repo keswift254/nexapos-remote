@@ -20,6 +20,10 @@ class BusinessSettingsService {
 
   Future<BusinessSettings> get() => _repository.get();
 
+  /// Settings > Chemist features (validated by saveChemistSettings in chemist_settings.dart).
+  Future<void> updateChemistFeatures({required bool enabled, required int expiryWarningDays}) =>
+      _repository.updateChemistFeatures(enabled: enabled, expiryWarningDays: expiryWarningDays);
+
   Future<Result<BusinessSettings>> update({
     required String businessName,
     String? address,

@@ -20,4 +20,10 @@ class StockMovements extends Table with SyncedColumns {
   TextColumn get movementType => text()();
   IntColumn get quantity => integer()();
   TextColumn get note => text().nullable()();
+
+  // Chemist features: the batch and expiry date of stock coming IN (opening stock, Adjust stock > add). Null on every
+  // other movement - sales never name a batch: the earliest expiry is taken to go out first (see ExpiryService).
+  TextColumn get batchNumber => text().nullable()();
+  // YYYY-MM-DD.
+  TextColumn get expiryDate => text().nullable()();
 }

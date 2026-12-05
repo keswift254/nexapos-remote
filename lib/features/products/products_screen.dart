@@ -2,16 +2,21 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+import '../../core/is_web.dart';
 import '../../core/result.dart';
 import '../../data/import/xlsx_catalog_reader.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/product.dart';
 import '../../domain/services/catalog_import_service.dart';
+import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/category_service.dart';
 import '../../domain/services/product_service.dart';
 import '../../domain/services/session_service.dart';
 import 'product_form_sheet.dart';
 import 'stock_adjustment_sheet.dart';
+import 'shop_transfer_dialog.dart';
+import '../../domain/entities/user_role.dart';
 
 part 'products_screen.g.dart';
 
@@ -52,13 +57,26 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     ref.invalidate(allProductsProvider);
   }
 
-  Future<void> _openStockAdjustment(BuildContext context, Product product) async {
+  Future<void> _openStockAdjustment(
+    BuildContext context,
+    Product product,
+  ) async {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       builder: (_) => StockAdjustmentSheet(product: product),
     );
     ref.invalidate(allProductsProvider);
+  }
+
+  Future<void> _openShopTransfer(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const ShopTransferDialog(),
+    );
+    ref.invalidate(allProductsProvider);
+    ref.invalidate(productFormCategoriesProvider);
   }
 
   Future<void> _confirmDelete(Product product) async {
@@ -71,9 +89,14 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
           'included it keep showing correctly - this only affects new sales.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton.tonal(
-            style: FilledButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
+            style: FilledButton.styleFrom(
+              foregroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Delete'),
           ),
@@ -86,7 +109,9 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     if (!mounted) return;
     result.when(
       ok: (_) => ref.invalidate(allProductsProvider),
-      failure: (message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))),
+      failure: (message) =>
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message))),
     );
   }
 
@@ -109,7 +134,9 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     try {
       final rows = ref.read(xlsxCatalogReaderProvider).read(path);
       final userId = ref.read(sessionProvider)?.id;
-      result = await ref.read(catalogImportServiceProvider).importRows(rows, userId: userId);
+      result = await ref
+          .read(catalogImportServiceProvider)
+          .importRows(rows, userId: userId);
     } catch (e) {
       result = Result.failure('Could not read the file: $e');
     }
@@ -130,7 +157,10 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
               '${summary.skipped} skipped, ${summary.duplicatesMerged} duplicate rows merged.',
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('OK'),
+              ),
             ],
           ),
         );
@@ -142,7 +172,10 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
             title: const Text('Import failed'),
             content: Text(message),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('OK'),
+              ),
             ],
           ),
         );
@@ -154,11 +187,25 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   Widget build(BuildContext context) {
     final productsAsync = ref.watch(allProductsProvider);
     final categoriesAsync = ref.watch(productFormCategoriesProvider);
+    final chemistOn = chemistFeaturesOn(ref);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.lowStockOnly ? 'Low Stock' : 'Inventory'),
         actions: [
+          // Shop transfer imports from a legacy POS install running on
+          // this same machine (its own local MySQL, spawning its own
+          // php.exe) and writes local backup files to disk - neither has
+          // any meaning from a browser tab, so the entry point itself is
+          // hidden on web rather than shown leading to a screen that can
+          // only fail (see AutomaticBackupService.runIfDue's own web
+          // guard for the equivalent reasoning on the automatic path).
+          if (!isWeb && ref.watch(sessionProvider)?.role == UserRole.admin)
+            IconButton(
+              icon: const Icon(Icons.backup_outlined),
+              tooltip: 'Import all data from another POS / Backup and restore',
+              onPressed: () => _openShopTransfer(context),
+            ),
           IconButton(
             icon: const Icon(Icons.upload_file),
             tooltip: 'Import from Excel',
@@ -186,7 +233,8 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
       ),
       body: productsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(child: Text('Failed to load products: $error')),
+        error: (error, _) =>
+            Center(child: Text('Failed to load products: $error')),
         data: (products) {
           final categories = categoriesAsync.when(
             data: (data) => data,
@@ -194,20 +242,31 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
             error: (_, _) => const <Category>[],
           );
           final categoryNames = {for (final c in categories) c.id: c.name};
-          final scoped = widget.lowStockOnly ? products.where((p) => p.isLowStock).toList() : products;
+          final scoped = widget.lowStockOnly
+              ? products.where((p) => p.isLowStock).toList()
+              : products;
           final filtered = _query.isEmpty
               ? scoped
-              : scoped.where((p) => p.name.toLowerCase().contains(_query)).toList();
+              : scoped
+                    .where((p) => p.name.toLowerCase().contains(_query))
+                    .toList();
 
           if (filtered.isEmpty) {
             return Center(
-              child: Text(widget.lowStockOnly ? 'No products at or below reorder level.' : 'No products found.'),
+              child: Text(
+                widget.lowStockOnly
+                    ? 'No products at or below reorder level.'
+                    : 'No products found.',
+              ),
             );
           }
 
           final pageCount = (filtered.length / _pageSize).ceil();
           final page = _page.clamp(0, pageCount - 1);
-          final pageItems = filtered.skip(page * _pageSize).take(_pageSize).toList();
+          final pageItems = filtered
+              .skip(page * _pageSize)
+              .take(_pageSize)
+              .toList();
 
           return Column(
             children: [
@@ -216,10 +275,17 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                   itemCount: pageItems.length,
                   itemBuilder: (context, index) {
                     final product = pageItems[index];
+                    // Chemist features: prescription-only and the packs, after the price
+                    final chemistNote = !chemistOn
+                        ? ''
+                        : [
+                            if (product.prescriptionOnly) 'Prescription only',
+                            for (final pack in product.packs) '${pack.label} ${pack.retailPrice.format()}',
+                          ].map((note) => ' · $note').join();
                     return ListTile(
                       title: Text(product.name),
                       subtitle: Text(
-                        '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}',
+                        '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}$chemistNote',
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -231,17 +297,25 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                               Text(
                                 '${product.stockQty} in stock',
                                 style: product.isLowStock
-                                    ? TextStyle(color: Theme.of(context).colorScheme.error)
+                                    ? TextStyle(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .error,
+                                      )
                                     : null,
                               ),
                               if (!product.isActive)
-                                Text('Disabled', style: Theme.of(context).textTheme.bodySmall),
+                                Text(
+                                  'Disabled',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
                             ],
                           ),
                           IconButton(
                             icon: const Icon(Icons.tune),
                             tooltip: 'Adjust stock',
-                            onPressed: () => _openStockAdjustment(context, product),
+                            onPressed: () =>
+                                _openStockAdjustment(context, product),
                           ),
                           IconButton(
                             icon: const Icon(Icons.delete_outline),
@@ -257,23 +331,24 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
               ),
               if (pageCount > 1)
                 Padding(
-                  // Extra bottom inset so the FAB (which floats over the
-                  // body rather than reserving space for itself) doesn't
-                  // sit on top of these controls.
-                  padding: const EdgeInsets.fromLTRB(0, 8, 0, 80),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       IconButton(
                         icon: const Icon(Icons.chevron_left),
                         tooltip: 'Previous page',
-                        onPressed: page > 0 ? () => setState(() => _page = page - 1) : null,
+                        onPressed: page > 0
+                            ? () => setState(() => _page = page - 1)
+                            : null,
                       ),
                       Text('Page ${page + 1} of $pageCount'),
                       IconButton(
                         icon: const Icon(Icons.chevron_right),
                         tooltip: 'Next page',
-                        onPressed: page < pageCount - 1 ? () => setState(() => _page = page + 1) : null,
+                        onPressed: page < pageCount - 1
+                            ? () => setState(() => _page = page + 1)
+                            : null,
                       ),
                     ],
                   ),
@@ -282,10 +357,15 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Add Product'),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: FilledButton.icon(
+            onPressed: () => _openForm(context),
+            icon: const Icon(Icons.add),
+            label: const Text('Add Product'),
+          ),
+        ),
       ),
     );
   }

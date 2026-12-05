@@ -13,8 +13,9 @@ import 'package:nexapos_mobile/features/settings/payment_settings_screen.dart' s
 Future<void> _createAdminAndSignIn(WidgetTester tester) async {
   await tester.enterText(find.widgetWithText(TextFormField, 'Your name'), 'Owner');
   await tester.enterText(find.widgetWithText(TextFormField, 'Username'), 'owner');
-  await tester.enterText(find.widgetWithText(TextFormField, 'Password'), 'ownerpass');
-  await tester.enterText(find.widgetWithText(TextFormField, 'Confirm password'), 'ownerpass');
+  await tester.enterText(find.widgetWithText(TextFormField, 'Password'), 'mango-tree-7');
+  await tester.enterText(find.widgetWithText(TextFormField, 'Confirm password'), 'mango-tree-7');
+  await tester.ensureVisible(find.widgetWithText(FilledButton, 'Create admin account'));
   await tester.tap(find.widgetWithText(FilledButton, 'Create admin account'));
   await tester.pumpAndSettle();
 }
@@ -59,6 +60,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextFormField, 'Username'), 'cashier1');
     await tester.enterText(find.widgetWithText(TextFormField, 'Password'), 'cashierpass');
     // Role defaults to cashier already - leave as is.
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Create user'));
     await tester.tap(find.widgetWithText(FilledButton, 'Create user'));
     await tester.pumpAndSettle();
 
@@ -78,6 +80,42 @@ void main() {
     expect(find.text('Cashier One'), findsOneWidget);
     // A cashier must not see the admin-only Users & Roles entry point.
     expect(find.byIcon(Icons.manage_accounts), findsNothing);
+  });
+
+  // The owner's choice (2026-12-04): an account may sign in with a PIN of 4-8 digits instead of a password.
+  testWidgets('admin can add a cashier who signs in with a PIN', (tester) async {
+    await pumpApp(tester);
+    await _createAdminAndSignIn(tester);
+    await tester.tap(find.byIcon(Icons.manage_accounts));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FloatingActionButton, 'Add User'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Name'), 'Pin Cashier');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Username'), 'pincashier');
+    await tester.tap(find.text('PIN'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'PIN'), '0000');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Create user'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Create user'));
+    await tester.pumpAndSettle();
+    expect(find.text('That PIN is too easy to guess (like 1234 or 0000). Choose another.'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'PIN'), '4071');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Create user'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Create user'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pin Cashier'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.logout));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Username'), 'pincashier');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Password'), '4071');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pin Cashier'), findsOneWidget);
   });
 
   testWidgets('an admin cannot disable their own account', (tester) async {
@@ -108,6 +146,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextFormField, 'Name'), 'Temp Worker');
     await tester.enterText(find.widgetWithText(TextFormField, 'Username'), 'tempworker');
     await tester.enterText(find.widgetWithText(TextFormField, 'Password'), 'temppass1');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Create user'));
     await tester.tap(find.widgetWithText(FilledButton, 'Create user'));
     await tester.pumpAndSettle();
 

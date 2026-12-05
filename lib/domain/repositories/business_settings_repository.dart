@@ -6,5 +6,9 @@ import '../entities/business_settings.dart';
 abstract class BusinessSettingsRepository {
   Future<BusinessSettings> get();
 
+  /// Saves the business details - never the Chemist features switch (see [updateChemistFeatures]).
   Future<void> update(BusinessSettings settings);
+
+  /// Settings > Chemist features: the shop-wide switch and how far ahead "Expiring soon" looks.
+  Future<void> updateChemistFeatures({required bool enabled, required int expiryWarningDays});
 }

@@ -16,4 +16,9 @@ class BusinessSettings extends Table with SyncedColumns {
   TextColumn get receiptFooter => text().nullable()();
   TextColumn get currency => text().withDefault(const Constant('KES'))();
   IntColumn get paperWidthMm => integer().withDefault(const Constant(58))();
+
+  // Chemist features switch (Settings > Chemist features), shop-wide; null = off. expiryWarningDays: how far ahead the
+  // "Expiring soon" list looks (null = 90).
+  BoolColumn get chemistFeatures => boolean().nullable()();
+  IntColumn get expiryWarningDays => integer().nullable()();
 }

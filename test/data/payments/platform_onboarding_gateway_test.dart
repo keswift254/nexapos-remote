@@ -8,6 +8,34 @@ import 'package:nexapos_mobile/data/payments/platform_onboarding_gateway.dart';
 const _baseUrl = 'http://localhost/nexapos_platform/public/index.php';
 
 void main() {
+  group('getLanSyncCredentials', () {
+    test('parses the native shop key without sending it in the request body', () async {
+      final gateway = PlatformOnboardingGateway(MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.queryParameters['action'], 'lan_sync_credentials');
+        expect(request.headers['Authorization'], 'Bearer native-key');
+        expect(request.body, isEmpty);
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'shop_id': 42,
+            'device_id': 'native-device',
+            'secret': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+          }),
+          200,
+        );
+      }));
+
+      final result = await gateway.getLanSyncCredentials(
+        baseUrl: _baseUrl,
+        apiKey: 'native-key',
+      );
+      expect(result.shopId, 42);
+      expect(result.deviceId, 'native-device');
+      expect(result.secret, isNotEmpty);
+    });
+  });
+
   group('registerDevice', () {
     test('parses the returned api_key and sends the registration secret', () async {
       final gateway = PlatformOnboardingGateway(MockClient((request) async {
@@ -149,7 +177,21 @@ void main() {
   });
 
   group('listDevices', () {
-    test('parses devices, marking the owner and disabled ones', () async {
+    test('accepts device IDs encoded as decimal strings by the server', () async {
+      final gateway = PlatformOnboardingGateway(MockClient((request) async {
+        return http.Response(jsonEncode({
+          'success': true,
+          'devices': [
+            {'id': '50', 'device_label': 'REDKEM-PC', 'is_owner': true, 'status': 'active'},
+          ],
+        }), 200);
+      }));
+
+      final devices = await gateway.listDevices(baseUrl: _baseUrl, apiKey: 'owner_key');
+      expect(devices.single.id, 50);
+    });
+
+    test('recognizes the primary device and hides revoked entries', () async {
       final gateway = PlatformOnboardingGateway(MockClient((request) async {
         expect(request.url.queryParameters['action'], 'list_devices');
         expect(request.headers['Authorization'], 'Bearer owner_key');
@@ -157,7 +199,7 @@ void main() {
           jsonEncode({
             'success': true,
             'devices': [
-              {'id': 3, 'device_label': 'Counter PC', 'is_owner': true, 'status': 'active'},
+              {'id': '3', 'device_label': 'Counter PC', 'is_owner': '1', 'status': 'active'},
               {'id': 5, 'device_label': 'Cashier Phone', 'is_owner': false, 'status': 'active'},
               {'id': 7, 'device_label': 'Old Phone', 'is_owner': false, 'status': 'disabled'},
             ],
@@ -168,9 +210,40 @@ void main() {
 
       final devices = await gateway.listDevices(baseUrl: _baseUrl, apiKey: 'owner_key');
 
-      expect(devices, hasLength(3));
+      expect(devices, hasLength(2));
+      expect(devices.first.id, 3);
       expect(devices.where((d) => d.isOwner).single.deviceLabel, 'Counter PC');
-      expect(devices.where((d) => d.isDisabled).single.deviceLabel, 'Old Phone');
+      expect(devices.any((d) => d.isDisabled), isFalse);
+      expect(devices.every((d) => d.lastSeenAt == null), isTrue);
+    });
+
+    test('last_seen_at within 5 minutes counts as online; revoked entries stay hidden', () async {
+      final now = DateTime.now().toUtc();
+      String stamp(Duration ago) =>
+          now.subtract(ago).toIso8601String().substring(0, 19).replaceFirst('T', ' ');
+      final gateway = PlatformOnboardingGateway(MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'devices': [
+              {'id': 1, 'device_label': 'Just now', 'is_owner': true, 'status': 'active', 'last_seen_at': stamp(const Duration(seconds: 30))},
+              {'id': 2, 'device_label': 'Long ago', 'is_owner': false, 'status': 'active', 'last_seen_at': stamp(const Duration(hours: 2))},
+              {'id': 3, 'device_label': 'Never seen', 'is_owner': false, 'status': 'pending_settlement', 'last_seen_at': null},
+              {'id': 4, 'device_label': 'Recently disabled', 'is_owner': false, 'status': 'disabled', 'last_seen_at': stamp(const Duration(seconds: 10))},
+            ],
+          }),
+          200,
+        );
+      }));
+
+      final devices = await gateway.listDevices(baseUrl: _baseUrl, apiKey: 'owner_key');
+
+      expect(devices.firstWhere((d) => d.deviceLabel == 'Just now').isOnline, isTrue);
+      expect(devices.firstWhere((d) => d.deviceLabel == 'Long ago').isOnline, isFalse);
+      expect(devices.firstWhere((d) => d.deviceLabel == 'Never seen').isOnline, isFalse);
+      expect(devices.firstWhere((d) => d.deviceLabel == 'Never seen').lastSeenAt, isNull);
+      // Even with a fresh last_seen_at, a revoked device is not listed.
+      expect(devices.any((d) => d.deviceLabel == 'Recently disabled'), isFalse);
     });
 
     test('a non-owner device calling this surfaces the backend rejection', () async {

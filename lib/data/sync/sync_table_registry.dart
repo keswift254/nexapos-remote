@@ -41,6 +41,39 @@ class SyncTableAdapter {
   });
 }
 
+/// Chemist features (1.0.100): a till running an older version does not know these fields, so a row it changed reaches
+/// this device without them (over the LAN, or from a shop server that has not filled them in). A field that is ABSENT
+/// from a pulled payload therefore leaves the local value as it is - only a payload that carries the field changes it.
+/// Without this, editing a product's price on an older till would clear its packs and its prescription-only mark on
+/// every updated till. The shop server does the same for what it stores (push_changes carries them forward).
+///
+/// And the other way: NULL in one of these columns means "not known" (a row made before the feature, or one this till
+/// pulled while it ran an older version, which dropped the fields), so this till leaves a NULL field OUT of what it
+/// sends rather than sending it empty over the shop's real value. A value that was taken away is stored as one (false,
+/// "[]") and is sent. Ordinary records therefore look exactly as before the feature.
+///
+/// sale_items.priceType (1.0.101: a sale's lines can be retail or wholesale) is not a Chemist feature, but older tills
+/// do not know it either, so it follows exactly the same rules.
+const chemistPayloadKeys = <String, List<String>>{
+  'products': ['prescriptionOnly', 'packs'],
+  'sales': ['patientName', 'prescriberName', 'prescriptionNumber'],
+  'sale_items': ['packName', 'packUnits', 'priceType'],
+  'stock_movements': ['batchNumber', 'expiryDate'],
+  'business_settings': ['chemistFeatures', 'expiryWarningDays'],
+};
+
+/// [json] (a row of [table] as this till sends it) without the chemist fields it does not know.
+Map<String, dynamic> withoutUnknownChemistFields(String table, Map<String, dynamic> json) {
+  for (final key in chemistPayloadKeys[table] ?? const <String>[]) {
+    if (json.containsKey(key) && json[key] == null) json.remove(key);
+  }
+  return json;
+}
+
+/// [value] when [json] carries [key], otherwise "leave it as it is".
+Value<T> _ifSent<T>(Map<String, dynamic> json, String key, Value<T> value) =>
+    json.containsKey(key) ? value : Value<T>.absent();
+
 Future<List<Map<String, dynamic>>> _pending<Row>(
   Selectable<Row> query,
   Map<String, dynamic> Function(Row) toJson,
@@ -94,31 +127,45 @@ final Map<String, SyncTableAdapter> syncTableAdapters = {
     isAppendOnly: false,
     pendingRowsJson: (db, deviceId, sinceRev) => _pending(
       db.select(db.products)..where((t) => t.createdByDeviceId.equals(deviceId) & t.localRev.isBiggerThanValue(sinceRev)),
-      (row) => row.toJson(),
+      (row) => withoutUnknownChemistFields('products', row.toJson()),
     ),
     findLocalMeta: (db, id) async {
       final row = await (db.select(db.products)..where((t) => t.id.equals(id))).getSingleOrNull();
       return row == null ? null : (updatedAt: row.updatedAt, deviceId: row.createdByDeviceId);
     },
-    applyPayload: (db, json) => db.into(db.products).insertOnConflictUpdate(
-          Product.fromJson(json).toCompanion(false).copyWith(
-                stockQty: const Value.absent(),
-                imagePath: const Value.absent(),
-              ),
-        ),
+    applyPayload: (db, json) {
+      final row = Product.fromJson(json).toCompanion(false);
+      return db.into(db.products).insertOnConflictUpdate(
+            row.copyWith(
+              stockQty: const Value.absent(),
+              imagePath: const Value.absent(),
+              prescriptionOnly: _ifSent(json, 'prescriptionOnly', row.prescriptionOnly),
+              packs: _ifSent(json, 'packs', row.packs),
+            ),
+          );
+    },
   ),
   'sales': SyncTableAdapter(
     tableName: 'sales',
     isAppendOnly: false,
     pendingRowsJson: (db, deviceId, sinceRev) => _pending(
       db.select(db.sales)..where((t) => t.createdByDeviceId.equals(deviceId) & t.localRev.isBiggerThanValue(sinceRev)),
-      (row) => row.toJson(),
+      (row) => withoutUnknownChemistFields('sales', row.toJson()),
     ),
     findLocalMeta: (db, id) async {
       final row = await (db.select(db.sales)..where((t) => t.id.equals(id))).getSingleOrNull();
       return row == null ? null : (updatedAt: row.updatedAt, deviceId: row.createdByDeviceId);
     },
-    applyPayload: (db, json) => db.into(db.sales).insertOnConflictUpdate(Sale.fromJson(json).toCompanion(false)),
+    applyPayload: (db, json) {
+      final row = Sale.fromJson(json).toCompanion(false);
+      return db.into(db.sales).insertOnConflictUpdate(
+            row.copyWith(
+              patientName: _ifSent(json, 'patientName', row.patientName),
+              prescriberName: _ifSent(json, 'prescriberName', row.prescriberName),
+              prescriptionNumber: _ifSent(json, 'prescriptionNumber', row.prescriptionNumber),
+            ),
+          );
+    },
   ),
   // sale_items: no update path exists anywhere (immutable by design,
   // per sale_item_repository.dart) - applying an incoming row is purely
@@ -128,7 +175,7 @@ final Map<String, SyncTableAdapter> syncTableAdapters = {
     isAppendOnly: true,
     pendingRowsJson: (db, deviceId, sinceRev) => _pending(
       db.select(db.saleItems)..where((t) => t.createdByDeviceId.equals(deviceId) & t.localRev.isBiggerThanValue(sinceRev)),
-      (row) => row.toJson(),
+      (row) => withoutUnknownChemistFields('sale_items', row.toJson()),
     ),
     applyPayload: (db, json) => db.into(db.saleItems).insert(
           SaleItem.fromJson(json).toCompanion(false),
@@ -157,7 +204,7 @@ final Map<String, SyncTableAdapter> syncTableAdapters = {
     isAppendOnly: true,
     pendingRowsJson: (db, deviceId, sinceRev) => _pending(
       db.select(db.stockMovements)..where((t) => t.createdByDeviceId.equals(deviceId) & t.localRev.isBiggerThanValue(sinceRev)),
-      (row) => row.toJson(),
+      (row) => withoutUnknownChemistFields('stock_movements', row.toJson()),
     ),
     applyPayload: (db, json) => db.into(db.stockMovements).insert(
           StockMovement.fromJson(json).toCompanion(false),
@@ -183,13 +230,20 @@ final Map<String, SyncTableAdapter> syncTableAdapters = {
     isAppendOnly: false,
     pendingRowsJson: (db, deviceId, sinceRev) => _pending(
       db.select(db.businessSettings)..where((t) => t.createdByDeviceId.equals(deviceId) & t.localRev.isBiggerThanValue(sinceRev)),
-      (row) => row.toJson(),
+      (row) => withoutUnknownChemistFields('business_settings', row.toJson()),
     ),
     findLocalMeta: (db, id) async {
       final row = await (db.select(db.businessSettings)..where((t) => t.id.equals(id))).getSingleOrNull();
       return row == null ? null : (updatedAt: row.updatedAt, deviceId: row.createdByDeviceId);
     },
-    applyPayload: (db, json) =>
-        db.into(db.businessSettings).insertOnConflictUpdate(BusinessSetting.fromJson(json).toCompanion(false)),
+    applyPayload: (db, json) {
+      final row = BusinessSetting.fromJson(json).toCompanion(false);
+      return db.into(db.businessSettings).insertOnConflictUpdate(
+            row.copyWith(
+              chemistFeatures: _ifSent(json, 'chemistFeatures', row.chemistFeatures),
+              expiryWarningDays: _ifSent(json, 'expiryWarningDays', row.expiryWarningDays),
+            ),
+          );
+    },
   ),
 };

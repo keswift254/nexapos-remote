@@ -3,10 +3,45 @@
 #include <windows.h>
 
 #include "flutter_window.h"
+#include "single_instance.h"
 #include "utils.h"
+
+namespace {
+
+// Brings the running NexaPOS window to the front. False when there is none
+// (yet).
+bool ShowExistingWindow() {
+  HWND existing = ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", L"NexaPOS");
+  if (!existing) return false;
+  DWORD process_id = 0;
+  ::GetWindowThreadProcessId(existing, &process_id);
+  ::AllowSetForegroundWindow(process_id);
+  if (::IsIconic(existing)) ::ShowWindow(existing, SW_RESTORE);
+  ::SetForegroundWindow(existing);
+  return true;
+}
+
+}  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // A browser return activates the waiting app, without opening its database twice.
+  const auto arguments = GetCommandLineArguments();
+  if (arguments.size() == 1 &&
+      (arguments[0] == "nexapos://checkout-return" ||
+       arguments[0] == "nexapos://checkout-return/")) {
+    if (ShowExistingWindow()) return EXIT_SUCCESS;
+  }
+
+  // NexaPOS already running: show it instead of starting a second copy (see
+  // single_instance.h).
+  bool already_running = false;
+  HANDLE single_instance =
+      TakeSingleInstanceLock(kSingleInstanceName, &already_running);
+  if (already_running) {
+    ShowExistingWindow();
+    return EXIT_SUCCESS;
+  }
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
@@ -24,6 +59,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
+#ifdef NEXAPOS_LEGACY_WINDOWS
+  // Windows 7/8 edition only (the legacy build defines this; the Windows 10/11
+  // build does not, so nothing changes there). Flutter now uses Impeller by
+  // default, and Impeller refuses to run without a GPU surface ("Impeller
+  // backend does not support software rendering"). The patched engine below
+  // Windows 10 deliberately draws in software, so on those systems the older
+  // renderer must be used or the engine gives up and the app never opens.
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+#endif
+
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
@@ -39,5 +84,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 
   ::CoUninitialize();
+  if (single_instance != nullptr) ::CloseHandle(single_instance);
   return EXIT_SUCCESS;
 }

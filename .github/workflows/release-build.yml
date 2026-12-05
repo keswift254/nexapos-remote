@@ -1,0 +1,528 @@
+name: Release artifact build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - restore-cloudflare-release-path
+      - release-1.0.57-lan-support-payments
+      - fix-support-email-dashboard-hello
+      - nexapos-1.0.12-safety
+      - improve-support-app
+      - hotfix-activation-reporting-1.0.62
+      - release-activation-share-1.0.63
+      - release-activation-share-1.0.64
+      - release-key-safety-1.0.65
+      - release-key-safety-1.0.66
+      - release-key-safety-1.0.67
+      - release-key-safety-1.0.68
+      - release-key-safety-1.0.69
+      - release-key-safety-1.0.70
+      - release-key-safety-1.0.71
+      - release-key-safety-1.0.72
+      - release-key-safety-1.0.73
+      - release-key-safety-1.0.74
+      - release-key-safety-1.0.75
+      - release-key-safety-1.0.76
+      - release-key-safety-1.0.77
+      - release-key-safety-1.0.78
+      - release-key-safety-1.0.79
+      - release-key-safety-1.0.80
+      - release-key-safety-1.0.81
+      - release-key-safety-1.0.82
+      - release-key-safety-1.0.83
+      - release-key-safety-1.0.84
+      - release-key-safety-1.0.85
+      - release-key-safety-1.0.86
+      - release-key-safety-1.0.87
+      - release-key-safety-1.0.88
+      - release-key-safety-1.0.89
+      - release-key-safety-1.0.90
+      - release-key-safety-1.0.91
+      - release-key-safety-1.0.92
+      - release-key-safety-1.0.93
+      - release-key-safety-1.0.94
+      - release-key-safety-1.0.95
+      - release-key-safety-1.0.96
+      - release-key-safety-1.0.97
+      - release-key-safety-1.0.98
+      - release-key-safety-1.0.99
+      - release-key-safety-1.0.100
+      - release-key-safety-1.0.101
+      - release-key-safety-2.1.2
+    paths:
+      - 'lib/**'
+      - 'android/**'
+      - 'windows/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'assets/**'
+      - 'docs/release-*.md'
+      - '.github/workflows/release-build.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        shell: bash
+        run: |
+          RELEASE="$(sed -n 's/^version: *//p' pubspec.yaml | head -n 1)"
+          VERSION="${RELEASE%%+*}"
+          BUILD="${RELEASE##*+}"
+          test -n "$VERSION"
+          test -n "$BUILD"
+          test "$RELEASE" != "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+
+  web-release:
+    needs: metadata
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.1"
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --release --no-pub --base-href /app/
+      - run: python3 tool/stamp_web_offline_cache.py build/web
+      - name: Package NameCrane web build
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq '<base href="/app/">' build/web/index.html
+          grep -Fq '"version":"${{ needs.metadata.outputs.version }}"' build/web/version.json
+          (cd build/web && zip -qr "$RUNNER_TEMP/NexaPOS-Web-${{ needs.metadata.outputs.version }}-NameCrane.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexaPOS-Web-${{ needs.metadata.outputs.version }}
+          path: ${{ runner.temp }}/NexaPOS-Web-${{ needs.metadata.outputs.version }}-NameCrane.zip
+          if-no-files-found: error
+
+  android-release:
+    needs: metadata
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.1"
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configure permanent Android signing
+        shell: bash
+        env:
+          NEXAPOS_ANDROID_KEYSTORE_BASE64: ${{ secrets.NEXAPOS_ANDROID_KEYSTORE_BASE64 }}
+          NEXAPOS_ANDROID_STORE_PASSWORD: ${{ secrets.NEXAPOS_ANDROID_STORE_PASSWORD }}
+          NEXAPOS_ANDROID_KEY_ALIAS: ${{ secrets.NEXAPOS_ANDROID_KEY_ALIAS }}
+          NEXAPOS_ANDROID_KEY_PASSWORD: ${{ secrets.NEXAPOS_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in NEXAPOS_ANDROID_KEYSTORE_BASE64 NEXAPOS_ANDROID_STORE_PASSWORD NEXAPOS_ANDROID_KEY_ALIAS NEXAPOS_ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required permanent Android signing secret: $name"
+              exit 1
+            fi
+          done
+          printf '%s' "$NEXAPOS_ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/nexapos-release.jks
+          cat > android/key.properties <<EOF
+          storePassword=$NEXAPOS_ANDROID_STORE_PASSWORD
+          keyPassword=$NEXAPOS_ANDROID_KEY_PASSWORD
+          keyAlias=$NEXAPOS_ANDROID_KEY_ALIAS
+          storeFile=nexapos-release.jks
+          EOF
+
+      - run: flutter pub get
+      - run: flutter build apk --release --no-pub
+
+      - name: Verify permanent Android signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          CERT_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
+          printf '%s\n' "$CERT_OUTPUT"
+          SIGNER="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/^.*certificate SHA-256 digest: //p' | head -n 1 | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]:')"
+          EXPECTED='a6f671d84bd85601d4c40f18eab6b42d3b4833deae7c7570489211fa827edfa9'
+          echo "Android signer SHA256: $SIGNER"
+          if [ "$SIGNER" != "$EXPECTED" ]; then
+            echo "::error::Android APK is not signed by the permanent NexaPOS certificate."
+            exit 1
+          fi
+
+      - name: Verify Android release SHA-256
+        shell: bash
+        run: |
+          test -s build/app/outputs/flutter-apk/app-release.apk
+          wc -c build/app/outputs/flutter-apk/app-release.apk
+          sha256sum build/app/outputs/flutter-apk/app-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexaPOS-Android-${{ needs.metadata.outputs.version }}
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  windows-release:
+    needs: metadata
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.1"
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter config --enable-windows-desktop
+
+      - name: Require the Google Drive Windows client secret
+        shell: bash
+        env:
+          NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET: ${{ secrets.NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET:-}" ]; then
+            echo "::error::Missing required secret: NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET. Without it, Google Drive backup compiles disabled on Windows (google_drive_backup_service_native.dart throws the moment a user tries to connect)."
+            exit 1
+          fi
+
+      - name: Build Windows release
+        run: flutter build windows --release --no-pub --dart-define=NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET=${{ secrets.NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET }}
+        env:
+          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+
+      - name: Verify the Google Drive client secret is compiled into the build
+        shell: bash
+        env:
+          NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET: ${{ secrets.NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          # Prints nothing about the secret; fails the job if the shipped Dart snapshot lacks it.
+          if ! grep -aqF -- "$NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET" build/windows/x64/runner/Release/data/app.so; then
+            echo "::error::The Google Drive client secret is not inside build/windows/x64/runner/Release/data/app.so - Drive backup would not work in this build."
+            exit 1
+          fi
+          echo "Google Drive client secret is compiled in."
+
+      - name: Build compact Windows installer
+        shell: pwsh
+        run: |
+          $version = "${{ needs.metadata.outputs.version }}"
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Could not install native setup compiler." }
+          $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) { throw "Native setup compiler not found at $compiler" }
+          $runtimeDir = (Resolve-Path 'build\windows\x64\runner\Release').Path
+          $base = "NexaPOS-Setup-$version-native"
+          & $compiler '/Q' "/DAppVersion=$version" "/DRuntimeDir=$runtimeDir" "/DOutputBase=$base" "/O$env:RUNNER_TEMP" 'windows\setup\NexaPOS.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Native installer compile failed with exit code $LASTEXITCODE." }
+          $named = Join-Path $env:RUNNER_TEMP "$base.exe"
+          if (!(Test-Path $named)) { throw "Native installer missing." }
+          $size = (Get-Item $named).Length
+          if ($size -gt 25MB) { throw "Installer is $size bytes; expected compact Worker-hosted package below 25 MiB." }
+          Write-Host "Compact installer size: $size bytes"
+          Write-Host "Windows installer SHA256: $((Get-FileHash $named -Algorithm SHA256).Hash.ToLowerInvariant())"
+          "WINDOWS_SETUP=$named" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexaPOS-Windows-${{ needs.metadata.outputs.version }}
+          path: ${{ env.WINDOWS_SETUP }}
+          if-no-files-found: error
+
+
+  windows-legacy-release:
+    needs: metadata
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.1"
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter config --enable-windows-desktop
+
+      - name: Disable Windows Hello plugin for legacy edition
+        shell: pwsh
+        run: |
+          $registrant = 'windows\flutter\generated_plugin_registrant.cc'
+          $text = Get-Content $registrant -Raw
+          $text = $text -replace '(?m)^#include <local_auth_windows/local_auth_plugin\.h>\r?\n', ''
+          $text = $text -replace '(?ms)^\s*LocalAuthPluginRegisterWithRegistrar\(\r?\n\s*registry->GetRegistrarForPlugin\("LocalAuthPlugin"\)\);\r?\n', ''
+          Set-Content -Path $registrant -Value $text -Encoding utf8
+
+          $plugins = 'windows\flutter\generated_plugins.cmake'
+          $text = Get-Content $plugins -Raw
+          $text = $text -replace '(?m)^\s*local_auth_windows\r?\n', ''
+          Set-Content -Path $plugins -Value $text -Encoding utf8
+
+          if (Select-String -Path $registrant,$plugins -Pattern 'local_auth_windows|LocalAuthPlugin' -Quiet) {
+            throw 'Windows Hello plugin is still registered in the legacy build.'
+          }
+
+      - name: Require the Google Drive Windows client secret
+        shell: bash
+        env:
+          NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET: ${{ secrets.NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET:-}" ]; then
+            echo "::error::Missing required secret: NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET. Without it, Google Drive backup compiles disabled on Windows (google_drive_backup_service_native.dart throws the moment a user tries to connect)."
+            exit 1
+          fi
+
+      - name: Build Windows 7/8 release
+        shell: pwsh
+        run: flutter build windows --release --no-pub --dart-define=NEXAPOS_LEGACY_WINDOWS=true --dart-define=NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET=${{ secrets.NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET }}
+        env:
+          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+
+      - name: Verify the Google Drive client secret is compiled into the build
+        shell: bash
+        env:
+          NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET: ${{ secrets.NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          # Prints nothing about the secret; fails the job if the shipped Dart snapshot lacks it.
+          if ! grep -aqF -- "$NEXAPOS_GOOGLE_WINDOWS_CLIENT_SECRET" build/windows/x64/runner/Release/data/app.so; then
+            echo "::error::The Google Drive client secret is not inside build/windows/x64/runner/Release/data/app.so - Drive backup would not work in this build."
+            exit 1
+          fi
+          echo "Google Drive client secret is compiled in."
+
+      - name: Restore verified Windows 7-compatible Flutter engine
+        shell: pwsh
+        run: |
+          $legacySetup = Join-Path $env:RUNNER_TEMP 'NexaPOS-Setup-Windows7-8-1.0.52.exe'
+          Invoke-WebRequest -Uri 'https://nexapos-downloads.condojuniur.workers.dev/NexaPOS-Setup-Windows7-8-1.0.52.exe' -OutFile $legacySetup
+
+          $expected = '777b44767eaa09cd2e847c6723d86faebdf57cf833422c95925dbd99680b7991'
+          $actual = (Get-FileHash $legacySetup -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw "Published 1.0.52 legacy installer hash mismatch: $actual"
+          }
+
+          $assembly = [System.Reflection.Assembly]::LoadFile($legacySetup)
+          $resourceNames = @($assembly.GetManifestResourceNames())
+          Write-Host "Verified 1.0.52 installer resources: $($resourceNames -join ', ')"
+          if ($resourceNames.Count -ne 1 -or $resourceNames[0] -ne 'NexaPOS.LegacyPayload.bin') {
+            throw "Unexpected verified legacy installer resources: $($resourceNames -join ', ')"
+          }
+          $resourceName = $resourceNames[0]
+
+          $payloadFile = Join-Path $env:RUNNER_TEMP 'legacy-1.0.52-payload.bin'
+          $stream = $assembly.GetManifestResourceStream($resourceName)
+          if ($null -eq $stream) { throw 'Could not open the verified legacy runtime resource.' }
+          try {
+            $target = [System.IO.File]::Create($payloadFile)
+            try { $stream.CopyTo($target) } finally { $target.Dispose() }
+          } finally { $stream.Dispose() }
+
+          $oldRuntime = Join-Path $env:RUNNER_TEMP 'legacy-1.0.52-runtime'
+          [System.IO.Directory]::CreateDirectory($oldRuntime) | Out-Null
+          $inputFile = [System.IO.File]::OpenRead($payloadFile)
+          $reader = [System.IO.BinaryReader]::new($inputFile)
+          try {
+            $magic = [System.Text.Encoding]::ASCII.GetString($reader.ReadBytes(6))
+            if ($magic.Length -ne 6 -or !$magic.StartsWith('NXPK1') -or [int][char]$magic[5] -ne 0) { throw 'Unexpected legacy payload magic.' }
+            $count = $reader.ReadInt32()
+            if ($count -ne 21) { throw "Expected 21 legacy runtime files; found $count." }
+            for ($entry = 0; $entry -lt $count; $entry++) {
+              $nameLength = $reader.ReadInt32()
+              if ($nameLength -lt 1 -or $nameLength -gt 4096) { throw "Invalid name length $nameLength." }
+              $nameBytes = $reader.ReadBytes($nameLength)
+              if ($nameBytes.Length -ne $nameLength) { throw "Truncated entry name $entry." }
+              $name = [System.Text.Encoding]::UTF8.GetString($nameBytes)
+              $originalLength = $reader.ReadInt64()
+              $storedLength = $reader.ReadInt64()
+              $method = $reader.ReadByte()
+              $expectedDigest = $reader.ReadBytes(32)
+              if ($expectedDigest.Length -ne 32) { throw "Truncated digest for $name." }
+              if ($originalLength -lt 0 -or $originalLength -gt 500MB -or $storedLength -lt 0 -or $storedLength -gt 500MB) {
+                throw "Invalid payload lengths for $name."
+              }
+              $stored = $reader.ReadBytes([int]$storedLength)
+              if ($stored.Length -ne $storedLength) { throw "Truncated payload for $name." }
+              $destination = [System.IO.Path]::GetFullPath((Join-Path $oldRuntime $name))
+              if (!$destination.StartsWith($oldRuntime + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "Unsafe legacy payload path $name."
+              }
+              [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($destination)) | Out-Null
+              if ($method -eq 0) {
+                [System.IO.File]::WriteAllBytes($destination, $stored)
+              } elseif ($method -eq 1) {
+                $compressed = [System.IO.MemoryStream]::new($stored, $false)
+                try {
+                  $inflater = [System.IO.Compression.DeflateStream]::new($compressed, [System.IO.Compression.CompressionMode]::Decompress)
+                  try {
+                    $outputFile = [System.IO.File]::Create($destination)
+                    try { $inflater.CopyTo($outputFile) } finally { $outputFile.Dispose() }
+                  } finally { $inflater.Dispose() }
+                } finally { $compressed.Dispose() }
+              } else {
+                throw "Unsupported compression method $method for $name."
+              }
+              $actualLength = (Get-Item $destination).Length
+              if ($actualLength -ne $originalLength) { throw "Incorrect decoded length for $name ($actualLength vs $originalLength)." }
+              $actualDigest = (Get-FileHash $destination -Algorithm SHA256).Hash.ToLowerInvariant()
+              $expectedHex = [System.BitConverter]::ToString($expectedDigest).Replace('-', '').ToLowerInvariant()
+              if ($actualDigest -ne $expectedHex) { throw "Digest mismatch for $name." }
+              Write-Host "Recovered $name ($actualLength bytes, method $method)"
+            }
+            if ($inputFile.Position -ne $inputFile.Length) { throw "Unexpected trailing bytes in legacy payload." }
+          } finally { $reader.Dispose(); $inputFile.Dispose() }
+          $patchedEngine = Join-Path $oldRuntime 'flutter_windows.dll'
+          if (!(Test-Path $patchedEngine)) {
+            throw 'Verified 1.0.52 legacy runtime did not contain flutter_windows.dll.'
+          }
+
+          $newRuntime = 'build\windows\x64\runner\Release'
+          $repairedRuntime = Join-Path $env:RUNNER_TEMP 'legacy-current-repaired-runtime'
+          [System.IO.Directory]::CreateDirectory($repairedRuntime) | Out-Null
+          Copy-Item (Join-Path $oldRuntime '*') $repairedRuntime -Recurse -Force
+
+          # Keep the complete 1.0.52 Win7-compatible native runner and plugins.
+          # The earlier 1.0.53 package only restored flutter_windows.dll, while
+          # its newly built runner/plugins exit silently on actual Windows 7.
+          Copy-Item (Join-Path $newRuntime 'data\app.so') (Join-Path $repairedRuntime 'data\app.so') -Force
+          Remove-Item (Join-Path $repairedRuntime 'data\flutter_assets') -Recurse -Force
+          Copy-Item (Join-Path $newRuntime 'data\flutter_assets') (Join-Path $repairedRuntime 'data\flutter_assets') -Recurse -Force
+          python release-tools/patch_legacy_runner_version.py (Join-Path $repairedRuntime 'nexapos_mobile.exe') `
+            --new "${{ needs.metadata.outputs.version }}" `
+            --new-build ${{ needs.metadata.outputs.build }}
+          if ($LASTEXITCODE -ne 0) { throw 'Could not patch legacy runner version.' }
+
+          foreach ($native in @('flutter_windows.dll','dartjni.dll','file_selector_windows_plugin.dll',
+              'flutter_secure_storage_windows_plugin.dll','printing_plugin.dll','url_launcher_windows_plugin.dll')) {
+            $expectedNative = (Get-FileHash (Join-Path $oldRuntime $native) -Algorithm SHA256).Hash
+            $actualNative = (Get-FileHash (Join-Path $repairedRuntime $native) -Algorithm SHA256).Hash
+            if ($actualNative -ne $expectedNative) { throw "Win7 native component changed: $native" }
+          }
+          if (Test-Path (Join-Path $repairedRuntime 'local_auth_windows_plugin.dll')) {
+            throw 'Legacy runtime unexpectedly contains local_auth_windows_plugin.dll.'
+          }
+          $oldApp = (Get-FileHash (Join-Path $oldRuntime 'data\app.so') -Algorithm SHA256).Hash
+          $newApp = (Get-FileHash (Join-Path $newRuntime 'data\app.so') -Algorithm SHA256).Hash
+          $repairedApp = (Get-FileHash (Join-Path $repairedRuntime 'data\app.so') -Algorithm SHA256).Hash
+          if ($repairedApp -ne $newApp -or $repairedApp -eq $oldApp) {
+            throw 'The repaired runtime does not contain the new application code.'
+          }
+          $files = @(Get-ChildItem $repairedRuntime -File -Recurse)
+          Write-Host "Repaired Win7 runtime files: $($files.Count)"
+          Write-Host "Known-good engine SHA256: $((Get-FileHash (Join-Path $repairedRuntime 'flutter_windows.dll') -Algorithm SHA256).Hash.ToLowerInvariant())"
+          "REPAIRED_LEGACY_RUNTIME=$repairedRuntime" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build compact Windows 7/8 installer
+        shell: pwsh
+        run: |
+          $version = "${{ needs.metadata.outputs.version }}"
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Could not install native setup compiler." }
+          $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) { throw "Native setup compiler not found at $compiler" }
+          $runtimeDir = (Resolve-Path $env:REPAIRED_LEGACY_RUNTIME).Path
+          $base = "NexaPOS-Setup-Windows7-8-$version-native"
+          & $compiler '/Q' "/DAppVersion=$version" "/DRuntimeDir=$runtimeDir" "/DOutputBase=$base" "/O$env:RUNNER_TEMP" 'windows\setup\NexaPOS.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Native installer compile failed with exit code $LASTEXITCODE." }
+          $named = Join-Path $env:RUNNER_TEMP "$base.exe"
+          if (!(Test-Path $named)) { throw "Native installer missing." }
+
+          $size = (Get-Item $named).Length
+          if ($size -gt 25MB) {
+            throw "Legacy installer is $size bytes; expected compact Worker-hosted package below 25 MiB."
+          }
+          Write-Host "Compact legacy installer size: $size bytes"
+          Write-Host "Legacy installer SHA256: $((Get-FileHash $named -Algorithm SHA256).Hash.ToLowerInvariant())"
+          "WINDOWS_LEGACY_SETUP=$named" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexaPOS-Windows7-8-${{ needs.metadata.outputs.version }}
+          path: ${{ env.WINDOWS_LEGACY_SETUP }}
+          if-no-files-found: error
+
+  publish-github-release:
+    if: github.ref == 'refs/heads/nexapos-1.0.12-safety' || github.ref == 'refs/heads/release-1.0.57-lan-support-payments' || github.ref == 'refs/heads/improve-support-app' || github.ref == 'refs/heads/hotfix-activation-reporting-1.0.62' || github.ref == 'refs/heads/release-activation-share-1.0.63' || github.ref == 'refs/heads/release-activation-share-1.0.64' || github.ref == 'refs/heads/release-key-safety-1.0.65' || github.ref == 'refs/heads/release-key-safety-1.0.66' || github.ref == 'refs/heads/release-key-safety-1.0.67' || github.ref == 'refs/heads/release-key-safety-1.0.68' || github.ref == 'refs/heads/release-key-safety-1.0.69' || github.ref == 'refs/heads/release-key-safety-1.0.70' || github.ref == 'refs/heads/release-key-safety-1.0.71' || github.ref == 'refs/heads/release-key-safety-1.0.72' || github.ref == 'refs/heads/release-key-safety-1.0.73' || github.ref == 'refs/heads/release-key-safety-1.0.74' || github.ref == 'refs/heads/release-key-safety-1.0.75' || github.ref == 'refs/heads/release-key-safety-1.0.76' || github.ref == 'refs/heads/release-key-safety-1.0.77' || github.ref == 'refs/heads/release-key-safety-1.0.78' || github.ref == 'refs/heads/release-key-safety-1.0.79' || github.ref == 'refs/heads/release-key-safety-1.0.80' || github.ref == 'refs/heads/release-key-safety-1.0.81' || github.ref == 'refs/heads/release-key-safety-1.0.82' || github.ref == 'refs/heads/release-key-safety-1.0.83' || github.ref == 'refs/heads/release-key-safety-1.0.84' || github.ref == 'refs/heads/release-key-safety-1.0.85' || github.ref == 'refs/heads/release-key-safety-1.0.86' || github.ref == 'refs/heads/release-key-safety-1.0.87' || github.ref == 'refs/heads/release-key-safety-1.0.88' || github.ref == 'refs/heads/release-key-safety-1.0.89' || github.ref == 'refs/heads/release-key-safety-1.0.90' || github.ref == 'refs/heads/release-key-safety-1.0.91' || github.ref == 'refs/heads/release-key-safety-1.0.92' || github.ref == 'refs/heads/release-key-safety-1.0.93' || github.ref == 'refs/heads/release-key-safety-1.0.94' || github.ref == 'refs/heads/release-key-safety-1.0.95' || github.ref == 'refs/heads/release-key-safety-1.0.96' || github.ref == 'refs/heads/release-key-safety-1.0.97' || github.ref == 'refs/heads/release-key-safety-1.0.98' || github.ref == 'refs/heads/release-key-safety-1.0.99' || github.ref == 'refs/heads/release-key-safety-1.0.100' || github.ref == 'refs/heads/release-key-safety-1.0.101' || github.ref == 'refs/heads/release-key-safety-2.1.2'
+    needs:
+      - metadata
+      - android-release
+      - windows-release
+      - windows-legacy-release
+      - web-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: NexaPOS-Android-${{ needs.metadata.outputs.version }}
+          path: artifacts/android
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: NexaPOS-Windows-${{ needs.metadata.outputs.version }}
+          path: artifacts/windows
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: NexaPOS-Windows7-8-${{ needs.metadata.outputs.version }}
+          path: artifacts/windows-legacy
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: NexaPOS-Web-${{ needs.metadata.outputs.version }}
+          path: artifacts/web
+
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.metadata.outputs.version }}"
+          mkdir -p release
+          cp artifacts/android/app-release.apk "release/NexaPOS-$VERSION.apk"
+          cp "artifacts/windows/NexaPOS-Setup-$VERSION-native.exe" "release/NexaPOS-Setup-$VERSION.exe"
+          cp "artifacts/windows-legacy/NexaPOS-Setup-Windows7-8-$VERSION-native.exe" "release/NexaPOS-Setup-Windows7-8-$VERSION.exe"
+          cp "artifacts/web/NexaPOS-Web-$VERSION-NameCrane.zip" "release/NexaPOS-Web-$VERSION-NameCrane.zip"
+          sha256sum "release/NexaPOS-$VERSION.apk" "release/NexaPOS-Setup-$VERSION.exe" "release/NexaPOS-Setup-Windows7-8-$VERSION.exe" "release/NexaPOS-Web-$VERSION-NameCrane.zip" > "release/SHA256SUMS-$VERSION.txt"
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.metadata.outputs.version }}"
+          TAG="v$VERSION"
+          NOTES="docs/release-$VERSION.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "NexaPOS $VERSION" --notes-file "$NOTES"
+          fi

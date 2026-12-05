@@ -43,6 +43,10 @@ class SaleItemRepositoryImpl implements SaleItemRepository {
         unitPrice: Money(row.unitPriceCents),
         costPrice: Money(row.costPriceCents),
         lineTotal: Money(row.lineTotalCents),
+        refundOfItemId: row.refundOfItemId,
+        packName: row.packName,
+        packUnits: row.packUnits,
+        priceType: row.priceType,
       );
 
   @override
@@ -69,6 +73,10 @@ class SaleItemRepositoryImpl implements SaleItemRepository {
           unitPriceCents: item.unitPrice.cents,
           costPriceCents: item.costPrice.cents,
           lineTotalCents: item.lineTotal.cents,
+          refundOfItemId: Value(item.refundOfItemId),
+          packName: Value(item.packName),
+          packUnits: Value(item.packUnits),
+          priceType: Value(item.priceType),
           createdAt: now,
           updatedAt: now,
           localRev: rev,

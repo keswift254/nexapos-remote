@@ -27,4 +27,25 @@ class Sales extends Table with SyncedColumns {
   IntColumn get discountCents => integer().withDefault(const Constant(0))();
   IntColumn get totalCents => integer()();
   TextColumn get status => text()();
+  // Cash sales only - how much the customer actually handed over, so the
+  // receipt can show the change given. Null (not zero) means "not
+  // recorded" - a cash sale where the cashier didn't bother entering it
+  // (exact change, or just skipped the field), not a real 0 tendered.
+  IntColumn get cashReceivedCents => integer().nullable()();
+
+  // Refunds are recorded as their OWN sale row (saleType 'refund') with negative
+  // amounts - never as an edit of the original sale. A device only ever pushes the
+  // rows it created, so an edit made on another device than the one that rang up the
+  // sale would never reach the shop, while a new row always does. A negative sale also
+  // makes every older app version's totals come out right without knowing about refunds.
+  // [refundOfSaleId] is the sale being refunded and [refundReason] what the person who
+  // refunded typed; both are null on every ordinary sale.
+  TextColumn get refundOfSaleId => text().nullable()();
+  TextColumn get refundReason => text().nullable()();
+
+  // Chemist features: a sale with a prescription-only medicine records the prescription it was sold on (the
+  // Prescription register report). Null on every other sale.
+  TextColumn get patientName => text().nullable()();
+  TextColumn get prescriberName => text().nullable()();
+  TextColumn get prescriptionNumber => text().nullable()();
 }

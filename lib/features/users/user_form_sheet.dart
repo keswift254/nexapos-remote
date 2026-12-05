@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/entities/user.dart';
 import '../../domain/entities/user_role.dart';
 import '../../domain/services/auth_service.dart';
+import '../../domain/services/password_rules.dart';
+import '../auth/sign_in_kind_picker.dart';
 
 /// Shared add/edit form for the Users & Roles screen. In edit mode the
 /// password field is optional (blank keeps the existing hash) - in add
@@ -25,6 +27,8 @@ class _UserFormSheetState extends ConsumerState<UserFormSheet> {
   late final _phoneController = TextEditingController(text: widget.existing?.phone);
   final _passwordController = TextEditingController();
   late UserRole _role = widget.existing?.role ?? UserRole.cashier;
+  // PIN or password, for the sign-in typed here (a new account's, or a changed one).
+  SignInKind _signInKind = SignInKind.password;
   bool _submitting = false;
   String? _error;
 
@@ -57,6 +61,7 @@ class _UserFormSheetState extends ConsumerState<UserFormSheet> {
             email: _emailController.text,
             phone: _phoneController.text,
             newPassword: _passwordController.text.isEmpty ? null : _passwordController.text,
+            signInKind: _signInKind,
           )
         : await auth.createUser(
             name: _nameController.text,
@@ -65,6 +70,7 @@ class _UserFormSheetState extends ConsumerState<UserFormSheet> {
             role: _role,
             email: _emailController.text,
             phone: _phoneController.text,
+            signInKind: _signInKind,
           );
 
     result.when(
@@ -127,15 +133,32 @@ class _UserFormSheetState extends ConsumerState<UserFormSheet> {
                 onChanged: (r) => setState(() => _role = r ?? _role),
               ),
               const SizedBox(height: 12),
+              SignInKindPicker(
+                value: _signInKind,
+                onChanged: (kind) => setState(() {
+                  _signInKind = kind;
+                  _passwordController.clear();
+                }),
+              ),
+              const SizedBox(height: 12),
               TextFormField(
                 controller: _passwordController,
                 decoration: InputDecoration(
-                  labelText: _isEdit ? 'New password (leave blank to keep current)' : 'Password',
+                  labelText: switch ((_isEdit, _signInKind)) {
+                    (true, SignInKind.pin) => 'New PIN (leave blank to keep current)',
+                    (true, SignInKind.password) => 'New password (leave blank to keep current)',
+                    (false, SignInKind.pin) => 'PIN',
+                    (false, SignInKind.password) => 'Password',
+                  },
+                  helperText: signInHelp(_signInKind),
                 ),
                 obscureText: true,
+                keyboardType: signInKeyboard(_signInKind),
+                inputFormatters: signInFormatters(_signInKind),
                 validator: (v) {
-                  if (_isEdit) return null;
-                  return (v == null || v.length < 6) ? 'At least 6 characters' : null;
+                  // Editing: blank keeps the current sign-in; anything typed must meet the chosen kind's rules.
+                  if (_isEdit && (v == null || v.isEmpty)) return null;
+                  return passwordProblem(v ?? '', kind: _signInKind, username: _usernameController.text);
                 },
               ),
               if (_error != null) ...[

@@ -1,31 +1,6 @@
 import 'dart:io';
-import 'dart:math';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqlite3/sqlite3.dart';
-
-const _encryptionKeyStorageKey = 'nexapos.db.encryptionKey';
-
-/// The passphrase every local database connection is opened with (via
-/// `PRAGMA key`) - generated once per install, on this device only,
-/// and kept in the OS's secure credential store rather than anywhere
-/// the database file itself could reveal it. 256 bits from
-/// [Random.secure] (a real CSPRNG, not [Random]'s default
-/// non-cryptographic generator), hex-encoded since PRAGMA key takes a
-/// string. Independent of every other secret this app generates
-/// (registrationSecret, api keys, license token) - losing this one
-/// only affects this device's own copy of its own data, not sync or
-/// licensing.
-Future<String> getOrCreateEncryptionKey(FlutterSecureStorage storage) async {
-  final existing = await storage.read(key: _encryptionKeyStorageKey);
-  if (existing != null && existing.isNotEmpty) return existing;
-
-  final random = Random.secure();
-  final bytes = List<int>.generate(32, (_) => random.nextInt(256));
-  final key = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-  await storage.write(key: _encryptionKeyStorageKey, value: key);
-  return key;
-}
 
 /// One-time upgrade path for a device that already has real data in a
 /// plain (unencrypted) database from before this feature existed - a
@@ -58,9 +33,10 @@ Future<void> migrateToEncryptedIfNeeded(File dbFile, String key) async {
 
   // Back up before touching anything real - a rekey that's interrupted
   // partway (power loss, the process being killed) must never be the
-  // only copy of a shop's actual data. Left in place afterward rather
-  // than deleted; harmless, and gives a real fallback if the rekey
-  // result somehow fails its own verification below.
+  // only copy of a shop's actual data. The backup is deleted only after
+  // the encrypted database has been reopened and verified below. Keeping
+  // it after a successful migration would leave the entire database in
+  // plaintext next to the encrypted copy and defeat this feature.
   final backup = File('${dbFile.path}.pre-encryption-backup');
   await dbFile.copy(backup.path);
 
@@ -83,5 +59,50 @@ Future<void> migrateToEncryptedIfNeeded(File dbFile, String key) async {
     verify.select('SELECT count(*) FROM sqlite_master;');
   } finally {
     verify.close();
+  }
+
+  await backup.delete();
+}
+
+/// True when [dbFile] exists and is NOT a plain SQLite file, i.e. it holds an
+/// encrypted database that only its own key can open. An empty or tiny file
+/// has nothing worth protecting and counts as not encrypted.
+Future<bool> databaseFileIsEncrypted(File dbFile) async {
+  if (!await dbFile.exists()) return false;
+  final raf = await dbFile.open();
+  try {
+    final header = await raf.read(16);
+    if (header.length < 16) return false;
+    return !String.fromCharCodes(header).startsWith('SQLite format 3');
+  } finally {
+    await raf.close();
+  }
+}
+
+enum DatabaseOpenResult {
+  /// The key opens the database.
+  opens,
+
+  /// SQLite reports "file is not a database" (code 26): wrong key, or damage.
+  notADatabase,
+
+  /// Some other condition (locked, unreadable...) - not evidence of a lost key.
+  unknown,
+}
+
+/// Opens [dbFile] with [key] and reads its schema, nothing else.
+DatabaseOpenResult checkDatabaseOpens(File dbFile, String key) {
+  Database? db;
+  try {
+    db = sqlite3.open(dbFile.path, mode: OpenMode.readWrite);
+    db.execute("PRAGMA key = '$key';");
+    db.select('SELECT count(*) FROM sqlite_master;');
+    return DatabaseOpenResult.opens;
+  } on SqliteException catch (error) {
+    final notADatabase =
+        error.resultCode == 26 || error.message.toLowerCase().contains('not a database');
+    return notADatabase ? DatabaseOpenResult.notADatabase : DatabaseOpenResult.unknown;
+  } finally {
+    db?.close();
   }
 }

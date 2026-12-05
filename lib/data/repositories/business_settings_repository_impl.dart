@@ -31,6 +31,8 @@ class BusinessSettingsRepositoryImpl implements BusinessSettingsRepository {
         receiptFooter: row.receiptFooter,
         currency: row.currency,
         paperWidthMm: row.paperWidthMm,
+        chemistFeatures: row.chemistFeatures ?? false,
+        expiryWarningDays: row.expiryWarningDays ?? BusinessSettings.defaultExpiryWarningDays,
       );
 
   @override
@@ -54,6 +56,26 @@ class BusinessSettingsRepositoryImpl implements BusinessSettingsRepository {
           receiptFooter: Value(settings.receiptFooter),
           currency: Value(settings.currency),
           paperWidthMm: Value(settings.paperWidthMm),
+          // chemistFeatures / expiryWarningDays deliberately left out: the business settings form does not show them,
+          // so saving it must never switch Chemist features off (see updateChemistFeatures).
+          updatedAt: Value(now),
+          localRev: Value(rev),
+        ),
+      );
+    });
+  }
+
+  @override
+  Future<void> updateChemistFeatures({required bool enabled, required int expiryWarningDays}) async {
+    await _db.transaction(() async {
+      final row = await _dao.get();
+      final now = _clock.now().toIso8601String();
+      final rev = await _syncMeta.nextLocalRev();
+      await _dao.updateRow(
+        row.id,
+        BusinessSettingsCompanion(
+          chemistFeatures: Value(enabled),
+          expiryWarningDays: Value(expiryWarningDays),
           updatedAt: Value(now),
           localRev: Value(rev),
         ),

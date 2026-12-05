@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$BusinessSettings {
 
- String get businessName; String? get address; String? get phone; String? get receiptFooter; String get currency; int get paperWidthMm;
+ String get businessName; String? get address; String? get phone; String? get receiptFooter; String get currency; int get paperWidthMm; bool get chemistFeatures; int get expiryWarningDays;
 /// Create a copy of BusinessSettings
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -26,16 +26,21 @@ $BusinessSettingsCopyWith<BusinessSettings> get copyWith => _$BusinessSettingsCo
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is BusinessSettings&&(identical(other.businessName, businessName) || other.businessName == businessName)&&(identical(other.address, address) || other.address == address)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.receiptFooter, receiptFooter) || other.receiptFooter == receiptFooter)&&(identical(other.currency, currency) || other.currency == currency)&&(identical(other.paperWidthMm, paperWidthMm) || other.paperWidthMm == paperWidthMm));
+  final _this = this as BusinessSettings;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is BusinessSettings&&(identical(other.businessName, _this.businessName) || other.businessName == _this.businessName)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.phone, _this.phone) || other.phone == _this.phone)&&(identical(other.receiptFooter, _this.receiptFooter) || other.receiptFooter == _this.receiptFooter)&&(identical(other.currency, _this.currency) || other.currency == _this.currency)&&(identical(other.paperWidthMm, _this.paperWidthMm) || other.paperWidthMm == _this.paperWidthMm)&&(identical(other.chemistFeatures, _this.chemistFeatures) || other.chemistFeatures == _this.chemistFeatures)&&(identical(other.expiryWarningDays, _this.expiryWarningDays) || other.expiryWarningDays == _this.expiryWarningDays));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,businessName,address,phone,receiptFooter,currency,paperWidthMm);
+int get hashCode {
+  final _this = this as BusinessSettings;
+  return Object.hash(runtimeType,_this.businessName,_this.address,_this.phone,_this.receiptFooter,_this.currency,_this.paperWidthMm,_this.chemistFeatures,_this.expiryWarningDays);
+}
 
 @override
 String toString() {
-  return 'BusinessSettings(businessName: $businessName, address: $address, phone: $phone, receiptFooter: $receiptFooter, currency: $currency, paperWidthMm: $paperWidthMm)';
+  final _this = this as BusinessSettings;
+  return 'BusinessSettings(businessName: ${_this.businessName}, address: ${_this.address}, phone: ${_this.phone}, receiptFooter: ${_this.receiptFooter}, currency: ${_this.currency}, paperWidthMm: ${_this.paperWidthMm}, chemistFeatures: ${_this.chemistFeatures}, expiryWarningDays: ${_this.expiryWarningDays})';
 }
 
 
@@ -46,7 +51,7 @@ abstract mixin class $BusinessSettingsCopyWith<$Res>  {
   factory $BusinessSettingsCopyWith(BusinessSettings value, $Res Function(BusinessSettings) _then) = _$BusinessSettingsCopyWithImpl;
 @useResult
 $Res call({
- String businessName, String? address, String? phone, String? receiptFooter, String currency, int paperWidthMm
+ String businessName, String? address, String? phone, String? receiptFooter, String currency, int paperWidthMm, bool chemistFeatures, int expiryWarningDays
 });
 
 
@@ -63,7 +68,7 @@ class _$BusinessSettingsCopyWithImpl<$Res>
 
 /// Create a copy of BusinessSettings
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? businessName = null,Object? address = freezed,Object? phone = freezed,Object? receiptFooter = freezed,Object? currency = null,Object? paperWidthMm = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? businessName = null,Object? address = freezed,Object? phone = freezed,Object? receiptFooter = freezed,Object? currency = null,Object? paperWidthMm = null,Object? chemistFeatures = null,Object? expiryWarningDays = null,}) {
   return _then(BusinessSettings(
 businessName: null == businessName ? _self.businessName : businessName // ignore: cast_nullable_to_non_nullable
 as String,address: freezed == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
@@ -71,6 +76,8 @@ as String?,phone: freezed == phone ? _self.phone : phone // ignore: cast_nullabl
 as String?,receiptFooter: freezed == receiptFooter ? _self.receiptFooter : receiptFooter // ignore: cast_nullable_to_non_nullable
 as String?,currency: null == currency ? _self.currency : currency // ignore: cast_nullable_to_non_nullable
 as String,paperWidthMm: null == paperWidthMm ? _self.paperWidthMm : paperWidthMm // ignore: cast_nullable_to_non_nullable
+as int,chemistFeatures: null == chemistFeatures ? _self.chemistFeatures : chemistFeatures // ignore: cast_nullable_to_non_nullable
+as bool,expiryWarningDays: null == expiryWarningDays ? _self.expiryWarningDays : expiryWarningDays // ignore: cast_nullable_to_non_nullable
 as int,
   ));
 }
@@ -156,10 +163,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String businessName,  String? address,  String? phone,  String? receiptFooter,  String currency,  int paperWidthMm)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String businessName,  String? address,  String? phone,  String? receiptFooter,  String currency,  int paperWidthMm,  bool chemistFeatures,  int expiryWarningDays)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _BusinessSettings() when $default != null:
-return $default(_that.businessName,_that.address,_that.phone,_that.receiptFooter,_that.currency,_that.paperWidthMm);case _:
+return $default(_that.businessName,_that.address,_that.phone,_that.receiptFooter,_that.currency,_that.paperWidthMm,_that.chemistFeatures,_that.expiryWarningDays);case _:
   return orElse();
 
 }
@@ -177,10 +184,10 @@ return $default(_that.businessName,_that.address,_that.phone,_that.receiptFooter
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String businessName,  String? address,  String? phone,  String? receiptFooter,  String currency,  int paperWidthMm)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String businessName,  String? address,  String? phone,  String? receiptFooter,  String currency,  int paperWidthMm,  bool chemistFeatures,  int expiryWarningDays)  $default,) {final _that = this;
 switch (_that) {
 case _BusinessSettings():
-return $default(_that.businessName,_that.address,_that.phone,_that.receiptFooter,_that.currency,_that.paperWidthMm);case _:
+return $default(_that.businessName,_that.address,_that.phone,_that.receiptFooter,_that.currency,_that.paperWidthMm,_that.chemistFeatures,_that.expiryWarningDays);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -197,10 +204,10 @@ return $default(_that.businessName,_that.address,_that.phone,_that.receiptFooter
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String businessName,  String? address,  String? phone,  String? receiptFooter,  String currency,  int paperWidthMm)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String businessName,  String? address,  String? phone,  String? receiptFooter,  String currency,  int paperWidthMm,  bool chemistFeatures,  int expiryWarningDays)?  $default,) {final _that = this;
 switch (_that) {
 case _BusinessSettings() when $default != null:
-return $default(_that.businessName,_that.address,_that.phone,_that.receiptFooter,_that.currency,_that.paperWidthMm);case _:
+return $default(_that.businessName,_that.address,_that.phone,_that.receiptFooter,_that.currency,_that.paperWidthMm,_that.chemistFeatures,_that.expiryWarningDays);case _:
   return null;
 
 }
@@ -212,7 +219,7 @@ return $default(_that.businessName,_that.address,_that.phone,_that.receiptFooter
 
 
 class _BusinessSettings extends BusinessSettings {
-  const _BusinessSettings({required this.businessName, this.address, this.phone, this.receiptFooter, required this.currency, required this.paperWidthMm}): super._();
+  const _BusinessSettings({required this.businessName, this.address, this.phone, this.receiptFooter, required this.currency, required this.paperWidthMm, this.chemistFeatures = false, this.expiryWarningDays = BusinessSettings.defaultExpiryWarningDays}): super._();
   
 
 @override final  String businessName;
@@ -221,6 +228,8 @@ class _BusinessSettings extends BusinessSettings {
 @override final  String? receiptFooter;
 @override final  String currency;
 @override final  int paperWidthMm;
+@override@JsonKey() final  bool chemistFeatures;
+@override@JsonKey() final  int expiryWarningDays;
 
 /// Create a copy of BusinessSettings
 /// with the given fields replaced by the non-null parameter values.
@@ -232,16 +241,18 @@ _$BusinessSettingsCopyWith<_BusinessSettings> get copyWith => __$BusinessSetting
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _BusinessSettings&&(identical(other.businessName, businessName) || other.businessName == businessName)&&(identical(other.address, address) || other.address == address)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.receiptFooter, receiptFooter) || other.receiptFooter == receiptFooter)&&(identical(other.currency, currency) || other.currency == currency)&&(identical(other.paperWidthMm, paperWidthMm) || other.paperWidthMm == paperWidthMm));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _BusinessSettings&&(identical(other.businessName, businessName) || other.businessName == businessName)&&(identical(other.address, address) || other.address == address)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.receiptFooter, receiptFooter) || other.receiptFooter == receiptFooter)&&(identical(other.currency, currency) || other.currency == currency)&&(identical(other.paperWidthMm, paperWidthMm) || other.paperWidthMm == paperWidthMm)&&(identical(other.chemistFeatures, chemistFeatures) || other.chemistFeatures == chemistFeatures)&&(identical(other.expiryWarningDays, expiryWarningDays) || other.expiryWarningDays == expiryWarningDays));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,businessName,address,phone,receiptFooter,currency,paperWidthMm);
+int get hashCode {
+    return Object.hash(runtimeType,businessName,address,phone,receiptFooter,currency,paperWidthMm,chemistFeatures,expiryWarningDays);
+}
 
 @override
 String toString() {
-  return 'BusinessSettings(businessName: $businessName, address: $address, phone: $phone, receiptFooter: $receiptFooter, currency: $currency, paperWidthMm: $paperWidthMm)';
+    return 'BusinessSettings(businessName: $businessName, address: $address, phone: $phone, receiptFooter: $receiptFooter, currency: $currency, paperWidthMm: $paperWidthMm, chemistFeatures: $chemistFeatures, expiryWarningDays: $expiryWarningDays)';
 }
 
 
@@ -252,7 +263,7 @@ abstract mixin class _$BusinessSettingsCopyWith<$Res> implements $BusinessSettin
   factory _$BusinessSettingsCopyWith(_BusinessSettings value, $Res Function(_BusinessSettings) _then) = __$BusinessSettingsCopyWithImpl;
 @override @useResult
 $Res call({
- String businessName, String? address, String? phone, String? receiptFooter, String currency, int paperWidthMm
+ String businessName, String? address, String? phone, String? receiptFooter, String currency, int paperWidthMm, bool chemistFeatures, int expiryWarningDays
 });
 
 
@@ -269,7 +280,7 @@ class __$BusinessSettingsCopyWithImpl<$Res>
 
 /// Create a copy of BusinessSettings
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? businessName = null,Object? address = freezed,Object? phone = freezed,Object? receiptFooter = freezed,Object? currency = null,Object? paperWidthMm = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? businessName = null,Object? address = freezed,Object? phone = freezed,Object? receiptFooter = freezed,Object? currency = null,Object? paperWidthMm = null,Object? chemistFeatures = null,Object? expiryWarningDays = null,}) {
   return _then(_BusinessSettings(
 businessName: null == businessName ? _self.businessName : businessName // ignore: cast_nullable_to_non_nullable
 as String,address: freezed == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
@@ -277,6 +288,8 @@ as String?,phone: freezed == phone ? _self.phone : phone // ignore: cast_nullabl
 as String?,receiptFooter: freezed == receiptFooter ? _self.receiptFooter : receiptFooter // ignore: cast_nullable_to_non_nullable
 as String?,currency: null == currency ? _self.currency : currency // ignore: cast_nullable_to_non_nullable
 as String,paperWidthMm: null == paperWidthMm ? _self.paperWidthMm : paperWidthMm // ignore: cast_nullable_to_non_nullable
+as int,chemistFeatures: null == chemistFeatures ? _self.chemistFeatures : chemistFeatures // ignore: cast_nullable_to_non_nullable
+as bool,expiryWarningDays: null == expiryWarningDays ? _self.expiryWarningDays : expiryWarningDays // ignore: cast_nullable_to_non_nullable
 as int,
   ));
 }

@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../core/is_web.dart';
+import '../../domain/services/sensitive_action_service.dart';
+import '../../domain/services/sync_service.dart';
+import 'sensitive_action_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../core/providers.dart';
@@ -8,6 +12,7 @@ import '../../data/payments/platform_onboarding_gateway.dart';
 import '../../domain/entities/paystack_credentials.dart';
 import '../../domain/services/paystack_credentials_service.dart';
 import 'device_management_screen.dart';
+import '../licensing/free_trial.dart';
 
 part 'payment_settings_screen.g.dart';
 
@@ -215,6 +220,14 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
       ),
     );
     if (confirmed != true) return;
+    if (!mounted) return;
+    final approval = await requestSensitiveApproval(context, action: 'Unregister device');
+    if (approval == null) return;
+    await ref.read(sensitiveActionProvider).consume(approval, 'Unregister device');
+    if (await ref.read(syncServiceProvider).hasPendingShopChange) {
+      _showError('Resolve the interrupted shop change before unregistering.');
+      return;
+    }
     await ref.read(paystackCredentialsServiceProvider).clearRegistration();
     ref.invalidate(currentPaymentCredentialsProvider);
   }
@@ -230,7 +243,7 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
     final credentialsAsync = ref.watch(currentPaymentCredentialsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Payment Settings')),
+      appBar: AppBar(title: const Text('Payments & Payouts')),
       body: credentialsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text('Failed to load: $error')),
@@ -251,7 +264,22 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
               // enforces this regardless (save_settlement_details 403s
               // either way) - this is just so a non-owner device sees why
               // up front instead of filling in a form that then fails.
-              if (!status.isOwner) return _buildNonOwnerView(status);
+              // isWeb is checked here too, independent of isOwner: a
+              // browser session's own first-run setup could otherwise
+              // legitimately BE a shop's owner, but the server blocks
+              // settlement changes from a browser regardless (see
+              // clients.channel) - this just matches that up front
+              // instead of showing a form that only fails on submit. The
+              // server also already redacts every sensitive field below
+              // to empty/false for a browser client, so this is a UX
+              // nicety on top of a real server-side gate, not the gate
+              // itself.
+              if (!status.isOwner || isWeb) return _buildNonOwnerView(status);
+              // The free trial takes cash only (owner, 2026-12-04): nothing to pay out yet, and the shop's server
+              // refuses settlement details until a license is bought.
+              if ((!status.isSettled || _editing) && (ref.watch(freeTrialLimitsProvider).value ?? false)) {
+                return _buildFreeTrialLockedView();
+              }
               if (!status.isSettled || _editing) {
                 _prefillFrom(status);
                 return _buildSettlementForm(credentials, status.isSettled ? status : null);
@@ -271,7 +299,7 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'Register this device so it can accept Paystack payments without needing its own Paystack account.',
+            'Register this device so it can accept card and mobile money payments without needing its own payment processor account.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 16),
@@ -377,6 +405,18 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
     );
   }
 
+  Widget _buildFreeTrialLockedView() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: const [
+        FreeTrialLockNote(
+          message: 'During the free trial NexaPOS takes cash only, so M-Pesa and card payouts cannot be set up yet. '
+              'Buy a license to set them up.',
+        ),
+      ],
+    );
+  }
+
   /// A device that joined this shop via invite code, rather than the
   /// one that originally set it up - can see the same status info the
   /// owner's device sees (useful for a cashier fielding a customer
@@ -396,7 +436,9 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
         const SizedBox(height: 4),
         Center(
           child: Text(
-            'Only the device that originally set up this shop can view or change where payments are sent.',
+            isWeb
+                ? 'Where payments are sent can only be viewed or changed from the installed app on a phone or PC, never a browser.'
+                : 'Only the device that originally set up this shop can view or change where payments are sent.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,
           ),
@@ -453,7 +495,7 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
               MaterialPageRoute(builder: (_) => DeviceManagementScreen(credentials: credentials)),
             ),
             icon: const Icon(Icons.devices_outlined),
-            label: const Text('Manage devices'),
+            label: const Text('Connected devices'),
           ),
         ),
         const SizedBox(height: 8),

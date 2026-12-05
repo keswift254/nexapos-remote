@@ -1,8 +1,15 @@
 import 'dart:typed_data';
+
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+
+import '../../domain/entities/sale_item.dart';
 import 'receipt_screen.dart';
+
+import 'package:image/image.dart' as img;
+
+import '../../data/printing/receipt_branding.dart';
 
 /// Mirrors the on-screen receipt layout (receipt_screen.dart's
 /// _ReceiptBody) using the pdf package's own widget tree - a separate
@@ -11,7 +18,6 @@ import 'receipt_screen.dart';
 Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
   final sale = data.sale;
   const marginMm = 4.0;
-  const fontSize = 9.0;
   final pageFormat = PdfPageFormat(
     data.settings.paperWidthMm * PdfPageFormat.mm,
     double.infinity,
@@ -23,12 +29,11 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
   // on first use, which defeats the point on an offline-first POS.
   final font = pw.Font.courier();
   final fontBold = pw.Font.courierBold();
-  // Courier's fixed advance width is 0.6em - sized to the actual
-  // printable width so a 58mm receipt doesn't wrap this onto two lines
-  // the way a width hardcoded for 80mm did.
-  final printableWidthPt = (data.settings.paperWidthMm - marginMm * 2) * PdfPageFormat.mm;
-  final dividerLength = (printableWidthPt / (fontSize * 0.6)).floor().clamp(8, 200);
-  final divider = '-' * dividerLength;
+  const divider = '--------------------------------';
+  pw.Widget solidDivider() => pw.Padding(
+    padding: const pw.EdgeInsets.symmetric(vertical: 6),
+    child: pw.Divider(thickness: 1.4),
+  );
 
   final doc = pw.Document();
   doc.addPage(
@@ -40,37 +45,122 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
             pw.Text(
-              data.settings.businessName,
+              data.settings.businessName.toUpperCase(),
               textAlign: pw.TextAlign.center,
-              style: pw.TextStyle(font: fontBold, fontSize: 12),
+              style: pw.TextStyle(font: fontBold, fontSize: 24),
             ),
+            pw.Text(
+              'Powered by NEXAPOS',
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(font: font, fontSize: 11),
+            ),
+            if (sale.isRefund)
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(top: 6),
+                child: pw.Text(
+                  'REFUND',
+                  textAlign: pw.TextAlign.center,
+                  style: pw.TextStyle(font: fontBold, fontSize: 18),
+                ),
+              ),
             if ((data.settings.address ?? '').isNotEmpty)
               pw.Text(data.settings.address!, textAlign: pw.TextAlign.center),
             if ((data.settings.phone ?? '').isNotEmpty)
               pw.Text(data.settings.phone!, textAlign: pw.TextAlign.center),
+            solidDivider(),
             pw.SizedBox(height: 8),
-            pw.Text('Receipt: ${sale.saleNumber}'),
-            pw.Text('Date: ${DateFormat('d MMM yyyy HH:mm').format(sale.createdAt.toLocal())}'),
-            pw.Text('Cashier: ${data.cashierName}'),
-            pw.Text(divider),
+            pw.Text('Receipt #: ${sale.saleNumber}'),
+            pw.Text(
+              'Date: ${DateFormat('d MMM yyyy HH:mm').format(sale.createdAt.toLocal())}',
+            ),
+            if (sale.isRefund) ...[
+              if (data.originalSaleNumber != null) pw.Text('Refund of: ${data.originalSaleNumber}'),
+              if ((sale.refundReason ?? '').isNotEmpty) pw.Text('Reason: ${sale.refundReason}'),
+            ],
+            pw.Text('${data.personLabel}: ${data.cashierName}'),
+            if (sale.hasPrescription) ...[
+              pw.Text('Patient: ${sale.patientName ?? ''}'),
+              pw.Text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'),
+            ],
+            solidDivider(),
             for (final item in data.items) ...[
-              pw.Text(item.itemName),
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
-                  pw.Text('${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}'),
-                  pw.Text(item.lineTotal.format(currency: data.settings.currency)),
+                  pw.Expanded(
+                    child: pw.Text(
+                      '${item.receiptName(mixed: mixesRetailAndWholesale(data.items))}      ${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}',
+                    ),
+                  ),
+                  pw.Text(
+                    item.lineTotal.format(currency: data.settings.currency),
+                  ),
                 ],
               ),
             ],
             pw.Text(divider),
-            _amountRow('Subtotal', sale.subtotal.format(currency: data.settings.currency), font),
-            _amountRow('Discount', sale.discount.format(currency: data.settings.currency), font),
-            _amountRow('Total', sale.total.format(currency: data.settings.currency), fontBold),
-            pw.Text(divider),
-            pw.Text('Payment: ${sale.paymentMethod.toUpperCase()}'),
-            pw.Text('Sale type: ${sale.saleType[0].toUpperCase()}${sale.saleType.substring(1)}'),
-            pw.Text('Status: ${sale.status.toUpperCase()}'),
+            _amountRow(
+              'Subtotal',
+              sale.subtotal.format(currency: data.settings.currency),
+              font,
+            ),
+            _amountRow(
+              'Discount',
+              sale.discount.format(currency: data.settings.currency),
+              font,
+            ),
+            _amountRow(
+              'Total',
+              sale.total.format(currency: data.settings.currency),
+              fontBold,
+              prominent: true,
+            ),
+            solidDivider(),
+            pw.Text('${data.paymentLabel}: ${sale.paymentMethodLabel}'),
+            if (data.mpesaReference case final reference?) pw.Text('Reference: $reference'),
+            if (sale.isRefund) ...[
+              if (data.refundSplit case final split?) ...[
+                _amountRow('Cash back', split.cash.format(currency: data.settings.currency), font),
+                _amountRow('M-Pesa back', split.mpesa.format(currency: data.settings.currency), font),
+              ],
+            ] else if (sale.isSplitPayment) ...[
+              _amountRow(
+                'Cash received',
+                sale.cashReceived!.format(currency: data.settings.currency),
+                font,
+              ),
+              _amountRow(
+                'Paid via M-Pesa',
+                sale.gatewayPortion.format(currency: data.settings.currency),
+                font,
+              ),
+            ] else if (sale.cashReceived != null) ...[
+              _amountRow(
+                'Cash received',
+                sale.cashReceived!.format(currency: data.settings.currency),
+                font,
+              ),
+              _amountRow(
+                sale.cashWasShort ? 'Still owed' : 'Change due',
+                sale.changeDueAbs!.format(currency: data.settings.currency),
+                font,
+              ),
+            ],
+            if (!sale.isRefund) ...[
+              pw.Text(
+                'Sale type: ${saleTypeLabel(sale.saleType, data.items)}',
+              ),
+              pw.Text('Status: ${sale.status.toUpperCase()}'),
+              if (data.refundedTotal.cents > 0)
+                pw.Text('Refunded: ${data.refundedTotal.format(currency: data.settings.currency)}'),
+            ],
+            pw.SizedBox(height: 8),
+            solidDivider(),
+            pw.Text(
+              'Thank you for shopping with us!',
+              textAlign: pw.TextAlign.center,
+            ),
+            pw.Text(supportFooter, textAlign: pw.TextAlign.center),
             if ((data.settings.receiptFooter ?? '').isNotEmpty) ...[
               pw.SizedBox(height: 8),
               pw.Text(
@@ -79,6 +169,10 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
                 style: pw.TextStyle(font: font, fontStyle: pw.FontStyle.italic),
               ),
             ],
+            pw.SizedBox(height: 8),
+            pw.Image(
+              pw.MemoryImage(img.encodePng(receiptBarcode(sale.saleNumber))),
+            ),
           ],
         ),
       ),
@@ -87,12 +181,23 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
   return doc.save();
 }
 
-pw.Widget _amountRow(String label, String value, pw.Font font) {
+pw.Widget _amountRow(
+  String label,
+  String value,
+  pw.Font font, {
+  bool prominent = false,
+}) {
   return pw.Row(
     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
     children: [
-      pw.Text(label, style: pw.TextStyle(font: font)),
-      pw.Text(value, style: pw.TextStyle(font: font)),
+      pw.Text(
+        prominent ? label.toUpperCase() : label,
+        style: pw.TextStyle(font: font, fontSize: prominent ? 16 : null),
+      ),
+      pw.Text(
+        value,
+        style: pw.TextStyle(font: font, fontSize: prominent ? 16 : null),
+      ),
     ],
   );
 }

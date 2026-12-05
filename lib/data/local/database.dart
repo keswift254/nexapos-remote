@@ -1,13 +1,9 @@
-import 'dart:io';
-
 import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
-import 'database_encryption.dart';
+import '../../core/is_web.dart';
+import 'database_connection_native.dart'
+    if (dart.library.js_interop) 'database_connection_web.dart' as connection;
 
 import 'tables/roles_table.dart';
 import 'tables/users_table.dart';
@@ -33,6 +29,17 @@ import 'daos/expenses_dao.dart';
 import 'sync_metadata.dart';
 
 part 'database.g.dart';
+
+/// While this row is in local_safety_state, the updated_at backstop triggers stay off (see AppDatabase.keepingUpdatedAt).
+const _keepUpdatedAtFlag = 'keep_updated_at';
+
+/// While this row is in local_safety_state, rows are being written as another device sent them (see
+/// AppDatabase.applyingShopChanges): the revision-owner triggers leave them alone.
+const _applyingShopChangesFlag = 'applying_shop_changes';
+
+/// In local_safety_state once a device has nothing left from before the revision-owner triggers to send (see
+/// SyncService._sendEditsMadeBeforeRevisionOwners): a new database, a device that joined a shop, or one that sent them.
+const editsBeforeRevisionOwnersSentFlag = 'sent_edits_of_other_devices_rows';
 
 /// Tables that use [SyncedColumns] (i.e. everything except [DeviceMeta]).
 /// Used to generate the updatedAt backstop triggers below - this list
@@ -81,74 +88,225 @@ const _syncedTableNames = [
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
-  /// Same 'nexapos.sqlite' file/location driftDatabase() has always
-  /// used (getApplicationDocumentsDirectory() + '$name.sqlite') - real
-  /// devices already have a file there, so this can't switch to a
-  /// different name/path without every existing install looking like
-  /// it lost its data. Wrapped in the same DatabaseConnection.delayed
-  /// pattern driftDatabase() itself uses internally, so resolving the
-  /// encryption key and (if needed) migrating an existing plain file
-  /// happen before the connection driftDatabase() hands back is ever
-  /// touched - by the time any query runs, the file on disk and the
-  /// PRAGMA key driftDatabase's own `native.setup` applies are already
-  /// guaranteed to match.
-  AppDatabase.defaults()
-      : super(
-          DatabaseConnection.delayed(
-            Future(() async {
-              const storage = FlutterSecureStorage();
-              final key = await getOrCreateEncryptionKey(storage);
-              final dir = await getApplicationDocumentsDirectory();
-              final dbFile = File(p.join(dir.path, 'nexapos.sqlite'));
-              await migrateToEncryptedIfNeeded(dbFile, key);
+  /// See database_connection_native.dart's own doc comment for the full
+  /// story - moved out of this file so database.dart itself stays free
+  /// of native-only imports (dart:io, path_provider, the FFI sqlite3
+  /// package) and can compile for web, which everything that imports
+  /// AppDatabase - most of this app's domain/data layer - now also can.
+  AppDatabase.defaults() : super(connection.openConnection());
 
-              return driftDatabase(
-                name: 'nexapos',
-                native: DriftNativeOptions(
-                  setup: (db) => db.execute("PRAGMA key = '$key';"),
-                ),
-              );
-            }),
-          ),
-        );
+  /// Web-only workaround for a real drift bug, confirmed for real against
+  /// this app's own live web deployment: a transaction's COMMIT runs while
+  /// drift's internal "in transaction" flag is still set, so the
+  /// flush-to-IndexedDB logic that runs after every statement never fires
+  /// for the transaction's own writes - they exist only in the page's
+  /// memory until something else happens to flush later, and are silently
+  /// lost if the page reloads first. Confirmed as the cause of "changes
+  /// disappear on refresh, especially on iOS Safari" - fixed upstream
+  /// (github.com/simolus3/drift pull #3865) but not yet in a published
+  /// drift release as of writing. A harmless statement run immediately
+  /// after the transaction has fully closed reliably triggers the flush
+  /// that was skipped, at the cost of one extra trivial round trip per
+  /// transaction. Native (SQLite via FFI) has no such bug and no IndexedDB
+  /// to flush to, so this only runs on web.
+  @override
+  Future<T> transaction<T>(
+    Future<T> Function() action, {
+    bool requireNew = false,
+  }) async {
+    final result = await super.transaction<T>(action, requireNew: requireNew);
+    if (isWeb) await customStatement('SELECT 1');
+    return result;
+  }
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) async {
-          await m.createAll();
-          await _createUpdatedAtTriggers();
-          // Device id must exist before anything else, since roles and
-          // business_settings stamp createdByDeviceId from it.
-          await _seedDeviceMeta();
-          await _seedRoles();
-          await _seedDefaultBusinessSettings();
+          // A browser can close before Drift records user_version. Existing
+          // seed rows must survive a retry, and new seed writes are atomic.
+          await transaction(() async {
+            await m.createAll();
+            // The updated_at triggers are made in beforeOpen (on every open, so an existing install gets today's
+            // version of them too): they read local_safety_state, which beforeOpen makes first.
+            await _seedDeviceMeta();
+            await _seedRoles();
+            await _seedDefaultBusinessSettings();
+          });
         },
         onUpgrade: (m, from, to) async {
+          // An upgrade step may add tables and columns, never change existing rows: a row's content, time, change
+          // number and device must stay exactly what the shop server and the other devices hold for it
+          // (test/data/local/upgrade_keeps_rows_test.dart). A change an update must make to the shop's data is made like
+          // any other change - a new revision that syncs.
           if (from < 2) {
             // Sync cursors (Phase 2) - both default to 0, meaning "never
             // pushed/pulled anything yet", correct for an existing
             // installation that predates sync exactly as much as for a
             // brand-new one.
-            await m.addColumn(deviceMeta, deviceMeta.lastPushedLocalRev);
-            await m.addColumn(deviceMeta, deviceMeta.lastPulledChangeId);
+            await _addColumnIfMissing(m, deviceMeta, deviceMeta.lastPushedLocalRev);
+            await _addColumnIfMissing(m, deviceMeta, deviceMeta.lastPulledChangeId);
           }
           if (from < 3) {
             // Left as the column default (empty string), not backfilled -
             // see registrationSecret's own doc comment for why that's
             // correct for an existing installation.
-            await m.addColumn(deviceMeta, deviceMeta.registrationSecret);
+            await _addColumnIfMissing(m, deviceMeta, deviceMeta.registrationSecret);
+          }
+          if (from < 4) {
+            // Nullable, no backfill needed - every existing sale simply
+            // has no recorded cash-received amount, same as a new cash
+            // sale where the cashier skips the field.
+            await _addColumnIfMissing(m, sales, sales.cashReceivedCents);
+          }
+          if (from < 5) {
+            // Nullable, no backfill needed - an existing product simply
+            // has no barcode recorded until someone scans or types one
+            // in, same as a newly added product that skips the field.
+            await _addColumnIfMissing(m, products, products.barcode);
+          }
+          if (from < 6) {
+            // Refunds: three nullable columns, nothing to backfill - every existing
+            // sale and sale line simply is not a refund.
+            await _addColumnIfMissing(m, sales, sales.refundOfSaleId);
+            await _addColumnIfMissing(m, sales, sales.refundReason);
+            await _addColumnIfMissing(m, saleItems, saleItems.refundOfItemId);
+          }
+          if (from < 7) {
+            // Chemist features (1.0.100): nullable columns only, nothing to backfill - an existing product is not
+            // prescription-only and has no packs, existing stock has no batch, no sale has a prescription or a pack, and
+            // the shop has the switch off.
+            await _addColumnIfMissing(m, products, products.prescriptionOnly);
+            await _addColumnIfMissing(m, products, products.packs);
+            await _addColumnIfMissing(m, stockMovements, stockMovements.batchNumber);
+            await _addColumnIfMissing(m, stockMovements, stockMovements.expiryDate);
+            await _addColumnIfMissing(m, sales, sales.patientName);
+            await _addColumnIfMissing(m, sales, sales.prescriberName);
+            await _addColumnIfMissing(m, sales, sales.prescriptionNumber);
+            await _addColumnIfMissing(m, saleItems, saleItems.packName);
+            await _addColumnIfMissing(m, saleItems, saleItems.packUnits);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.chemistFeatures);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.expiryWarningDays);
+          }
+          if (from < 8) {
+            // Retail and wholesale lines in one sale (1.0.101): a nullable column, nothing to backfill - an existing
+            // line was sold at its sale's own type.
+            await _addColumnIfMissing(m, saleItems, saleItems.priceType);
           }
         },
         beforeOpen: (details) async {
+          await customStatement('CREATE TABLE IF NOT EXISTS local_safety_state (id TEXT PRIMARY KEY, value TEXT NOT NULL)');
+          // A flag left by a write that never finished must not keep the updated_at backstop off (see keepingUpdatedAt),
+          // nor the revision owner (see applyingShopChanges).
+          await customStatement(
+            "DELETE FROM local_safety_state WHERE id IN ('$_keepUpdatedAtFlag', '$_applyingShopChangesFlag')",
+          );
+          await _createUpdatedAtTriggers();
+          await _createRevisionOwnerTriggers();
+          if (details.wasCreated) {
+            // Made with the revision-owner triggers in place: no change of this device can be under another's name.
+            await customStatement(
+              "INSERT OR IGNORE INTO local_safety_state(id, value) VALUES('$editsBeforeRevisionOwnersSentFlag', 'new')",
+            );
+          }
+          for (final table in allTables.where((t) => t.actualTableName != 'device_meta')) {
+            for (final operation in ['INSERT', 'UPDATE', 'DELETE']) {
+              await customStatement('''CREATE TRIGGER IF NOT EXISTS safety_${table.actualTableName}_$operation
+                BEFORE $operation ON "${table.actualTableName}"
+                WHEN EXISTS(SELECT 1 FROM local_safety_state WHERE id='shop_change')
+                BEGIN SELECT RAISE(ABORT, 'Resolve the shop change before editing data'); END''');
+            }
+          }
+          // The LAN sync asks "what is the newest revision each device made" and
+          // "what came after revision N from device X" of every synced table,
+          // both after every write and on every pull. With no index on those
+          // columns each such question reads the whole table - fine for a small
+          // shop, seconds for one with a few years of sales. Idempotent.
+          for (final table in allTables) {
+            final columns = table.$columns.map((c) => c.$name).toSet();
+            if (columns.contains('created_by_device_id') && columns.contains('local_rev')) {
+              final name = table.actualTableName;
+              await customStatement(
+                'CREATE INDEX IF NOT EXISTS idx_${name}_source_rev ON "$name"(created_by_device_id, local_rev)',
+              );
+            }
+          }
           // WAL mode so report/list screens can keep reading while a
-          // checkout transaction commits.
-          await customStatement('PRAGMA journal_mode=WAL');
+          // checkout transaction commits - native only. WAL needs
+          // shared-memory-backed locking (a `-shm` file alongside the
+          // main db) that browser storage backends (IndexedDB, and
+          // OPFS without the exact right setup) don't reliably support;
+          // confirmed for real - with this pragma unconditional, opening
+          // the same named web database a second time (e.g. a page
+          // reload) hung indefinitely waiting on a lock nothing could
+          // ever release. Web keeps SQLite's default journal mode
+          // instead - less concurrent-read-friendly, but correct, and
+          // this app's web sessions aren't juggling the same
+          // simultaneous-report-while-checkout-commits load a busy
+          // native till is.
+          if (!isWeb) {
+            await customStatement('PRAGMA journal_mode=WAL');
+          }
           await customStatement('PRAGMA foreign_keys=ON');
         },
       );
+
+  /// Runs [body] in one transaction with the updated_at backstop (see
+  /// [_createUpdatedAtTriggers]) held off: for writes that change only what this
+  /// device keeps for itself - a product's stock count - or a row's change
+  /// number, never what the row says. Such a write must not make the row look
+  /// newly edited to the shop's other devices or to the server.
+  Future<T> keepingUpdatedAt<T>(Future<T> Function() body) => transaction(() async {
+        await customStatement(
+          "INSERT OR REPLACE INTO local_safety_state(id, value) VALUES('$_keepUpdatedAtFlag', '1')",
+        );
+        try {
+          return await body();
+        } finally {
+          await customStatement("DELETE FROM local_safety_state WHERE id='$_keepUpdatedAtFlag'");
+        }
+      });
+
+  /// Runs [body] in one transaction that writes rows exactly as another device sent them (the shop server's changes,
+  /// a till's changes over the LAN, the first download of a shop): each row keeps the device and change number it came
+  /// with. Every other write is this device's own, and the revision-owner triggers (see [_createRevisionOwnerTriggers])
+  /// make the row this device's revision.
+  Future<T> applyingShopChanges<T>(Future<T> Function() body) => transaction(() async {
+        await customStatement(
+          "INSERT OR REPLACE INTO local_safety_state(id, value) VALUES('$_applyingShopChangesFlag', '1')",
+        );
+        try {
+          return await body();
+        } finally {
+          await customStatement("DELETE FROM local_safety_state WHERE id='$_applyingShopChangesFlag'");
+        }
+      });
+
+  /// A bare Migrator.addColumn throws "duplicate column name" if the
+  /// column is already there, and that is a real state, not a
+  /// hypothetical: SQLite records the schema version only after the whole
+  /// upgrade finishes, so an upgrade interrupted after the ALTER TABLE
+  /// but before that bookkeeping (a browser tab closed or reloaded
+  /// during a slow first load, a crash, a killed process) leaves the
+  /// column present with the old version number still stored. Every later
+  /// open would then re-run the same ALTER and fail forever - reported
+  /// for real on the web build as "duplicate column name: barcode",
+  /// which locked the device out of the whole app. Checking first makes
+  /// each step safe to run again, so an interrupted upgrade just
+  /// finishes on the next open.
+  Future<void> _addColumnIfMissing(
+    Migrator m,
+    TableInfo table,
+    GeneratedColumn column,
+  ) async {
+    final columns = await customSelect(
+      'PRAGMA table_info("${table.actualTableName}")',
+    ).get();
+    final exists = columns.any((row) => row.read<String>('name') == column.name);
+    if (!exists) await m.addColumn(table, column);
+  }
 
   /// Belt-and-suspenders backstop: every repository method that issues an
   /// UPDATE is required to pass updatedAt explicitly (the real
@@ -164,15 +322,53 @@ class AppDatabase extends _$AppDatabase {
   /// trigger firing, but sync makes updated_at string comparison
   /// cross-device-correctness-load-bearing rather than just a display
   /// value, so it's worth being exactly right now.
+  ///
+  /// Not for a write made inside [keepingUpdatedAt]: a product's stock count or
+  /// a row's change number is not an edit of the row, and stamping it made the
+  /// row look newly edited - to the shop's other devices (they keep the newest
+  /// copy of a row by updated_at, so a price change made elsewhere could be
+  /// dropped as "older") and to the server (a change sent again no longer
+  /// matched the copy it holds, and was refused for good). Dropped and made
+  /// again on every open, so every install has this version.
   Future<void> _createUpdatedAtTriggers() async {
     for (final table in _syncedTableNames) {
+      await customStatement('DROP TRIGGER IF EXISTS trg_${table}_updated_at');
+      // Nor when only the device a row belongs to changes (see _createRevisionOwnerTriggers): that is no edit either.
       await customStatement('''
-        CREATE TRIGGER IF NOT EXISTS trg_${table}_updated_at
+        CREATE TRIGGER trg_${table}_updated_at
         AFTER UPDATE ON $table
         WHEN NEW.updated_at = OLD.updated_at
+          AND NEW.created_by_device_id = OLD.created_by_device_id
+          AND NOT EXISTS (SELECT 1 FROM local_safety_state WHERE id = '$_keepUpdatedAtFlag')
         BEGIN
           UPDATE $table
           SET updated_at = strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000Z'
+          WHERE id = NEW.id;
+        END;
+      ''');
+    }
+  }
+
+  /// A change this device makes to a row another device made (a price changed on the PC for an item added on a phone,
+  /// a password changed on a phone, an expense removed) takes this device's next change number, so it must also be
+  /// this device's revision: created_by_device_id says whose numbering a row's local_rev belongs to, and the upload
+  /// sends only this device's revisions. Until 1.0.96 the row kept the other device's name with THIS device's number:
+  /// the change never went up, never counted as waiting, and over the LAN it travelled as the other device's revision
+  /// under a number that device may have used for something else ("already recorded with different content"; the other
+  /// device then skipped its own real revision of that number). Rows written as another device sent them are left
+  /// alone (see [applyingShopChanges]). Dropped and made again on every open, so every install has this version.
+  Future<void> _createRevisionOwnerTriggers() async {
+    for (final table in _syncedTableNames) {
+      await customStatement('DROP TRIGGER IF EXISTS trg_${table}_revision_owner');
+      await customStatement('''
+        CREATE TRIGGER trg_${table}_revision_owner
+        AFTER UPDATE OF local_rev ON $table
+        WHEN NEW.local_rev <> OLD.local_rev
+          AND NEW.created_by_device_id <> (SELECT device_id FROM device_meta LIMIT 1)
+          AND NOT EXISTS (SELECT 1 FROM local_safety_state WHERE id = '$_applyingShopChangesFlag')
+        BEGIN
+          UPDATE $table
+          SET created_by_device_id = (SELECT device_id FROM device_meta LIMIT 1)
           WHERE id = NEW.id;
         END;
       ''');
@@ -197,6 +393,11 @@ class AppDatabase extends _$AppDatabase {
       (RoleIds.cashier, 'cashier', 'Sales terminal only'),
     ];
     for (final (id, name, description) in seedRoles) {
+      // Resume an interrupted first open without replacing roles or advancing
+      // their sync revisions. Keep the existing device identity and data.
+      final existing = await (select(roles)..where((t) => t.id.equals(id)))
+          .getSingleOrNull();
+      if (existing != null) continue;
       final rev = await syncMeta.nextLocalRev();
       await into(roles).insert(
         RolesCompanion.insert(
@@ -208,6 +409,9 @@ class AppDatabase extends _$AppDatabase {
           localRev: rev,
           createdByDeviceId: deviceId,
         ),
+        // Another opener can persist this fixed id after the read above.
+        // Preserve its row and metadata instead of failing activation.
+        mode: InsertMode.insertOrIgnore,
       );
     }
   }
@@ -294,6 +498,8 @@ class AppDatabase extends _$AppDatabase {
       await delete(users).go();
       await delete(categories).go();
       await delete(businessSettings).go();
+      // Rows set aside by an upload that no longer exist here.
+      await customStatement('DROP TABLE IF EXISTS local_sync_quarantine');
       await _seedDefaultBusinessSettings();
     });
   }

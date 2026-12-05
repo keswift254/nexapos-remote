@@ -1,8 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/entities/user_role.dart';
+import '../../domain/region/regions.dart';
 import '../../domain/services/auth_service.dart';
+import '../../domain/services/clock_health_service.dart';
+import '../../domain/services/password_rules.dart';
+import '../../domain/services/region_settings_service.dart';
 import '../../domain/services/session_service.dart';
+import '../region/region_picker.dart';
+import 'sign_in_kind_picker.dart';
 
 /// Shown once, on first launch, when no users exist yet. Unlike PHP's
 /// install SQL (which seeds a known admin@pos.local/admin123 row), a
@@ -21,8 +29,20 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
+  // PIN or password: the owner chooses for their own account.
+  SignInKind _signInKind = SignInKind.password;
   bool _submitting = false;
   String? _error;
+
+  /// Where the shop is. Starts as a guess from the time zone this device is
+  /// already set to (Kenya when nothing matches), which the person confirms or
+  /// changes before creating the account.
+  late RegionSettings _region = _guessRegion();
+
+  RegionSettings _guessRegion() {
+    final guess = suggestRegion(ref.read(deviceUtcOffsetProvider)());
+    return RegionSettings(region: guess.region, zone: guess.zone);
+  }
 
   @override
   void dispose() {
@@ -36,7 +56,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (_passwordController.text != _confirmController.text) {
-      setState(() => _error = 'Passwords do not match.');
+      setState(() => _error = _signInKind == SignInKind.pin ? 'The PINs do not match.' : 'Passwords do not match.');
       return;
     }
 
@@ -50,10 +70,20 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           username: _usernameController.text,
           password: _passwordController.text,
           role: UserRole.admin,
+          signInKind: _signInKind,
         );
 
     await result.when(
       ok: (_) async {
+        // Best effort, and deliberately not awaited: remembering the region
+        // must never delay or block the account being used - it can be set
+        // later under Settings > Region and Time.
+        unawaited(
+          ref
+              .read(regionSettingsProvider.notifier)
+              .save(_region)
+              .catchError((Object _) {}),
+        );
         final loginResult = await ref.read(sessionProvider.notifier).login(
               _usernameController.text.trim(),
               _passwordController.text,
@@ -103,18 +133,44 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a username' : null,
                   ),
                   const SizedBox(height: 12),
+                  SignInKindPicker(
+                    value: _signInKind,
+                    onChanged: (kind) => setState(() {
+                      _signInKind = kind;
+                      _passwordController.clear();
+                      _confirmController.clear();
+                    }),
+                  ),
+                  const SizedBox(height: 12),
                   TextFormField(
                     controller: _passwordController,
-                    decoration: const InputDecoration(labelText: 'Password'),
+                    decoration: InputDecoration(
+                      labelText: _signInKind == SignInKind.pin ? 'PIN' : 'Password',
+                      helperText: signInHelp(_signInKind),
+                    ),
                     obscureText: true,
-                    validator: (v) =>
-                        (v == null || v.length < 6) ? 'At least 6 characters' : null,
+                    keyboardType: signInKeyboard(_signInKind),
+                    inputFormatters: signInFormatters(_signInKind),
+                    validator: (v) => passwordProblem(v ?? '', kind: _signInKind, username: _usernameController.text),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _confirmController,
-                    decoration: const InputDecoration(labelText: 'Confirm password'),
+                    decoration: InputDecoration(labelText: _signInKind == SignInKind.pin ? 'Confirm PIN' : 'Confirm password'),
                     obscureText: true,
+                    keyboardType: signInKeyboard(_signInKind),
+                    inputFormatters: signInFormatters(_signInKind),
+                  ),
+                  const SizedBox(height: 24),
+                  Text("Your shop's region", style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'NexaPOS uses this to check that this device shows your local time.',
+                  ),
+                  const SizedBox(height: 8),
+                  RegionPicker(
+                    selected: _region,
+                    onChanged: (value) => setState(() => _region = value),
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 12),

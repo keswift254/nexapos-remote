@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:drift/native.dart';
@@ -188,7 +189,7 @@ void main() {
     expect(product!.stockQty, 9, reason: 'stock must be reserved as soon as Paystack accepts the checkout');
   });
 
-  test('a network failure during initialize is reported as needing internet, and nothing is written', () async {
+  test('a network failure during initialize does not blame the device\'s own connection, and nothing is written', () async {
     final gateway = PaystackGateway(MockClient((request) async {
       throw const SocketException('unreachable');
     }));
@@ -199,11 +200,32 @@ void main() {
     expect(result.isFailure, isTrue);
     result.when(
       ok: (_) => fail('expected failure'),
-      failure: (m) => expect(m, 'Could not reach the payments server. Check your internet connection and try again.'),
+      // Not "check your internet connection" - this is thrown just as
+      // easily when the payments SERVER is unreachable with the device's
+      // own connection working fine (confirmed for real), so it must not
+      // assert that as the diagnosis.
+      failure: (m) {
+        expect(m, isNot(contains('your internet')));
+        expect(m, 'Could not reach the payments server right now. Try again in a moment.');
+      },
     );
 
     final product = await productRepository.findById(productId);
     expect(product!.stockQty, 10, reason: 'a failed initialize must never reserve stock');
+  });
+
+  test('a slow-to-respond payments server says so, distinctly from a plain connection failure', () async {
+    final gateway = PaystackGateway(MockClient((request) async {
+      throw TimeoutException('no answer');
+    }));
+    final service = PaystackPaymentService(gateway, _FakeCredentialsService(configured), checkoutService);
+
+    final result = await service.start(cart: oneWidget(), discount: const Money.zero(), saleType: 'retail', userId: userId);
+
+    result.when(
+      ok: (_) => fail('expected failure'),
+      failure: (m) => expect(m, 'The payments server is taking a while to respond. Try again in a moment.'),
+    );
   });
 
   test('poll() finalizes the sale once Paystack confirms success', () async {
@@ -302,6 +324,117 @@ void main() {
     expect(sale, isEmpty, reason: 'the finalized sale must no longer show up as pending');
   });
 
+  test('start() with cashReceived charges only the shortfall and records a split sale', () async {
+    final gateway = PaystackGateway(MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['amount'], 7000, reason: 'Paystack must only be asked for the shortfall, not the full total');
+      return http.Response(
+        jsonEncode({
+          'status': true,
+          'data': {'authorization_url': 'https://paystack.test/pay/abc', 'reference': body['reference']},
+        }),
+        200,
+      );
+    }));
+    final service = PaystackPaymentService(gateway, _FakeCredentialsService(configured), checkoutService);
+
+    final result = await service.start(
+      cart: oneWidget(),
+      discount: const Money.zero(),
+      customerPhone: '0700000000',
+      saleType: 'retail',
+      userId: userId,
+      cashReceived: const Money(3000),
+    );
+
+    expect(result.isOk, isTrue);
+    result.when(
+      ok: (session) {
+        expect(session.sale.isSplitPayment, isTrue);
+        expect(session.sale.cashReceived, const Money(3000));
+        expect(session.sale.gatewayPortion, const Money(7000));
+        expect(session.sale.total, const Money(10000), reason: 'the recorded total is still the full sale price');
+      },
+      failure: (m) => fail(m),
+    );
+  });
+
+  test('start() rejects cashReceived that already covers or exceeds the total', () async {
+    var called = false;
+    final gateway = PaystackGateway(MockClient((request) async {
+      called = true;
+      throw StateError('should never be called');
+    }));
+    final service = PaystackPaymentService(gateway, _FakeCredentialsService(configured), checkoutService);
+
+    final coversFull = await service.start(
+      cart: oneWidget(),
+      discount: const Money.zero(),
+      saleType: 'retail',
+      userId: userId,
+      cashReceived: const Money(10000),
+    );
+    expect(coversFull.isFailure, isTrue);
+
+    final exceeds = await service.start(
+      cart: oneWidget(),
+      discount: const Money.zero(),
+      saleType: 'retail',
+      userId: userId,
+      cashReceived: const Money(15000),
+    );
+    expect(exceeds.isFailure, isTrue);
+    expect(called, isFalse);
+  });
+
+  test('poll() finalizes a split sale once Paystack confirms just the M-Pesa portion', () async {
+    final initGateway = PaystackGateway(MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      return http.Response(
+        jsonEncode({
+          'status': true,
+          'data': {'authorization_url': 'https://paystack.test/pay/abc', 'reference': body['reference']},
+        }),
+        200,
+      );
+    }));
+    final startService = PaystackPaymentService(initGateway, _FakeCredentialsService(configured), checkoutService);
+    final started = await startService.start(
+      cart: oneWidget(),
+      discount: const Money.zero(),
+      saleType: 'retail',
+      userId: userId,
+      cashReceived: const Money(3000),
+    );
+    late String saleId;
+    late String reference;
+    started.when(
+      ok: (session) {
+        saleId = session.sale.id;
+        reference = session.reference;
+      },
+      failure: (m) => fail(m),
+    );
+
+    final verifyGateway = PaystackGateway(MockClient((request) async {
+      return http.Response(
+        jsonEncode({
+          'status': true,
+          'data': {'status': 'success', 'amount': 7000, 'currency': 'KES', 'reference': reference},
+        }),
+        200,
+      );
+    }));
+    final pollService = PaystackPaymentService(verifyGateway, _FakeCredentialsService(configured), checkoutService);
+
+    final outcome = await pollService.poll(saleId, reference, const Money(7000));
+    expect(outcome, isA<PaystackPollPaid>());
+    final sale = (outcome as PaystackPollPaid).sale;
+    expect(sale.status, 'paid');
+    expect(sale.cashReceived, const Money(3000));
+    expect(sale.total, const Money(10000));
+  });
+
   test('reconcilePendingSales leaves a sale Paystack still does not confirm in the returned list', () async {
     final initGateway = PaystackGateway(MockClient((request) async {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -334,5 +467,66 @@ void main() {
     expect(stillPending, hasLength(1));
     expect(stillPending.single.id, saleId);
     expect(stillPending.single.status, 'pending', reason: 'must not be touched until a human decides or Paystack confirms');
+  });
+
+  group('reconcileAndReport', () {
+    Future<String> startOneSale() async {
+      final initGateway = PaystackGateway(MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'status': true,
+            'data': {'authorization_url': 'https://paystack.test/pay/abc', 'reference': body['reference']},
+          }),
+          200,
+        );
+      }));
+      final startService = PaystackPaymentService(initGateway, _FakeCredentialsService(configured), checkoutService);
+      final started = await startService.start(cart: oneWidget(), discount: const Money.zero(), saleType: 'retail', userId: userId);
+      late String saleId;
+      started.when(ok: (session) => saleId = session.sale.id, failure: (m) => fail(m));
+      return saleId;
+    }
+
+    PaystackPaymentService serviceVerifying(String paystackStatus) {
+      final verifyGateway = PaystackGateway(MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'status': true,
+            'data': {'status': paystackStatus, 'amount': 10000, 'currency': 'KES', 'reference': 'irrelevant'},
+          }),
+          200,
+        );
+      }));
+      return PaystackPaymentService(verifyGateway, _FakeCredentialsService(configured), checkoutService);
+    }
+
+    test('names a sale it just found paid, so the cashier can be told about it', () async {
+      final saleId = await startOneSale();
+
+      final report = await serviceVerifying('success').reconcileAndReport();
+
+      expect(report.stillPending, isEmpty);
+      expect(report.nowPaid, hasLength(1));
+      expect(report.nowPaid.single.id, saleId);
+      expect(report.nowPaid.single.status, 'paid');
+      expect(await checkoutService.pendingPaystackSales(), isEmpty);
+    });
+
+    test('reports a sale Paystack does not confirm as still pending, and announces nothing', () async {
+      final saleId = await startOneSale();
+
+      final report = await serviceVerifying('abandoned').reconcileAndReport();
+
+      expect(report.nowPaid, isEmpty);
+      expect(report.stillPending.map((sale) => sale.id), [saleId]);
+    });
+
+    test('with nothing pending there is nothing to report', () async {
+      final report = await serviceVerifying('success').reconcileAndReport();
+
+      expect(report.stillPending, isEmpty);
+      expect(report.nowPaid, isEmpty);
+    });
   });
 }
