@@ -27,6 +27,7 @@ class _Session extends SessionNotifier {
 const _adminTitles = [
   'Security & Privacy',
   'Business, Receipts & Themes',
+  'Chemist Features',
   'Payments & Payouts',
   'M-Pesa Till Phone',
   'Sync & Invites',

@@ -131,6 +131,10 @@ class ReportsService {
     return points;
   }
 
+  /// The Prescription register (Chemist features) for local days [startLocal] up to [endLocalExclusive].
+  Future<List<PrescriptionRegisterRow>> prescriptionRegister(DateTime startLocal, DateTime endLocalExclusive) =>
+      _dao.prescriptionsForRange(startLocal.toUtc().toIso8601String(), endLocalExclusive.toUtc().toIso8601String());
+
   /// General date-range report backing the Reports screen - unlike
   /// statsForLocalDate/lastNDays (a single day at a time, for the
   /// dashboard), this takes an arbitrary [startLocal, endLocalExclusive)

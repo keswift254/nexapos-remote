@@ -15,6 +15,7 @@ import 'package:nexapos_mobile/domain/entities/cart_item.dart';
 import 'package:nexapos_mobile/domain/entities/product.dart';
 import 'package:nexapos_mobile/domain/entities/sale.dart';
 import 'package:nexapos_mobile/domain/entities/user.dart';
+import 'package:nexapos_mobile/domain/entities/prescription.dart';
 import 'package:nexapos_mobile/domain/entities/user_role.dart';
 import 'package:nexapos_mobile/domain/repositories/product_repository.dart';
 import 'package:nexapos_mobile/domain/services/checkout_service.dart';
@@ -59,6 +60,7 @@ class _RecordingPaystack implements PaystackPaymentService {
     required String userId,
     Money? cashReceived,
     String mpesaPhone = '',
+    Prescription? prescription,
   }) async {
     starts.add(mpesaPhone);
     return const Result.failure('Could not reach the payments server right now. Try again in a moment.');
@@ -82,6 +84,7 @@ class _SlowPaystack extends _RecordingPaystack {
     required String userId,
     Money? cashReceived,
     String mpesaPhone = '',
+    Prescription? prescription,
   }) async {
     starts.add(mpesaPhone);
     await release.future;
@@ -106,6 +109,7 @@ class _RecordingCheckout implements CheckoutService {
     Money? cashReceived,
     String? saleId,
     String? saleNumber,
+    Prescription? prescription,
   }) async {
     sales.add((paymentMethod: paymentMethod, cashReceived: cashReceived));
     return const Result.failure('Pretend the sale was refused.');

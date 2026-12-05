@@ -18,6 +18,7 @@ import '../../data/support/support_gateway.dart';
 import '../../core/adaptive_pair.dart';
 import '../../core/utils/money.dart';
 import '../../domain/entities/user_role.dart';
+import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/home_screen_install_service.dart';
 import '../../domain/services/pending_sales_notifier.dart';
 import '../../domain/services/product_service.dart';
@@ -369,6 +370,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
         icon: const Icon(Icons.receipt_long),
         label: const Text('Expenses'),
       ),
+      // Chemist features: the batches that have expired or expire soon (only when the shop has them on).
+      if (chemistFeaturesOn(ref))
+        FilledButton.tonalIcon(
+          key: const Key('dashboard-expiring-soon'),
+          onPressed: () => context.push('/expiring-soon'),
+          icon: const Icon(Icons.event_busy),
+          label: const Text('Expiring Soon'),
+        ),
     ];
 
     return Scaffold(

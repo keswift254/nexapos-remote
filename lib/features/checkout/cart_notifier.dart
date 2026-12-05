@@ -78,7 +78,9 @@ class CartNotifier extends _$CartNotifier {
   Future<CartState> _withCatalogPrices(CartState draft) async {
     final missing = [
       for (final item in draft.items)
-        if (!item.isManual && (item.retailPrice == null || item.wholesalePrice == null)) item.productId!,
+        // (a line of packs always has its pack's prices: the product's are per single unit)
+        if (!item.isManual && item.packName == null && (item.retailPrice == null || item.wholesalePrice == null))
+          item.productId!,
     ];
     if (missing.isEmpty) return draft;
     try {
@@ -100,7 +102,7 @@ class CartNotifier extends _$CartNotifier {
       return draft.copyWith(
         items: [
           for (final item in draft.items)
-            if (!item.isManual && prices.containsKey(item.productId))
+            if (!item.isManual && item.packName == null && prices.containsKey(item.productId))
               item.copyWith(
                 retailPrice: item.retailPrice ?? prices[item.productId]!.$1,
                 wholesalePrice: item.wholesalePrice ?? prices[item.productId]!.$2,
@@ -132,22 +134,36 @@ class CartNotifier extends _$CartNotifier {
   /// than creating a second one, so the cart screen never shows a
   /// product listed twice - CheckoutService also defensively merges
   /// duplicate lines, but the cart UI shouldn't rely on that.
-  void addProduct(Product product) {
-    final price = product.priceFor(state.saleType);
-    final index = state.items.indexWhere((item) => item.productId == product.id);
+  ///
+  /// [pack] (Chemist features): sold by that pack instead of by the single unit - its own line, at the pack's price
+  /// (a strip and single tablets of one medicine are two lines).
+  void addProduct(Product product, {ProductPack? pack}) {
+    final item = pack == null
+        ? CartItem(
+            productId: product.id,
+            name: product.name,
+            unitPrice: product.priceFor(state.saleType),
+            costPrice: product.costPrice,
+            quantity: 1,
+            retailPrice: product.retailPrice,
+            wholesalePrice: product.wholesalePrice,
+          )
+        : CartItem(
+            productId: product.id,
+            name: product.name,
+            unitPrice: pack.priceFor(state.saleType),
+            costPrice: product.costPrice * pack.units,
+            quantity: 1,
+            retailPrice: pack.retailPrice,
+            wholesalePrice: pack.wholesalePrice,
+            packName: pack.name,
+            packUnits: pack.units,
+          );
+    final index = state.items.indexWhere((line) => line.sameLineAs(item));
     if (index >= 0) {
       updateQuantity(index, state.items[index].quantity + 1);
       return;
     }
-    final item = CartItem(
-      productId: product.id,
-      name: product.name,
-      unitPrice: price,
-      costPrice: product.costPrice,
-      quantity: 1,
-      retailPrice: product.retailPrice,
-      wholesalePrice: product.wholesalePrice,
-    );
     state = state.copyWith(items: [...state.items, item]);
   }
 
@@ -242,6 +258,8 @@ Map<String, dynamic> cartItemToJson(CartItem item) => {
   'quantity': item.quantity,
   if (item.retailPrice != null) 'retailPriceCents': item.retailPrice!.cents,
   if (item.wholesalePrice != null) 'wholesalePriceCents': item.wholesalePrice!.cents,
+  if (item.packName != null) 'packName': item.packName,
+  if (item.packUnits != null) 'packUnits': item.packUnits,
 };
 
 CartItem cartItemFromJson(Map<String, dynamic> json) => CartItem(
@@ -252,4 +270,6 @@ CartItem cartItemFromJson(Map<String, dynamic> json) => CartItem(
   quantity: json['quantity'] as int,
   retailPrice: json['retailPriceCents'] is int ? Money(json['retailPriceCents'] as int) : null,
   wholesalePrice: json['wholesalePriceCents'] is int ? Money(json['wholesalePriceCents'] as int) : null,
+  packName: json['packName'] is String ? json['packName'] as String : null,
+  packUnits: json['packUnits'] is int ? json['packUnits'] as int : null,
 );

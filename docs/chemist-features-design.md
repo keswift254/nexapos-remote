@@ -68,3 +68,30 @@ Settings > Chemist features, off by default (other shops see no change). Branch 
 ## Release order
 
 Platform (carry-forward + Lite rules) and the Lite site BEFORE the app, like the trial.
+
+## What the app shows (built 2026-12-05)
+
+Nothing below appears while the switch is off; a shop that never turns it on sees 1.0.99.
+
+- **Settings > Chemist features** (administrators): the switch and the warning days (7-365, default 90). The switch
+  follows the business settings row live, so turning it on at one till shows at the others as soon as sync brings it.
+- **Expiring Soon** (dashboard button and Reports, administrators and managers): expired batches and those expiring
+  within the warning days, with the quantity still on the shelf; expired stock is written off with one button (an
+  ordinary stock adjustment with a note naming the batch).
+- **Product form**: "Prescription-only medicine", up to 6 packs (name up to 30 characters, 2-10000 single units, its own
+  retail and wholesale price), and a batch number and expiry for the opening stock. **Adjust stock**: batch and expiry
+  for stock added.
+- **Selling**: picking a medicine with packs asks "Sell X by" (single unit or each pack, with how many are in stock);
+  each pack is its own cart line at its own price. A cart with a prescription-only medicine asks for the patient, the
+  prescriber and the prescription number before the sale (every payment way: cash, M-Pesa prompt, Till/Paybill, split);
+  the service checks it again from the settings row, so a stale screen cannot skip it.
+- **Receipts** (screen, PDF, thermal) name the pack ("Panadol Strip (10)") and print the patient and the prescription.
+- **Reports > Prescription register** (administrators and managers): the sales made on a prescription in a period,
+  oldest first, with refunds marked; printable (A4 landscape PDF).
+- **Refunds** give back packs (their single units go back on the shelf). The Lite till refuses to refund a pack line
+  ("refund it on the main till").
+
+## Release notes to carry
+
+- A backup (shop archive) made by 1.0.100 cannot be restored on an older app: the older app refuses the new columns.
+  Restore it on 1.0.100 or later.

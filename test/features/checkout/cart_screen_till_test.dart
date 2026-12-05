@@ -16,6 +16,7 @@ import 'package:nexapos_mobile/domain/entities/paystack_credentials.dart';
 import 'package:nexapos_mobile/domain/entities/product.dart';
 import 'package:nexapos_mobile/domain/entities/sale.dart';
 import 'package:nexapos_mobile/domain/entities/user.dart';
+import 'package:nexapos_mobile/domain/entities/prescription.dart';
 import 'package:nexapos_mobile/domain/entities/user_role.dart';
 import 'package:nexapos_mobile/domain/repositories/product_repository.dart';
 import 'package:nexapos_mobile/domain/services/paystack_credentials_service.dart';
@@ -109,6 +110,7 @@ class _Till implements TillSaleService {
     bool acceptAmount = false,
     Money? cashReceived,
     Map<String, Money> knownAmounts = const {},
+    Prescription? prescription,
   }) async {
     calls.add((code: typedCode, acceptAmount: acceptAmount, items: cart.length));
     cash.add(cashReceived?.cents);

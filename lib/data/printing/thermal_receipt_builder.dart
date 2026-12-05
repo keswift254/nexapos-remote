@@ -73,6 +73,10 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
     if ((sale.refundReason ?? '').isNotEmpty) bytes.addAll(generator.text('Reason: ${sale.refundReason}'));
   }
   bytes.addAll(generator.text('${data.personLabel}: ${data.cashierName}'));
+  if (sale.hasPrescription) {
+    bytes.addAll(generator.text('Patient: ${sale.patientName ?? ''}'));
+    bytes.addAll(generator.text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'));
+  }
   bytes.addAll(generator.hr());
 
   for (final item in data.items) {
@@ -80,7 +84,7 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
       generator.row([
         PosColumn(
           text:
-              '${item.itemName}  ${item.quantity} x ${item.unitPrice.format(currency: currency)}',
+              '${item.displayName}  ${item.quantity} x ${item.unitPrice.format(currency: currency)}',
           width: 7,
         ),
         PosColumn(

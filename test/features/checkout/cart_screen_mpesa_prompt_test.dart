@@ -10,6 +10,7 @@ import 'package:nexapos_mobile/data/repositories/product_repository_impl.dart';
 import 'package:nexapos_mobile/domain/entities/cart_item.dart';
 import 'package:nexapos_mobile/domain/entities/product.dart';
 import 'package:nexapos_mobile/domain/entities/user.dart';
+import 'package:nexapos_mobile/domain/entities/prescription.dart';
 import 'package:nexapos_mobile/domain/entities/user_role.dart';
 import 'package:nexapos_mobile/domain/repositories/product_repository.dart';
 import 'package:nexapos_mobile/domain/services/paystack_payment_service.dart';
@@ -54,6 +55,7 @@ class _RecordingPaystack implements PaystackPaymentService {
     required String userId,
     Money? cashReceived,
     String mpesaPhone = '',
+    Prescription? prescription,
   }) async {
     starts.add((mpesaPhone: mpesaPhone, cashReceived: cashReceived, items: cart.length));
     return const Result.failure('Could not reach the payments server right now. Try again in a moment.');

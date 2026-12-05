@@ -84,8 +84,9 @@ void main() {
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
       expect(find.text('Security & Privacy'), findsOneWidget);
-      // Every role can see the license status (it holds nothing secret).
-      expect(find.text('My License'), findsOneWidget);
+      // An administrator's list is longer than this test's screen: scroll down to each row checked (in list order).
+      final settingsList = find.descendant(of: find.byType(SettingsMenuScreen), matching: find.byType(Scrollable));
+      Future<void> scrollTo(String title) => tester.scrollUntilVisible(find.text(title), 100, scrollable: settingsList);
       if (role != UserRole.admin) {
         expect(find.text('Business, Receipts & Themes'), findsNothing);
         expect(find.text('Payments & Payouts'), findsNothing);
@@ -93,20 +94,21 @@ void main() {
         expect(find.text('Backup & Restore'), findsNothing);
         expect(find.text('Date, Time & Region'), findsNothing);
       } else {
+        await scrollTo('Business, Receipts & Themes');
         expect(find.text('Business, Receipts & Themes'), findsOneWidget);
+        await scrollTo('Date, Time & Region');
         expect(find.text('Date, Time & Region'), findsOneWidget);
       }
+      // Every role can see the license status (it holds nothing secret).
+      await scrollTo('My License');
+      expect(find.text('My License'), findsOneWidget);
       // Relative, not absolute, from here on - automatic background
       // checks (dashboard load, app startup) already happened above and
       // may happen again on later navigation in this same test; what
       // actually matters is that each explicit tap below adds exactly
       // one more call of its own.
       // Software Update is the last row: on a short screen the list scrolls to it.
-      await tester.scrollUntilVisible(
-        find.text('Software Update'),
-        100,
-        scrollable: find.descendant(of: find.byType(SettingsMenuScreen), matching: find.byType(Scrollable)),
-      );
+      await scrollTo('Software Update');
       final checksBeforeFirstTap = updates.checks;
       await tester.tap(find.text('Software Update'));
       await tester.pumpAndSettle();

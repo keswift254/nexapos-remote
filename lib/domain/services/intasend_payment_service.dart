@@ -3,6 +3,7 @@ import '../../core/result.dart';
 import '../../core/utils/money.dart';
 import '../../data/payments/intasend_gateway.dart';
 import '../entities/cart_item.dart';
+import '../entities/prescription.dart';
 import '../entities/sale.dart';
 import 'checkout_service.dart';
 import 'paystack_credentials_service.dart';
@@ -62,6 +63,8 @@ class IntaSendPaymentService {
     required String customerPhone,
     required String saleType,
     required String userId,
+    // Chemist features: the prescription a prescription-only medicine in the cart is sold on (see Prescription).
+    Prescription? prescription,
   }) async {
     final credentials = await _credentials.load();
     if (!credentials.isConfigured) {
@@ -73,7 +76,7 @@ class IntaSendPaymentService {
       return const Result.failure('Enter the customer\'s M-Pesa number (e.g. 07XX XXX XXX) to send the prompt.');
     }
 
-    final totalsResult = await _checkoutService.previewTotals(cart, discount);
+    final totalsResult = await _checkoutService.previewTotals(cart, discount, forSale: true, prescription: prescription);
     final CheckoutTotals totals;
     switch (totalsResult) {
       case Ok<CheckoutTotals>(:final value):
@@ -120,6 +123,7 @@ class IntaSendPaymentService {
       userId: userId,
       saleNumber: saleNumber,
       intasendReference: collected.reference,
+      prescription: prescription,
     );
 
     return saleResult.when(

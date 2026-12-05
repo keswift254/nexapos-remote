@@ -19,6 +19,7 @@ class SettingsMenuEntry {
 const settingsMenuEntries = <SettingsMenuEntry>[
   SettingsMenuEntry('/privacy-settings', 'Security & Privacy'),
   SettingsMenuEntry('/business-settings', 'Business, Receipts & Themes', adminOnly: true),
+  SettingsMenuEntry('/chemist-settings', 'Chemist Features', adminOnly: true),
   SettingsMenuEntry('/payment-settings', 'Payments & Payouts', adminOnly: true),
   SettingsMenuEntry('/till-phone', 'M-Pesa Till Phone', adminOnly: true),
   SettingsMenuEntry('/device-sync', 'Sync & Invites', adminOnly: true),

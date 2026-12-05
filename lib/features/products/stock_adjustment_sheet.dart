@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/entities/product.dart';
+import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/session_service.dart';
 import '../../domain/services/stock_service.dart';
+import 'expiry_date_field.dart';
 
 /// Port of PHP's "Adjust Stock" form: a free-form signed delta, always
 /// logged as movement_type 'adjustment' (as opposed to the 'sale'/
@@ -19,6 +21,9 @@ class StockAdjustmentSheet extends ConsumerStatefulWidget {
 class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
   final _deltaController = TextEditingController();
   final _noteController = TextEditingController();
+  // Chemist features: the batch and expiry of stock coming in
+  final _batchController = TextEditingController();
+  final _expiryController = TextEditingController();
   bool _submitting = false;
   String? _error;
 
@@ -26,6 +31,8 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
   void dispose() {
     _deltaController.dispose();
     _noteController.dispose();
+    _batchController.dispose();
+    _expiryController.dispose();
     super.dispose();
   }
 
@@ -42,12 +49,16 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
     });
 
     final userId = ref.read(sessionProvider)?.id;
+    // only stock coming in has a batch; the fields are shown only while Chemist features are on
+    final batchToo = delta > 0 && chemistFeaturesOn(ref);
     final result = await ref.read(stockServiceProvider).applyMovement(
           productId: widget.product.id,
           movementType: 'adjustment',
           delta: delta,
           note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
           userId: userId,
+          batchNumber: batchToo ? _batchController.text : null,
+          expiryDate: batchToo ? _expiryController.text : null,
         );
 
     result.when(
@@ -92,6 +103,26 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
             controller: _noteController,
             decoration: const InputDecoration(labelText: 'Note (optional)'),
           ),
+          if (chemistFeaturesOn(ref)) ...[
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('adjust-batch'),
+                    controller: _batchController,
+                    decoration: const InputDecoration(
+                      labelText: 'Batch number (optional)',
+                      helperText: 'For stock coming in',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: ExpiryDateField(key: const Key('adjust-expiry'), controller: _expiryController)),
+              ],
+            ),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),

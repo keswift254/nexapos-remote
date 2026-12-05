@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,8 +9,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/cart_shortcuts.dart';
 import '../../core/utils/money.dart';
+import '../../domain/entities/cart_item.dart';
+import '../../domain/entities/prescription.dart';
 import '../../domain/entities/product.dart';
 import '../../domain/services/checkout_service.dart';
+import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/paystack_payment_service.dart';
 import '../../domain/services/session_service.dart';
 import '../../domain/services/till_sale_service.dart';
@@ -22,6 +26,7 @@ import 'cart_state.dart';
 import 'held_sales_notifier.dart';
 import 'held_sales_sheet.dart';
 import 'paystack_waiting_screen.dart';
+import 'prescription_dialog.dart';
 import 'till_payments_panel.dart';
 
 // IntaSend deliberately removed from here, not from CheckoutService/
@@ -66,6 +71,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   final _tillPanelKey = GlobalKey<TillPaymentsPanelState>();
   String _query = '';
   bool _submitting = false;
+
+  // Chemist features: the prescription last entered and the cart it was entered for - offered again only for that very
+  // cart (a payment tried again), never for another customer's.
+  Prescription? _lastPrescription;
+  List<CartItem>? _lastPrescriptionCart;
+  bool _askingPrescription = false;
   // The search stays at the top while the cart scrolls under it. A product already in the cart, picked in the search, is
   // shown in the cart instead of being added again: its line is brought into sight, marked for a moment, and given the
   // cursor (on its +). These find each product's line and its + button.
@@ -249,8 +260,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
   }
 
-  void _addFromSearch(CartNotifier cart, Product product) {
-    cart.addProduct(product);
+  Future<void> _addFromSearch(CartNotifier cart, Product product) async {
+    if (!await addProductToCart(context, ref, product) || !mounted) return;
     _searchController.clear();
     setState(() => _query = '');
     ScaffoldMessenger.of(context).showSnackBar(
@@ -271,10 +282,18 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       if (mounted) setState(() => _shownProductId = null);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final line = _lineKeys[product.id]?.currentContext;
+      // the product's first line (with packs, a product can have more than one)
+      String? lineId;
+      for (final item in ref.read(cartProvider).items) {
+        if (item.productId == product.id) {
+          lineId = item.lineId;
+          break;
+        }
+      }
+      final line = lineId == null ? null : _lineKeys[lineId]?.currentContext;
       if (line == null || !mounted) return;
       await Scrollable.ensureVisible(line, duration: const Duration(milliseconds: 250), alignment: 0.3);
-      if (mounted) _linePlusFocus[product.id]?.requestFocus();
+      if (mounted) _linePlusFocus[lineId]?.requestFocus();
     });
   }
 
@@ -290,8 +309,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final inCart = <String, int>{};
     for (final item in cartState.items) {
       final id = item.productId;
-      if (id != null) inCart[id] = (inCart[id] ?? 0) + item.quantity;
+      // single units, a pack counting as its units
+      if (id != null) inCart[id] = (inCart[id] ?? 0) + item.units;
     }
+    final asksForPack = chemistFeaturesOn(ref);
     return Material(
       key: const Key('cart-search-bar'),
       elevation: 3,
@@ -372,7 +393,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                             title: Text(product.name),
                             subtitle: Text(product.retailPrice.format()),
                             trailing: _SearchPlace(productId: product.id, inCart: inCart[product.id], stock: product.stockQty),
-                            onTap: () => inCart.containsKey(product.id) ? _showInCart(product) : _addFromSearch(cart, product),
+                            // a medicine sold in packs always asks how it is sold this time (Chemist features)
+                            onTap: () => inCart.containsKey(product.id) && !(asksForPack && product.packs.isNotEmpty)
+                                ? _showInCart(product)
+                                : _addFromSearch(cart, product),
                           ),
                         ),
                     ],
@@ -420,6 +444,40 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     return limited;
   }
 
+  /// Chemist features: a cart with a prescription-only medicine (the shop has them on) needs its prescription before
+  /// anything is charged. Null when the cashier cancelled the question (nothing is sold); otherwise the prescription,
+  /// which is null for a cart that needs none.
+  Future<({Prescription? prescription})?> _prescriptionForSale() async {
+    if (_askingPrescription) return null;
+    final items = ref.read(cartProvider).items;
+    bool chemistOn;
+    try {
+      chemistOn = (await ref.read(chemistSettingsProvider.future)).enabled;
+    } catch (_) {
+      chemistOn = false;
+    }
+    // (checkout reads the switch again itself, and refuses a prescription-only medicine sold without one)
+    if (!chemistOn || !mounted) return mounted ? (prescription: null) : null;
+    final medicine = await ref.read(checkoutServiceProvider).prescriptionOnlyIn(items);
+    if (medicine == null) return (prescription: null);
+    if (!mounted) return null;
+    _askingPrescription = true;
+    final Prescription? given;
+    try {
+      given = await showPrescriptionDialog(
+        context,
+        medicineName: medicine,
+        initial: listEquals(_lastPrescriptionCart, items) ? _lastPrescription : null,
+      );
+    } finally {
+      _askingPrescription = false;
+    }
+    if (given == null || !mounted) return null;
+    _lastPrescription = given;
+    _lastPrescriptionCart = items;
+    return (prescription: given);
+  }
+
   Future<void> _submit(
     CartNotifier cart,
     String paymentMethod,
@@ -437,6 +495,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       await _submitTill(cart, userId);
       return;
     }
+    final rx = await _prescriptionForSale();
+    if (rx == null || !mounted) return;
     setState(() => _submitting = true);
 
     if (paymentMethod == 'paystack') {
@@ -448,6 +508,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         saleType: state.saleType,
         userId: userId,
         mpesaPhone: usePaymentPage ? '' : state.customerPhone,
+        prescription: rx.prescription,
       );
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -477,6 +538,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       cashReceived: paymentMethod == 'cash' && state.cashReceived.cents > 0
           ? state.cashReceived
           : null,
+      prescription: rx.prescription,
     );
     if (!mounted) return;
     setState(() => _submitting = false);
@@ -515,6 +577,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       _showError('Enter the customer\'s M-Pesa number, like 0712 345 678.');
       return;
     }
+    final rx = await _prescriptionForSale();
+    if (rx == null || !mounted) return;
     setState(() => _submitting = true);
     final service = ref.read(paystackPaymentServiceProvider);
     final state = ref.read(cartProvider);
@@ -525,6 +589,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       userId: userId,
       cashReceived: cashReceived,
       mpesaPhone: state.customerPhone,
+      prescription: rx.prescription,
     );
     if (!mounted) return;
     setState(() => _submitting = false);
@@ -544,8 +609,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// M-Pesa Till/Paybill: the shop's server is asked to use the customer's code on this sale, then the sale is saved. A
   /// payment bigger than the sale (or one whose amount could not be read) is asked about first.
   /// [cashReceived]: a split sale - the customer paid that much in cash and the till payment covers the rest.
-  Future<void> _submitTill(CartNotifier cart, String userId, {bool acceptAmount = false, Money? cashReceived}) async {
+  /// [prescription]: already asked for ([prescriptionAsked]; a payment asked about, tried again).
+  Future<void> _submitTill(
+    CartNotifier cart,
+    String userId, {
+    bool acceptAmount = false,
+    Money? cashReceived,
+    Prescription? prescription,
+    bool prescriptionAsked = false,
+  }) async {
     if (_refusedByFreeTrial() || !mounted) return;
+    var rx = prescription;
+    if (!prescriptionAsked) {
+      final asked = await _prescriptionForSale();
+      if (asked == null || !mounted) return;
+      rx = asked.prescription;
+    }
     setState(() => _submitting = true);
     final state = ref.read(cartProvider);
     final outcome = await ref.read(tillSaleServiceProvider).complete(
@@ -557,6 +636,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       acceptAmount: acceptAmount,
       cashReceived: cashReceived,
       knownAmounts: _tillPanelKey.currentState?.amounts ?? const {},
+      prescription: rx,
     );
     if (!mounted) return;
     setState(() => _submitting = false);
@@ -596,7 +676,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             ],
           ),
         );
-        if (goAhead == true && mounted) await _submitTill(cart, userId, acceptAmount: true, cashReceived: cashReceived);
+        if (goAhead == true && mounted) {
+          await _submitTill(
+            cart,
+            userId,
+            acceptAmount: true,
+            cashReceived: cashReceived,
+            prescription: rx,
+            prescriptionAsked: true,
+          );
+        }
       case TillSaleRefused():
         _showError(outcome.message);
         if (outcome.refreshList) _tillPanelKey.currentState?.reload();
@@ -667,7 +756,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             Card(
               key: cartState.items[i].productId == null
                   ? null
-                  : _lineKeys.putIfAbsent(cartState.items[i].productId!, GlobalKey.new),
+                  : _lineKeys.putIfAbsent(cartState.items[i].lineId, GlobalKey.new),
               color: cartState.items[i].productId != null && cartState.items[i].productId == _shownProductId
                   ? Theme.of(context).colorScheme.primaryContainer
                   : null,
@@ -678,7 +767,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     )
                   : null,
               child: ListTile(
-                title: Text(cartState.items[i].name),
+                title: Text(cartState.items[i].displayName),
                 subtitle: Text('${cartState.items[i].unitPrice.format()} each'),
                 leading: IconButton(
                   icon: const Icon(Icons.remove_circle_outline),
@@ -692,10 +781,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     IconButton(
                       key: cartState.items[i].productId == null
                           ? null
-                          : Key('cart-line-plus-${cartState.items[i].productId}'),
+                          : Key(cartState.items[i].packName == null
+                              ? 'cart-line-plus-${cartState.items[i].productId}'
+                              : 'cart-line-plus-${cartState.items[i].productId}-${cartState.items[i].packName}'),
                       focusNode: cartState.items[i].productId == null
                           ? null
-                          : _linePlusFocus.putIfAbsent(cartState.items[i].productId!, FocusNode.new),
+                          : _linePlusFocus.putIfAbsent(cartState.items[i].lineId, FocusNode.new),
                       tooltip: 'One more',
                       icon: const Icon(Icons.add_circle_outline),
                       onPressed: () => cart.updateQuantity(
@@ -709,7 +800,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       onPressed: () => _confirmRemove(
                         cart,
                         i,
-                        cartState.items[i].name,
+                        cartState.items[i].displayName,
                       ),
                     ),
                   ],

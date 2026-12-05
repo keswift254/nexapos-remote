@@ -8,6 +8,7 @@ import '../../data/payments/payment_inbox_gateway.dart';
 import '../../data/payments/platform_http_client.dart';
 import '../entities/cart_item.dart';
 import '../entities/paystack_credentials.dart';
+import '../entities/prescription.dart';
 import '../entities/sale.dart';
 import 'checkout_service.dart';
 import 'paystack_credentials_service.dart';
@@ -122,6 +123,8 @@ class TillSaleService {
     // The amounts of the payments that reached the shop, by code (the list in the cart). Needed when the customer paid in
     // two or more payments: each is then used on the sale for exactly what it was.
     Map<String, Money> knownAmounts = const {},
+    // Chemist features: the prescription a prescription-only medicine in the cart is sold on (see Prescription).
+    Prescription? prescription,
   }) async {
     final codes = mpesaCodesIn(typedCode);
     if (codes == null || codes.isEmpty) {
@@ -140,7 +143,7 @@ class TillSaleService {
       );
     }
     // Everything a sale needs is checked before the shop is asked: a cart that cannot be sold never takes a code.
-    final totals = await checkout.previewTotals(cart, discount);
+    final totals = await checkout.previewTotals(cart, discount, forSale: true, prescription: prescription);
     if (totals case Failure(:final message)) return TillSaleRefused(message);
     final total = (totals as Ok<CheckoutTotals>).value.total;
     if (total.cents < 1) {
@@ -167,6 +170,7 @@ class TillSaleService {
           cashReceived: cashReceived,
           saleId: saleId,
           saleNumber: saleNumber,
+          prescription: prescription,
         ),
         split: cashReceived != null,
       );
@@ -206,6 +210,7 @@ class TillSaleService {
       cashReceived: cashReceived,
       saleId: saleId,
       saleNumber: saleNumber,
+      prescription: prescription,
     );
     switch (saved) {
       case Ok(:final value):

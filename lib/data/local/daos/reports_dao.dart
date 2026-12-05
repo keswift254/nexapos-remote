@@ -20,6 +20,45 @@ class SalesStats {
   const SalesStats({required this.totalCents, required this.count, this.refundsCents = 0});
 }
 
+/// One line of the Prescription register (Chemist features): a sale made on a prescription.
+class PrescriptionRegisterRow {
+  final String saleId;
+  final String saleNumber;
+
+  /// UTC ISO-8601, as stored.
+  final String createdAt;
+  final String patientName;
+  final String prescriberName;
+  final String prescriptionNumber;
+  final String cashierName;
+
+  /// "Amoxil x1, Panadol Strip (10) x2" - every line of the sale.
+  final String itemNames;
+  final int totalCents;
+
+  /// How much of the sale has been given back since (positive; 0 when nothing has).
+  final int refundedCents;
+
+  const PrescriptionRegisterRow({
+    required this.saleId,
+    required this.saleNumber,
+    required this.createdAt,
+    required this.patientName,
+    required this.prescriberName,
+    required this.prescriptionNumber,
+    required this.cashierName,
+    required this.itemNames,
+    required this.totalCents,
+    required this.refundedCents,
+  });
+
+  /// '' for a sale nothing was given back from, else 'Refunded' or 'Part refunded'.
+  String get refundNote {
+    if (refundedCents <= 0) return '';
+    return refundedCents >= totalCents ? 'Refunded' : 'Part refunded';
+  }
+}
+
 class ReportSaleRow {
   final String id;
   final String saleNumber;
@@ -142,6 +181,57 @@ class ReportExpenseRow {
 class ReportsDao extends DatabaseAccessor<AppDatabase> with _$ReportsDaoMixin {
   ReportsDao(super.db);
 
+  /// " Strip (10)" after the item name of a line sold by the pack (Chemist features), nothing on a line of single
+  /// units - "Panadol Strip (10) x2", the way the till and the receipt name it. Needs the sale_items alias si.
+  static const _packLabelSql =
+      "CASE WHEN si.pack_name IS NOT NULL THEN ' ' || si.pack_name || ' (' || COALESCE(si.pack_units, 1) || ')' ELSE '' END";
+
+  /// The Prescription register (Chemist features): every sale made on a prescription in the period, oldest first
+  /// (a register reads in the order medicines were dispensed). Only sales that went through - not one still waiting
+  /// for its M-Pesa payment or cancelled - and never a refund (it carries no prescription of its own).
+  Future<List<PrescriptionRegisterRow>> prescriptionsForRange(String startIsoUtc, String endIsoUtc) async {
+    final rows = await customSelect(
+      '''
+      SELECT
+        s.id AS id,
+        s.sale_number AS sale_number,
+        s.created_at AS created_at,
+        s.patient_name AS patient_name,
+        s.prescriber_name AS prescriber_name,
+        s.prescription_number AS prescription_number,
+        COALESCE(u.name, '') AS cashier_name,
+        s.total_cents AS total_cents,
+        COALESCE((SELECT SUM(-r.total_cents) FROM sales r
+                  WHERE r.refund_of_sale_id = s.id AND r.sale_type = 'refund' AND r.status = 'paid'
+                    AND r.deleted_at IS NULL), 0) AS refunded_cents,
+        (SELECT GROUP_CONCAT(si.item_name || $_packLabelSql || ' x' || si.quantity, ', ')
+           FROM sale_items si WHERE si.sale_id = s.id AND si.deleted_at IS NULL) AS item_names
+      FROM sales s
+      LEFT JOIN users u ON u.id = s.user_id
+      WHERE s.prescription_number IS NOT NULL AND TRIM(s.prescription_number) <> ''
+        AND s.status = 'paid' AND s.sale_type <> 'refund'
+        AND s.created_at >= ?1 AND s.created_at < ?2 AND s.deleted_at IS NULL
+      ORDER BY s.created_at ASC, s.sale_number ASC
+      ''',
+      variables: [Variable.withString(startIsoUtc), Variable.withString(endIsoUtc)],
+      readsFrom: {sales, saleItems, users},
+    ).get();
+    return rows
+        .map((row) => PrescriptionRegisterRow(
+              saleId: row.read<String>('id'),
+              saleNumber: row.read<String>('sale_number'),
+              createdAt: row.read<String>('created_at'),
+              patientName: row.readNullable<String>('patient_name') ?? '',
+              prescriberName: row.readNullable<String>('prescriber_name') ?? '',
+              prescriptionNumber: row.read<String>('prescription_number'),
+              cashierName: row.read<String>('cashier_name'),
+              itemNames: row.readNullable<String>('item_names') ?? '',
+              totalCents: row.read<int>('total_cents'),
+              refundedCents: row.read<int>('refunded_cents'),
+            ))
+        .toList();
+  }
+
   Future<SalesStats> salesStatsForRange(String startIsoUtc, String endIsoUtc) async {
     final row = await customSelect(
       '''
@@ -219,7 +309,7 @@ class ReportsDao extends DatabaseAccessor<AppDatabase> with _$ReportsDaoMixin {
         COALESCE((SELECT SUM(-r.total_cents) FROM sales r
                   WHERE r.refund_of_sale_id = s.id AND r.sale_type = 'refund' AND r.status = 'paid'
                     AND r.deleted_at IS NULL), 0) AS refunded_cents,
-        GROUP_CONCAT(si.item_name || ' x' || si.quantity, ', ') AS item_names
+        GROUP_CONCAT(si.item_name || $_packLabelSql || ' x' || si.quantity, ', ') AS item_names
       FROM sales s
       JOIN users u ON u.id = s.user_id
       LEFT JOIN sale_items si ON si.sale_id = s.id AND si.deleted_at IS NULL
@@ -260,7 +350,7 @@ class ReportsDao extends DatabaseAccessor<AppDatabase> with _$ReportsDaoMixin {
         r.refund_reason AS refund_reason,
         -r.total_cents AS total_cents,
         r.created_at AS created_at,
-        GROUP_CONCAT(si.item_name || ' x' || (-si.quantity), ', ') AS item_names
+        GROUP_CONCAT(si.item_name || $_packLabelSql || ' x' || (-si.quantity), ', ') AS item_names
       FROM sales r
       JOIN users u ON u.id = r.user_id
       LEFT JOIN sales o ON o.id = r.refund_of_sale_id

@@ -327,6 +327,10 @@ class _ReceiptBody extends StatelessWidget {
             if ((sale.refundReason ?? '').isNotEmpty) Text('Reason: ${sale.refundReason}'),
           ],
           Text('${data.personLabel}: ${data.cashierName}'),
+          if (sale.hasPrescription) ...[
+            Text('Patient: ${sale.patientName ?? ''}'),
+            Text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'),
+          ],
           const _SolidDivider(),
           for (final item in data.items) ...[
             Row(
@@ -334,7 +338,7 @@ class _ReceiptBody extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '${item.itemName}      ${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}',
+                    '${item.displayName}      ${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),

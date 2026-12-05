@@ -3,6 +3,7 @@ import '../../core/result.dart';
 import '../../core/utils/money.dart';
 import '../../data/payments/paystack_gateway.dart';
 import '../entities/cart_item.dart';
+import '../entities/prescription.dart';
 import '../entities/sale.dart';
 import 'checkout_service.dart';
 import 'paystack_credentials_service.dart';
@@ -132,6 +133,8 @@ class PaystackPaymentService {
     // When given, an M-Pesa prompt is sent to this number and NO payment page is used. Left empty, the payment page
     // (card or M-Pesa) is opened as before.
     String mpesaPhone = '',
+    // Chemist features: the prescription a prescription-only medicine in the cart is sold on (see Prescription).
+    Prescription? prescription,
   }) async {
     final prompt = mpesaPhone.trim();
     if (prompt.isNotEmpty && !looksLikeMpesaNumber(prompt)) {
@@ -145,7 +148,7 @@ class PaystackPaymentService {
       return const Result.failure('M-Pesa prompts are only for payments in KES.');
     }
 
-    final totalsResult = await _checkoutService.previewTotals(cart, discount);
+    final totalsResult = await _checkoutService.previewTotals(cart, discount, forSale: true, prescription: prescription);
     final CheckoutTotals totals;
     switch (totalsResult) {
       case Ok<CheckoutTotals>(:final value):
@@ -217,6 +220,7 @@ class PaystackPaymentService {
       saleNumber: saleNumber,
       paystackReference: gatewayReference,
       cashReceived: cashReceived,
+      prescription: prescription,
     );
 
     return saleResult.when(

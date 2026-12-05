@@ -287,7 +287,7 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
     if (line.remaining < 1) {
       return Card(
         child: ListTile(
-          title: Text(item.itemName),
+          title: Text(item.displayName),
           subtitle: Text('Already refunded (${item.quantity} sold)'),
         ),
       );
@@ -304,7 +304,7 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(item.itemName, style: Theme.of(context).textTheme.titleSmall),
+                      Text(item.displayName, style: Theme.of(context).textTheme.titleSmall),
                       Text(
                         '${_money(item.unitPrice)} each, ${item.quantity} sold'
                         '${line.refunded > 0 ? ', ${line.refunded} already refunded' : ''}',

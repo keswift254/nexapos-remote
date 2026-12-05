@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../domain/entities/product.dart';
+import '../checkout/add_item_actions.dart';
 import '../checkout/cart_notifier.dart';
 import '../products/products_screen.dart' show allProductsProvider;
 
@@ -27,8 +28,8 @@ class _ProductSearchDialogState extends ConsumerState<ProductSearchDialog> {
     super.dispose();
   }
 
-  void _addToCart(Product product) {
-    ref.read(cartProvider.notifier).addProduct(product);
+  Future<void> _addToCart(Product product) async {
+    if (!await addProductToCart(context, ref, product) || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Added ${product.name} to cart'), duration: const Duration(seconds: 1)),
     );

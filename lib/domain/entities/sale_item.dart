@@ -34,4 +34,7 @@ abstract class SaleItem with _$SaleItem {
 
   /// "Strip (10)" for a pack line, null for single units.
   String? get packLabel => packName == null ? null : '$packName (${packUnits ?? 1})';
+
+  /// The line's name on a receipt: "Panadol Strip (10)" for a pack line, else the item name.
+  String get displayName => packName == null ? itemName : '$itemName $packLabel';
 }

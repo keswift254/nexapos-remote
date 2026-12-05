@@ -9,7 +9,7 @@ import '../../core/result.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_generator.dart';
 import '../../core/utils/money.dart';
-import '../../data/local/database.dart' hide Sale, SaleItem, PaymentRecord;
+import '../../data/local/database.dart' hide Sale, SaleItem, PaymentRecord, Product;
 import '../../data/local/sync_metadata.dart';
 import '../../data/repositories/payment_record_repository_impl.dart';
 import '../../data/repositories/product_repository_impl.dart';
@@ -17,6 +17,8 @@ import '../../data/repositories/sale_item_repository_impl.dart';
 import '../../data/repositories/sale_repository_impl.dart';
 import '../entities/cart_item.dart';
 import '../entities/payment_record.dart';
+import '../entities/prescription.dart';
+import '../entities/product.dart';
 import '../entities/sale.dart';
 import '../entities/sale_item.dart';
 import '../repositories/payment_record_repository.dart';
@@ -75,7 +77,11 @@ class _ValidatedCart {
   final List<CartItem> items;
   final Money subtotal;
 
-  const _ValidatedCart({required this.items, required this.subtotal});
+  /// Chemist features: the name of a prescription-only medicine in the cart when the shop has them on (the sale then
+  /// needs a prescription), else null.
+  final String? prescriptionOnlyName;
+
+  const _ValidatedCart({required this.items, required this.subtotal, this.prescriptionOnlyName});
 }
 
 class _CheckoutAbort implements Exception {
@@ -155,12 +161,18 @@ class CheckoutService {
 
   /// Read-only cart validation + totals, for the cart screen to show a
   /// live running total before the cashier taps checkout.
+  ///
+  /// [forSale]: also check [prescription] as the sale itself will (Chemist features) - an online payment checks the
+  /// cart here before the customer is asked to pay, so a missing prescription stops it before the prompt goes out.
   Future<Result<CheckoutTotals>> previewTotals(
     List<CartItem> cart,
-    Money discount,
-  ) async {
+    Money discount, {
+    bool forSale = false,
+    Prescription? prescription,
+  }) async {
     try {
       final validated = await _validateCart(cart);
+      if (forSale) _checkedPrescription(validated, prescription);
       return Result.ok(_computeTotals(validated.subtotal, discount));
     } on _CheckoutAbort catch (e) {
       return Result.failure(e.message);
@@ -193,6 +205,9 @@ class CheckoutService {
     // M-Pesa code on THIS sale before it is saved, so the sale's id and number must exist first. Null: made here.
     String? saleId,
     String? saleNumber,
+    // Chemist features: the prescription a prescription-only medicine in the cart is sold on (required then, see
+    // Prescription). Null for any other sale.
+    Prescription? prescription,
   }) async {
     if (!saleTypes.contains(saleType)) {
       return const Result.failure('Select a valid sale type.');
@@ -204,8 +219,10 @@ class CheckoutService {
     }
 
     final _ValidatedCart validated;
+    final Prescription? recorded;
     try {
       validated = await _validateCart(cart);
+      recorded = _checkedPrescription(validated, prescription);
     } on _CheckoutAbort catch (e) {
       return Result.failure(e.message);
     }
@@ -239,6 +256,9 @@ class CheckoutService {
       status: 'paid',
       createdAt: _clock.now(),
       cashReceived: paymentMethod == 'cash' ? cashReceived : splitCash,
+      patientName: recorded?.patientName,
+      prescriberName: recorded?.prescriberName,
+      prescriptionNumber: recorded?.prescriptionNumber,
     );
 
     try {
@@ -289,14 +309,19 @@ class CheckoutService {
     // collected before this gateway call was ever made. Null for a
     // plain Paystack sale.
     Money? cashReceived,
+    // Chemist features: the prescription a prescription-only medicine in the cart is sold on (required then, see
+    // Prescription). Null for any other sale.
+    Prescription? prescription,
   }) async {
     if (!saleTypes.contains(saleType)) {
       return const Result.failure('Select a valid sale type.');
     }
 
     final _ValidatedCart validated;
+    final Prescription? recorded;
     try {
       validated = await _validateCart(cart);
+      recorded = _checkedPrescription(validated, prescription);
     } on _CheckoutAbort catch (e) {
       return Result.failure(e.message);
     }
@@ -324,6 +349,9 @@ class CheckoutService {
       status: 'pending',
       createdAt: _clock.now(),
       cashReceived: cashReceived,
+      patientName: recorded?.patientName,
+      prescriberName: recorded?.prescriberName,
+      prescriptionNumber: recorded?.prescriptionNumber,
     );
 
     try {
@@ -364,14 +392,19 @@ class CheckoutService {
     required String userId,
     required String saleNumber,
     required String intasendReference,
+    // Chemist features: the prescription a prescription-only medicine in the cart is sold on (required then, see
+    // Prescription). Null for any other sale.
+    Prescription? prescription,
   }) async {
     if (!saleTypes.contains(saleType)) {
       return const Result.failure('Select a valid sale type.');
     }
 
     final _ValidatedCart validated;
+    final Prescription? recorded;
     try {
       validated = await _validateCart(cart);
+      recorded = _checkedPrescription(validated, prescription);
     } on _CheckoutAbort catch (e) {
       return Result.failure(e.message);
     }
@@ -395,6 +428,9 @@ class CheckoutService {
       total: totals.total,
       status: 'pending',
       createdAt: _clock.now(),
+      patientName: recorded?.patientName,
+      prescriberName: recorded?.prescriberName,
+      prescriptionNumber: recorded?.prescriptionNumber,
     );
 
     try {
@@ -462,7 +498,8 @@ class CheckoutService {
         await _stockService.applyMovement(
           productId: productId,
           movementType: 'return',
-          delta: item.quantity,
+          // single units: a line of packs gave back quantity x packUnits
+          delta: item.units,
           note: reason,
         );
       }
@@ -514,8 +551,44 @@ class CheckoutService {
           unitPrice: item.unitPrice,
           costPrice: item.costPrice,
           quantity: item.quantity,
+          packName: item.packName,
+          packUnits: item.packUnits,
         ),
     ];
+  }
+
+  /// Chemist features: the name of a prescription-only medicine in [cart] when the shop has them on - the sale then
+  /// needs a prescription (see [Prescription]) - else null. Also null for a cart that cannot be sold as it is (checkout
+  /// says why).
+  Future<String?> prescriptionOnlyIn(List<CartItem> cart) async {
+    try {
+      return (await _validateCart(cart)).prescriptionOnlyName;
+    } on _CheckoutAbort {
+      return null;
+    }
+  }
+
+  /// The prescription to record on a sale of [cart]: needed when the cart has a prescription-only medicine and the
+  /// shop has Chemist features on; recorded whenever one is given (complete, or the sale is refused).
+  Prescription? _checkedPrescription(_ValidatedCart cart, Prescription? given) {
+    if (given == null || given.isEmpty) {
+      final name = cart.prescriptionOnlyName;
+      if (name != null) {
+        throw _CheckoutAbort(
+          '$name is a prescription-only medicine: enter the patient, the prescriber and the prescription number.',
+        );
+      }
+      return null;
+    }
+    final problem = given.problem;
+    if (problem != null) throw _CheckoutAbort(problem);
+    return given.trimmed();
+  }
+
+  /// Settings > Chemist features, read fresh for each sale (another till may have just turned them on or off).
+  Future<bool> _chemistFeaturesOn() async {
+    final row = await (_db.select(_db.businessSettings)..limit(1)).getSingleOrNull();
+    return row?.chemistFeatures ?? false;
   }
 
   Future<void> _insertItemsAndStock(
@@ -535,6 +608,8 @@ class CheckoutService {
             unitPrice: item.unitPrice,
             costPrice: item.costPrice,
             lineTotal: item.lineTotal,
+            packName: item.packName,
+            packUnits: item.packUnits,
           ),
         )
         .toList();
@@ -546,7 +621,8 @@ class CheckoutService {
       final movement = await _stockService.applyMovement(
         productId: productId,
         movementType: 'sale',
-        delta: -item.quantity,
+        // single units: a line of packs takes quantity x packUnits off the shelf
+        delta: -item.units,
         note: 'Sale $saleNumber',
         userId: userId,
       );
@@ -612,8 +688,10 @@ class CheckoutService {
           'Each sale item must have a valid product and quantity.',
         );
       }
-      final existing = mergedByProduct[productId];
-      mergedByProduct[productId] = existing == null
+      // One line per product sold the same way: single units, or one pack size (Chemist features).
+      final key = '$productId\u0000${item.packName ?? ''}';
+      final existing = mergedByProduct[key];
+      mergedByProduct[key] = existing == null
           ? item
           : existing.copyWith(
               quantity: existing.quantity + item.quantity,
@@ -622,30 +700,62 @@ class CheckoutService {
     }
 
     final validated = <CartItem>[...manualItems];
+    final products = <String, Product>{};
+    // Single units each product takes off the shelf, over all its lines (a strip and single tablets of one medicine).
+    final unitsWanted = <String, int>{};
+    final soldByPack = <String>{};
+    String? prescriptionOnlyName;
+    bool? chemistOn;
     for (final item in mergedByProduct.values) {
-      final product = await _productRepository.findById(item.productId!);
+      final productId = item.productId!;
+      final product = products[productId] ?? await _productRepository.findById(productId);
       if (product == null || !product.isActive) {
         throw const _CheckoutAbort(
           'One of the selected products is no longer available.',
         );
       }
+      products[productId] = product;
       if (product.stockQty < 1) {
         throw _CheckoutAbort('${product.name} is out of stock.');
       }
-      if (item.quantity > product.stockQty) {
+      var line = item.copyWith(name: product.name, costPrice: product.costPrice);
+      if (item.packName != null || item.packUnits != null) {
+        // A pack is sold as the product has it now; one changed or taken away since it went into the cart is not sold
+        // at the cart's old price.
+        final pack = product.packNamed(item.packName);
+        if (pack == null || pack.units != item.packUnits) {
+          throw _CheckoutAbort(
+            '${product.name} is no longer sold by the ${item.packName ?? 'pack'} as it was in this sale. '
+            'Take it out of the sale and add it again.',
+          );
+        }
+        // a pack's cost is what its single units cost, so the profit on the line stays right
+        line = line.copyWith(packName: pack.name, packUnits: pack.units, costPrice: product.costPrice * pack.units);
+        soldByPack.add(productId);
+      }
+      unitsWanted[productId] = (unitsWanted[productId] ?? 0) + line.units;
+      if (product.prescriptionOnly && prescriptionOnlyName == null) {
+        chemistOn ??= await _chemistFeaturesOn();
+        if (chemistOn) prescriptionOnlyName = product.name;
+      }
+      validated.add(line);
+    }
+    for (final entry in unitsWanted.entries) {
+      final product = products[entry.key]!;
+      if (entry.value > product.stockQty) {
         throw _CheckoutAbort(
-          'Only ${product.stockQty} ${product.name} in stock.',
+          soldByPack.contains(entry.key)
+              ? 'Only ${product.stockQty} ${product.name} in stock - this sale needs ${entry.value} '
+                  '(a pack counts as its single units).'
+              : 'Only ${product.stockQty} ${product.name} in stock.',
         );
       }
-      validated.add(
-        item.copyWith(name: product.name, costPrice: product.costPrice),
-      );
     }
 
     final subtotal = validated.fold(
       const Money.zero(),
       (sum, item) => sum + item.lineTotal,
     );
-    return _ValidatedCart(items: validated, subtotal: subtotal);
+    return _ValidatedCart(items: validated, subtotal: subtotal, prescriptionOnlyName: prescriptionOnlyName);
   }
 }

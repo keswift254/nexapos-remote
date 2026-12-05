@@ -356,10 +356,14 @@ class RefundService {
               costPrice: restocked ? original.costPrice : const Money.zero(),
               lineTotal: Money(-choice.quantity * original.unitPrice.cents),
               refundOfItemId: original.id,
+              // a line sold by the pack is given back by the pack (Chemist features)
+              packName: original.packName,
+              packUnits: original.packUnits,
             ),
           );
           if (restocked) {
-            goesBack.add((productId: productId!, quantity: choice.quantity));
+            // single units back on the shelf: packs given back x their size
+            goesBack.add((productId: productId!, quantity: choice.quantity * (original.packUnits ?? 1)));
           }
         }
 

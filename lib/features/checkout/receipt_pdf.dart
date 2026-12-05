@@ -77,6 +77,10 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
               if ((sale.refundReason ?? '').isNotEmpty) pw.Text('Reason: ${sale.refundReason}'),
             ],
             pw.Text('${data.personLabel}: ${data.cashierName}'),
+            if (sale.hasPrescription) ...[
+              pw.Text('Patient: ${sale.patientName ?? ''}'),
+              pw.Text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'),
+            ],
             solidDivider(),
             for (final item in data.items) ...[
               pw.Row(
@@ -84,7 +88,7 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
                 children: [
                   pw.Expanded(
                     child: pw.Text(
-                      '${item.itemName}      ${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}',
+                      '${item.displayName}      ${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}',
                     ),
                   ),
                   pw.Text(

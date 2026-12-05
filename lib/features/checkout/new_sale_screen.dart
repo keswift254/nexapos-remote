@@ -101,7 +101,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                 subtitle: Text('${price.format()} · ${product.stockQty} in stock'),
                 trailing: const Icon(Icons.add_circle_outline),
                 enabled: product.stockQty > 0,
-                onTap: () => ref.read(cartProvider.notifier).addProduct(product),
+                onTap: () => addProductToCart(context, ref, product),
               );
             },
           );

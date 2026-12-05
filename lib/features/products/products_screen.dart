@@ -9,6 +9,7 @@ import '../../data/import/xlsx_catalog_reader.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/product.dart';
 import '../../domain/services/catalog_import_service.dart';
+import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/category_service.dart';
 import '../../domain/services/product_service.dart';
 import '../../domain/services/session_service.dart';
@@ -186,6 +187,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   Widget build(BuildContext context) {
     final productsAsync = ref.watch(allProductsProvider);
     final categoriesAsync = ref.watch(productFormCategoriesProvider);
+    final chemistOn = chemistFeaturesOn(ref);
 
     return Scaffold(
       appBar: AppBar(
@@ -273,10 +275,17 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                   itemCount: pageItems.length,
                   itemBuilder: (context, index) {
                     final product = pageItems[index];
+                    // Chemist features: prescription-only and the packs, after the price
+                    final chemistNote = !chemistOn
+                        ? ''
+                        : [
+                            if (product.prescriptionOnly) 'Prescription only',
+                            for (final pack in product.packs) '${pack.label} ${pack.retailPrice.format()}',
+                          ].map((note) => ' · $note').join();
                     return ListTile(
                       title: Text(product.name),
                       subtitle: Text(
-                        '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}',
+                        '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}$chemistNote',
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,

@@ -13,6 +13,7 @@ import '../../data/printing/thermal_printer_service.dart';
 import '../../domain/entities/business_settings.dart';
 import '../../domain/entities/user_role.dart';
 import '../../domain/services/business_settings_service.dart';
+import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/reports_service.dart';
 import '../../domain/services/session_service.dart';
 import 'report_pdf.dart';
@@ -428,6 +429,28 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ],
             ],
           ),
+          // Chemist features: the Prescription register and the Expiring soon list (only when the shop has them on).
+          if (showTotals && chemistFeaturesOn(ref)) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('reports-prescription-register'),
+                  onPressed: () => context.push('/prescription-register'),
+                  icon: const Icon(Icons.medication_outlined),
+                  label: const Text('Prescription Register'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('reports-expiring-soon'),
+                  onPressed: () => context.push('/expiring-soon'),
+                  icon: const Icon(Icons.event_busy),
+                  label: const Text('Expiring Soon'),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 20),
           Text(_reportTitle, style: Theme.of(context).textTheme.titleLarge),
           Text(_periodLabel, style: Theme.of(context).textTheme.bodySmall),
@@ -460,10 +483,14 @@ class ReportPdfPreviewScreen extends StatefulWidget {
     super.key,
     required this.bytes,
     required this.fileName,
+    this.pageWidthMm = 58,
   });
 
   final Uint8List bytes;
   final String fileName;
+
+  /// The page's width: a thermal roll (58 or 80) or A4 (210, 297 landscape) - sets how finely a page is drawn.
+  final double pageWidthMm;
 
   @override
   State<ReportPdfPreviewScreen> createState() => _ReportPdfPreviewScreenState();
@@ -566,10 +593,11 @@ class _ReportPdfPreviewScreenState extends State<ReportPdfPreviewScreen> {
         build: (_) async => widget.bytes,
         pdfFileName: widget.fileName,
         maxPageWidth: _previewWidth,
-        // Rasterize for the smallest supported roll, including high-DPI screens.
-        dpi:
-            (_previewWidth * MediaQuery.devicePixelRatioOf(context) * 25.4 / 58)
-                .clamp(300.0, 900.0),
+        // Rasterize for the smallest supported roll, including high-DPI screens. An A4 page needs far fewer dots per
+        // inch for the same sharpness on screen (and a whole page at 300 would be a very large picture on a phone).
+        dpi: widget.pageWidthMm <= 80
+            ? (_previewWidth * MediaQuery.devicePixelRatioOf(context) * 25.4 / 58).clamp(300.0, 900.0)
+            : (_previewWidth * MediaQuery.devicePixelRatioOf(context) * 25.4 / widget.pageWidthMm).clamp(96.0, 300.0),
         canDebug: false,
         canChangePageFormat: false,
         canChangeOrientation: false,

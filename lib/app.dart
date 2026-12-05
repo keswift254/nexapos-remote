@@ -39,6 +39,9 @@ import 'domain/services/pending_sales_notifier.dart';
 import 'features/settings/payment_settings_screen.dart'
     show currentPaymentCredentialsProvider, PaymentSettingsScreen;
 import 'features/settings/business_settings_screen.dart';
+import 'features/settings/chemist_settings_screen.dart';
+import 'features/products/expiring_soon_screen.dart';
+import 'features/reports/prescription_register_screen.dart';
 import 'features/settings/device_management_screen.dart'
     show ConnectedDevicesEntryScreen;
 import 'features/settings/device_sync_screen.dart';
@@ -146,12 +149,13 @@ Future<String?> _redirectOrThrow(Ref ref, String location) async {
   }
   // Reports are the shop's money: not for a cashier at all (the owner, 2026-11-23: "I want the reports section
   // completely removed from cashier user"). See canSeeShopFigures.
-  if (location == '/reports' && !canSeeShopFigures(user.role)) {
+  if ((location == '/reports' || location == '/prescription-register') && !canSeeShopFigures(user.role)) {
     return '/';
   }
   const inventoryRoles = {UserRole.admin, UserRole.manager};
   if ((location == '/categories' ||
           location == '/products' ||
+          location == '/expiring-soon' ||
           location == '/expenses' ||
           location.startsWith('/refund/')) &&
       !inventoryRoles.contains(user.role)) {
@@ -159,6 +163,7 @@ Future<String?> _redirectOrThrow(Ref ref, String location) async {
   }
   if ((location == '/payment-settings' ||
           location == '/business-settings' ||
+          location == '/chemist-settings' ||
           location == '/device-sync' ||
           location == '/connected-devices' ||
           location == '/region-time' ||
@@ -248,6 +253,18 @@ GoRouter router(Ref ref) {
       GoRoute(
         path: '/business-settings',
         builder: (context, state) => const BusinessSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/chemist-settings',
+        builder: (context, state) => const ChemistSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/expiring-soon',
+        builder: (context, state) => const ExpiringSoonScreen(),
+      ),
+      GoRoute(
+        path: '/prescription-register',
+        builder: (context, state) => const PrescriptionRegisterScreen(),
       ),
       GoRoute(
         path: '/device-sync',

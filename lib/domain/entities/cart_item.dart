@@ -57,6 +57,12 @@ abstract class CartItem with _$CartItem {
   /// "Strip (10)" for a pack line, null for single units.
   String? get packLabel => packName == null ? null : '$packName (${packUnits ?? 1})';
 
+  /// The line's name in the cart: "Panadol Strip (10)" for a pack line, else the name.
+  String get displayName => packName == null ? name : '$name $packLabel';
+
+  /// Tells the lines of one cart apart (a product can have a line of single units and one per pack).
+  String get lineId => '${productId ?? ''}|${packName ?? ''}';
+
   /// Whether [other] is the same product sold the same way (the same pack, or both single units) - the cart keeps
   /// one line for each.
   bool sameLineAs(CartItem other) =>
