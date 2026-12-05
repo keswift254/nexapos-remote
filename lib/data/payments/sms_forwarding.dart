@@ -19,6 +19,22 @@ bool get smsForwardingSupported => !kIsWeb && defaultTargetPlatform == TargetPla
 /// The till-phone key in [input] - the key itself, or the set-up link the PC shows (…phone.html#k=KEY) - or null.
 String? tillPhoneKeyFrom(String input) => RegExp(r'npk_[0-9a-fA-F]{16,128}').firstMatch(input.trim())?.group(0);
 
+/// The shop PC's Wi-Fi key and address in [input] - the set-up link the PC shows (…phone.html#w=KEY&a=ADDRESS:PORT) -
+/// or null. The same rule as the phone's native side (WifiTillSender.setupFrom).
+({String key, String address})? wifiTillSetupFrom(String input) {
+  final text = input.trim();
+  final key = RegExp(r'(?:^|[#&?\s])w=(nwk_[0-9a-f]{48})(?:$|[&\s])').firstMatch(text)?.group(1);
+  final address = RegExp(r'(?:^|[#&?\s])a=([0-9.]+:[0-9]{1,5})(?:$|[&\s])').firstMatch(text)?.group(1);
+  if (key == null || address == null) return null;
+  final parts = address.split(':');
+  final octets = parts[0].split('.');
+  final port = int.tryParse(parts[1]) ?? 0;
+  if (octets.length != 4 || octets.any((o) => o.isEmpty || o.length > 3 || int.parse(o) > 255) || port < 1 || port > 65535) {
+    return null;
+  }
+  return (key: key, address: address);
+}
+
 /// Where a phone sends each message (the same address the iPhone Shortcut uses).
 String paymentIngestAddress([String baseUrl = nexaposPlatformBaseUrl]) => '$baseUrl?action=payment_inbox_ingest';
 
@@ -34,6 +50,13 @@ class SmsForwardingStatus {
     this.passedOn = 0,
     this.waiting = 0,
     this.sdk = 0,
+    this.wifiEnabled = false,
+    this.wifiAddress,
+    this.wifiKeyEnd,
+    this.wifiLastAt,
+    this.wifiLastResult,
+    this.wifiPassedOn = 0,
+    this.wifiWaiting = 0,
   });
 
   /// Switched on (whatever the permission says).
@@ -61,6 +84,21 @@ class SmsForwardingStatus {
   /// settings" before the SMS permission can be given).
   final int sdk;
 
+  /// Over the shop's Wi-Fi, to the PC: switched on (apart from passing on to the shop server).
+  final bool wifiEnabled;
+
+  /// The PC's address and port ("192.168.1.10:47825"); the phone updates it when the PC moves.
+  final String? wifiAddress;
+  final String? wifiKeyEnd;
+  final DateTime? wifiLastAt;
+
+  /// The PC's answer for the last message (as [lastResult]), or the phone's own word.
+  final String? wifiLastResult;
+  final int wifiPassedOn;
+
+  /// Messages waiting for the PC.
+  final int wifiWaiting;
+
   /// Working: switched on and allowed to receive messages.
   bool get working => enabled && permission;
 
@@ -77,6 +115,13 @@ class SmsForwardingStatus {
       passedOn: number(map['passedOn']),
       waiting: number(map['waiting']),
       sdk: number(map['sdk']),
+      wifiEnabled: map['wifiEnabled'] == true,
+      wifiAddress: map['wifiAddress'] as String?,
+      wifiKeyEnd: map['wifiKeyEnd'] as String?,
+      wifiLastAt: map['wifiLastAt'] is num ? DateTime.fromMillisecondsSinceEpoch((map['wifiLastAt'] as num).toInt()) : null,
+      wifiLastResult: map['wifiLastResult'] as String?,
+      wifiPassedOn: number(map['wifiPassedOn']),
+      wifiWaiting: number(map['wifiWaiting']),
     );
   }
 }
@@ -95,6 +140,21 @@ String smsForwardingResultWords(String? result) => switch (result) {
       _ => 'The shop answered: $result.',
     };
 
+/// What the last message sent to the shop's PC over the Wi-Fi came to, in a sentence.
+String smsForwardingWifiResultWords(String? result) => switch (result) {
+      'recorded' => 'The PC recorded it as a payment received.',
+      'already_have_it' => 'The PC already had it.',
+      'not_a_payment' => 'Not a payment received, so the PC ignored it.',
+      'from_a_person' => 'It came from a person\'s number, so the PC refused it.',
+      'no_sender' => 'It came without a sender, so the PC refused it.',
+      'waiting' => 'Waiting for the PC - it is tried again by itself.',
+      'key_refused' => 'The PC refused this phone\'s key. Set the phone up again from the PC.',
+      'gave_up' => 'The PC could not be reached for about 40 minutes, so it was not sent to the PC (the shop server still '
+          'gets it).',
+      null || '' => 'Nothing sent to the PC yet.',
+      _ => 'The PC answered: $result.',
+    };
+
 /// The native side, through its channel.
 class SmsForwarding {
   const SmsForwarding([this._channel = const MethodChannel('com.nexapos/sms_forwarding')]);
@@ -110,6 +170,24 @@ class SmsForwarding {
       await _channel.invokeMethod<bool>('enable', {'key': key, 'address': address}) ?? false;
 
   Future<void> disable() => _channel.invokeMethod<void>('disable');
+
+  /// Switches passing on to the shop's PC over the Wi-Fi on, with the set-up [link] the PC shows. False when it is not
+  /// such a link.
+  Future<bool> enableWifi(String link) async => await _channel.invokeMethod<bool>('enableWifi', {'link': link}) ?? false;
+
+  Future<void> disableWifi() => _channel.invokeMethod<void>('disableWifi');
+
+  /// Asks the PC whether it takes this phone (address and key), finding it again on the network when it moved. [status]
+  /// null: the PC could not be reached.
+  Future<({int? status, String reason, String? address})> testWifi() async {
+    final map = await _channel.invokeMethod<Map<Object?, Object?>>('testWifi') ?? const {};
+    final status = map['status'];
+    return (
+      status: status is int ? status : null,
+      reason: map['reason'] is String ? map['reason'] as String : '',
+      address: map['address'] as String?,
+    );
+  }
 
   /// Asks Android for permission to receive text messages. True when it is (now) allowed.
   Future<bool> requestPermission() async => await _channel.invokeMethod<bool>('requestPermission') ?? false;

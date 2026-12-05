@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 object SmsForwardingStore {
     private const val PREFS = "nexapos_sms_forwarding"
     const val WORK_TAG = "nexapos-payment-sms"
+    const val WIFI_WORK_TAG = "nexapos-payment-sms-wifi"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -42,6 +43,39 @@ object SmsForwardingStore {
     fun disable(context: Context) {
         prefs(context).edit().putBoolean("enabled", false).commit()
         WorkManager.getInstance(context).cancelAllWorkByTag(WORK_TAG)
+    }
+
+    // Over the shop's Wi-Fi, to the PC (WifiTillForwarding.kt): on or off apart from passing on to the shop server.
+    fun isWifiEnabled(context: Context): Boolean = prefs(context).getBoolean("wifiEnabled", false)
+    fun wifiKey(context: Context): String? = prefs(context).getString("wifiKey", null)
+    fun wifiAddress(context: Context): String? = prefs(context).getString("wifiAddress", null)
+
+    fun enableWifi(context: Context, key: String, address: String) {
+        prefs(context).edit()
+            .putBoolean("wifiEnabled", true)
+            .putString("wifiKey", key)
+            .putString("wifiAddress", address)
+            .remove("wifiLastResult")
+            .commit()
+    }
+
+    /** The PC was found at another address (the router gave it a new one). */
+    fun setWifiAddress(context: Context, address: String) {
+        prefs(context).edit().putString("wifiAddress", address).commit()
+    }
+
+    fun disableWifi(context: Context) {
+        prefs(context).edit().putBoolean("wifiEnabled", false).commit()
+        WorkManager.getInstance(context).cancelAllWorkByTag(WIFI_WORK_TAG)
+    }
+
+    fun recordWifi(context: Context, result: String) {
+        val p = prefs(context)
+        p.edit()
+            .putLong("wifiLastAt", System.currentTimeMillis())
+            .putString("wifiLastResult", result)
+            .putInt("wifiPassedOn", p.getInt("wifiPassedOn", 0) + if (result == "recorded" || result == "already_have_it") 1 else 0)
+            .commit()
     }
 
     fun record(context: Context, sender: String, result: String) {
@@ -65,15 +99,26 @@ object SmsForwardingStore {
             "lastSender" to p.getString("lastSender", null),
             "lastResult" to p.getString("lastResult", null),
             "passedOn" to p.getInt("passedOn", 0),
+            "wifiEnabled" to p.getBoolean("wifiEnabled", false),
+            "wifiAddress" to p.getString("wifiAddress", null),
+            "wifiKeyEnd" to p.getString("wifiKey", null)?.takeLast(4),
+            "wifiLastAt" to (if (p.contains("wifiLastAt")) p.getLong("wifiLastAt", 0) else null),
+            "wifiLastResult" to p.getString("wifiLastResult", null),
+            "wifiPassedOn" to p.getInt("wifiPassedOn", 0),
         )
     }
 }
 
-/** Every text message: if passing on is switched on and the message is a payment from a named sender, queue it. */
+/**
+ * Every text message: if passing on is switched on and the message is a payment from a named sender, queue it - for
+ * the shop server, and for the shop's PC over the Wi-Fi, each when switched on.
+ */
 class PaymentSmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
-        if (!SmsForwardingStore.isEnabled(context)) return
+        val online = SmsForwardingStore.isEnabled(context)
+        val wifi = SmsForwardingStore.isWifiEnabled(context)
+        if (!online && !wifi) return
         val messages = try {
             Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         } catch (e: Exception) {
@@ -88,7 +133,8 @@ class PaymentSmsReceiver : BroadcastReceiver() {
         for ((sender, parts) in bySender) {
             val text = SmsForwardRules.joinParts(parts)
             if (!SmsForwardRules.shouldForward(sender, text)) continue
-            ForwardPaymentSmsWorker.enqueue(context, sender, text)
+            if (online) ForwardPaymentSmsWorker.enqueue(context, sender, text)
+            if (wifi) ForwardPaymentSmsWifiWorker.enqueue(context, sender, text)
         }
     }
 }

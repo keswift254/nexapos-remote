@@ -24,6 +24,13 @@ class _FakeForwarding implements SmsForwarding {
   int waiting = 0;
   final calls = <String>[];
 
+  // Over the shop's Wi-Fi, to the PC.
+  bool wifiEnabled = false;
+  String? wifiAddress;
+  String? wifiLastResult;
+  int wifiWaiting = 0;
+  ({int? status, String reason, String? address}) wifiTest = (status: 200, reason: '', address: '192.168.1.10:47825');
+
   @override
   Future<SmsForwardingStatus> status() async {
     calls.add('status');
@@ -37,7 +44,35 @@ class _FakeForwarding implements SmsForwarding {
       passedOn: lastResult == 'recorded' ? 1 : 0,
       waiting: waiting,
       sdk: 34,
+      wifiEnabled: wifiEnabled,
+      wifiAddress: wifiAddress,
+      wifiLastResult: wifiLastResult,
+      wifiLastAt: wifiLastResult == null ? null : DateTime(2026, 12, 6, 10, 15),
+      wifiPassedOn: wifiLastResult == 'recorded' ? 1 : 0,
+      wifiWaiting: wifiWaiting,
     );
+  }
+
+  @override
+  Future<bool> enableWifi(String link) async {
+    calls.add('enableWifi');
+    final setup = wifiTillSetupFrom(link);
+    if (setup == null) return false;
+    wifiEnabled = true;
+    wifiAddress = setup.address;
+    return true;
+  }
+
+  @override
+  Future<void> disableWifi() async {
+    calls.add('disableWifi');
+    wifiEnabled = false;
+  }
+
+  @override
+  Future<({int? status, String reason, String? address})> testWifi() async {
+    calls.add('testWifi');
+    return wifiTest;
   }
 
   @override
@@ -225,5 +260,84 @@ void main() {
     await tester.enterText(find.byKey(const Key('sms-key-field')), _key);
     await tapTurnOn(tester);
     expect(tester.takeException(), isNull);
+  });
+
+  group("over the shop's Wi-Fi, to the PC", () {
+    const wifiKey = 'nwk_000102030405060708090a0b0c0d0e0f1011121314151617';
+    const link = 'https://nexapos.cc/lite/phone.html#w=$wifiKey&a=192.168.1.10:47825';
+
+    Future<void> tapWifi(WidgetTester tester, String key) async {
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets("pasting the PC's link: permission asked, switched on, and the PC asked whether it takes this phone", (tester) async {
+      await pump(tester);
+      expect(find.byKey(const Key('sms-wifi-off')), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('sms-wifi-link')), link);
+      await tapWifi(tester, 'sms-wifi-turn-on');
+      expect(forwarding.calls.where((c) => c != 'status'), ['requestPermission', 'enableWifi', 'testWifi']);
+      expect(find.byKey(const Key('sms-wifi-on')), findsOneWidget);
+      expect(find.text('On: sending to the PC at 192.168.1.10:47825'), findsOneWidget);
+      expect(find.textContaining('The PC answered: it takes this phone'), findsOneWidget);
+      expect(forwarding.enabled, isFalse, reason: 'passing on to the shop server is a separate switch');
+    });
+
+    testWidgets("something that is not the PC's link: nothing is switched on", (tester) async {
+      await pump(tester);
+      await tester.enterText(find.byKey(const Key('sms-wifi-link')), _key);
+      await tapWifi(tester, 'sms-wifi-turn-on');
+      expect(forwarding.calls, isNot(contains('enableWifi')));
+      expect(forwarding.calls, isNot(contains('requestPermission')));
+      expect(find.byKey(const Key('sms-wifi-problem')), findsOneWidget);
+    });
+
+    testWidgets('the PC cannot be reached, or refuses the key: said plainly', (tester) async {
+      forwarding
+        ..wifiEnabled = true
+        ..permission = true
+        ..wifiAddress = '192.168.1.10:47825'
+        ..wifiTest = (status: null, reason: '', address: '192.168.1.10:47825');
+      await pump(tester);
+      await tapWifi(tester, 'sms-wifi-test');
+      expect(find.textContaining('The PC could not be reached'), findsOneWidget);
+      forwarding.wifiTest = (status: 401, reason: 'bad_key', address: '192.168.1.10:47825');
+      await tapWifi(tester, 'sms-wifi-test');
+      expect(find.textContaining('The PC refused this phone'), findsOneWidget);
+    });
+
+    testWidgets('on: what the PC said last, what waits; turning off asks first and leaves the shop server alone', (tester) async {
+      forwarding
+        ..enabled = true
+        ..permission = true
+        ..key = _key
+        ..wifiEnabled = true
+        ..wifiAddress = '192.168.1.10:47825'
+        ..wifiLastResult = 'waiting'
+        ..wifiWaiting = 2;
+      await pump(tester);
+      expect(find.text(smsForwardingWifiResultWords('waiting')), findsOneWidget);
+      expect(find.text('2 messages are waiting for the PC.'), findsOneWidget);
+      await tapWifi(tester, 'sms-wifi-turn-off');
+      await tester.tap(find.byKey(const Key('sms-wifi-off-confirm')));
+      await tester.pumpAndSettle();
+      expect(forwarding.calls, contains('disableWifi'));
+      expect(forwarding.calls, isNot(contains('disable')));
+      expect(find.byKey(const Key('sms-wifi-off')), findsOneWidget);
+      expect(forwarding.enabled, isTrue, reason: 'passing on to the shop server goes on');
+    });
+
+    test("the PC's link is read as the phone's native side reads it", () {
+      expect(wifiTillSetupFrom(link), (key: wifiKey, address: '192.168.1.10:47825'));
+      expect(wifiTillSetupFrom('  $link  '), isNotNull);
+      expect(wifiTillSetupFrom('#a=10.0.0.5:47825&w=$wifiKey'), (key: wifiKey, address: '10.0.0.5:47825'));
+      expect(wifiTillSetupFrom('https://nexapos.cc/lite/phone.html#k=$_key'), isNull);
+      expect(wifiTillSetupFrom('#w=$wifiKey&a=192.168.1.300:47825'), isNull);
+      expect(wifiTillSetupFrom('#w=$wifiKey&a=192.168.1.10:70000'), isNull);
+      expect(wifiTillSetupFrom('#w=$wifiKey&a=printer.local:47825'), isNull);
+      expect(wifiTillSetupFrom('#w=${wifiKey.toUpperCase()}&a=192.168.1.10:47825'), isNull);
+    });
   });
 }
