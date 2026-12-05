@@ -84,7 +84,7 @@ class ProductService {
     if (packProblem != null) return Result.failure(packProblem);
     final openingExpiry = openingExpiryDate?.trim() ?? '';
     if (openingExpiry.isNotEmpty && !isExpiryDate(openingExpiry)) {
-      return const Result.failure('Enter the expiry date as a real date (YYYY-MM-DD).');
+      return const Result.failure('Enter the expiry date as a real date, DD-MM-YYYY.');
     }
     if ((openingBatchNumber?.trim().length ?? 0) > maxBatchNumberLength) {
       return const Result.failure('A batch number can be at most $maxBatchNumberLength characters.');

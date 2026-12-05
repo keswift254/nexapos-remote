@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../../domain/entities/sale_item.dart';
 import 'receipt_screen.dart';
 
 import 'package:image/image.dart' as img;
@@ -88,7 +89,7 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
                 children: [
                   pw.Expanded(
                     child: pw.Text(
-                      '${item.displayName}      ${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}',
+                      '${item.receiptName(mixed: mixesRetailAndWholesale(data.items))}      ${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}',
                     ),
                   ),
                   pw.Text(
@@ -147,7 +148,7 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
             ],
             if (!sale.isRefund) ...[
               pw.Text(
-                'Sale type: ${sale.saleType[0].toUpperCase()}${sale.saleType.substring(1)}',
+                'Sale type: ${saleTypeLabel(sale.saleType, data.items)}',
               ),
               pw.Text('Status: ${sale.status.toUpperCase()}'),
               if (data.refundedTotal.cents > 0)

@@ -46,6 +46,7 @@ class SaleItemRepositoryImpl implements SaleItemRepository {
         refundOfItemId: row.refundOfItemId,
         packName: row.packName,
         packUnits: row.packUnits,
+        priceType: row.priceType,
       );
 
   @override
@@ -75,6 +76,7 @@ class SaleItemRepositoryImpl implements SaleItemRepository {
           refundOfItemId: Value(item.refundOfItemId),
           packName: Value(item.packName),
           packUnits: Value(item.packUnits),
+          priceType: Value(item.priceType),
           createdAt: now,
           updatedAt: now,
           localRev: rev,

@@ -1691,6 +1691,7 @@ class SyncService {
     'prescriptionNumber': 'prescription_number',
     'packName': 'pack_name',
     'packUnits': 'pack_units',
+    'priceType': 'price_type',
     'batchNumber': 'batch_number',
     'expiryDate': 'expiry_date',
     'chemistFeatures': 'chemist_features',
@@ -1711,6 +1712,8 @@ class SyncService {
         return value is String && isExpiryDate(value) ? value : null;
       case 'packs':
         return value is String && value.length <= 20000 ? value : null;
+      case 'priceType':
+        return value == 'retail' || value == 'wholesale' ? value : null;
       default:
         return value is String && value.trim().isNotEmpty && value.length <= 200 ? value : null;
     }

@@ -75,14 +75,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('KES 150.00 each'), findsOneWidget);
 
-    await tester.tap(find.text('Wholesale'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Wholesale'));
     await tester.pumpAndSettle();
 
     expect(find.text('KES 120.00 each'), findsOneWidget, reason: 'the line must show the wholesale price');
     expect(find.text('KES 150.00 each'), findsNothing);
     expect(container.read(cartProvider).subtotal, const Money(36000));
 
-    await tester.tap(find.text('Retail'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Retail'));
     await tester.pumpAndSettle();
 
     expect(find.text('KES 150.00 each'), findsOneWidget);

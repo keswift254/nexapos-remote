@@ -28,4 +28,8 @@ class SaleItems extends Table with SyncedColumns {
   // price, costPriceCents a pack's cost, and the stock moved is quantity x packUnits. Null on a line of single units.
   TextColumn get packName => text().nullable()();
   IntColumn get packUnits => integer().nullable()();
+
+  // 1.0.101: the price the line was sold at, 'retail' or 'wholesale' (a sale can mix them). Null on a manual item and
+  // on a line recorded before (the sale's own sale_type said it).
+  TextColumn get priceType => text().nullable()();
 }

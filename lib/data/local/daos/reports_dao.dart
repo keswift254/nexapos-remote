@@ -300,7 +300,9 @@ class ReportsDao extends DatabaseAccessor<AppDatabase> with _$ReportsDaoMixin {
         s.id AS id,
         s.sale_number AS sale_number,
         u.name AS cashier_name,
-        s.sale_type AS sale_type,
+        -- a sale whose lines mix retail and wholesale prices (1.0.101) says so
+        CASE WHEN SUM(si.price_type = 'wholesale') > 0 AND SUM(si.price_type = 'retail') > 0
+             THEN 'retail + wholesale' ELSE s.sale_type END AS sale_type,
         s.payment_method AS payment_method,
         s.status AS status,
         s.total_cents AS total_cents,

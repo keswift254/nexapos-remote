@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:drift/drift.dart' hide isNotNull;
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexapos_mobile/core/utils/money.dart';
@@ -131,7 +131,7 @@ void main() {
     }
     final check = raw.sqlite3.open(file.path);
     try {
-      expect(check.select('PRAGMA user_version').single.values.single, 7);
+      expect(check.select('PRAGMA user_version').single.values.single, 8);
       for (final entry in chemistColumns.entries) {
         final columns = {for (final row in check.select('PRAGMA table_info("${entry.key}")')) row['name']};
         expect(columns, containsAll(entry.value), reason: entry.key);
@@ -140,6 +140,35 @@ void main() {
               reason: '${entry.key}.$column');
         }
       }
+    } finally {
+      check.close();
+    }
+  });
+
+  test('a database from 1.0.100 gains a price type on its sale lines, empty, and nothing else changes', () async {
+    final before = read();
+    expect(before['sale_items']!.single['price_type'], 'retail', reason: 'this version records it on every sale line');
+    // As 1.0.100 left it: schema 7, no price_type on sale lines.
+    final db = raw.sqlite3.open(file.path);
+    db.execute('ALTER TABLE "sale_items" DROP COLUMN "price_type"');
+    db.execute('PRAGMA user_version = 7');
+    db.close();
+
+    await open();
+
+    List<Map<String, Object?>>? withoutPriceType(String table, List<Map<String, Object?>>? rows) => rows == null
+        ? null
+        : [for (final row in rows) {...row}..remove(table == 'sale_items' ? 'price_type' : '')];
+    final after = read();
+    for (final table in before.keys) {
+      expect(withoutPriceType(table, after[table]), withoutPriceType(table, before[table]),
+          reason: 'the update changed $table');
+    }
+    expect(after['sale_items']!.single.containsKey('price_type'), isTrue);
+    expect(after['sale_items']!.single['price_type'], isNull, reason: 'an existing line is not given one');
+    final check = raw.sqlite3.open(file.path);
+    try {
+      expect(check.select('PRAGMA user_version').single.values.single, 8);
     } finally {
       check.close();
     }

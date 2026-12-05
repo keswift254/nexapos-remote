@@ -32,22 +32,42 @@ abstract class CartItem with _$CartItem {
     // costPrice is a pack's cost (the product's unit cost x packUnits). Null on a line of single units.
     String? packName,
     int? packUnits,
+    // Whether this line is at the wholesale price (1.0.101: each line of a sale can be retail or wholesale). The cart
+    // sets it: a line goes in at the cart's Retail/Wholesale choice and can be switched on its own. Null on a line made
+    // without it (a cart saved by an older version, a recorded line that does not say): it is at the sale's own type.
+    // A product without a wholesale price sells at its retail price either way, as it always has.
+    bool? wholesale,
   }) = _CartItem;
 
   const CartItem._();
 
   bool get isManual => productId == null;
 
-  /// This line at the price for [saleType] - unchanged for a manual item or one
-  /// whose catalog prices are not known. The same rule as Product.priceFor: a
-  /// wholesale price that was never set means the retail price.
-  CartItem repricedFor(String saleType) {
+  /// This line at the price for [saleType] - unchanged for a manual item. The same rule as Product.priceFor: a
+  /// wholesale price that was never set means the retail price. A line whose catalog prices are not known (yet) only
+  /// takes the sale type: its price is filled in with the catalog prices.
+  CartItem repricedFor(String saleType) => atWholesale(saleType == 'wholesale');
+
+  /// This line sold at the wholesale price ([wholesale] true) or the retail price - unchanged for a manual item.
+  CartItem atWholesale(bool wholesale) {
+    if (isManual) return this;
     final retail = retailPrice;
-    final wholesale = wholesalePrice;
-    if (isManual || retail == null || wholesale == null) return this;
-    final price = saleType == 'wholesale' && wholesale > const Money.zero() ? wholesale : retail;
-    return price == unitPrice ? this : copyWith(unitPrice: price);
+    final wholesalePrice = this.wholesalePrice;
+    if (retail == null || wholesalePrice == null) return wholesale == this.wholesale ? this : copyWith(wholesale: wholesale);
+    final price = wholesale && wholesalePrice > const Money.zero() ? wholesalePrice : retail;
+    return price == unitPrice && wholesale == this.wholesale ? this : copyWith(unitPrice: price, wholesale: wholesale);
   }
+
+  /// Whether switching this line between retail and wholesale changes its price: a catalog line with a wholesale
+  /// price of its own (the cart offers the switch only then).
+  bool get hasWholesalePrice => !isManual && (wholesalePrice?.cents ?? 0) > 0;
+
+  /// Whether this line is at the wholesale price in a sale of [saleType] (a line that does not say is at the sale's).
+  bool wholesaleIn(String saleType) => wholesale ?? saleType == 'wholesale';
+
+  /// What the sale line records in a sale of [saleType]: 'wholesale' or 'retail' (null for a manual item, which has no
+  /// catalog price).
+  String? priceTypeIn(String saleType) => isManual ? null : (wholesaleIn(saleType) ? 'wholesale' : 'retail');
 
   Money get lineTotal => unitPrice * quantity;
 

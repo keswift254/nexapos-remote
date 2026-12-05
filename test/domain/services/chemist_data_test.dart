@@ -73,6 +73,24 @@ void main() {
     }
   });
 
+  test('an expiry date is shown and typed DD-MM-YYYY, and stored YYYY-MM-DD', () {
+    expect(expiryDateLabel('2027-01-05'), '05-01-2027');
+    expect(expiryDateLabel('2028-12-31'), '31-12-2028');
+    expect(expiryDateLabel('not a date'), 'not a date');
+    expect(expiryDateForStorage('05-01-2027'), '2027-01-05');
+    expect(expiryDateForStorage(' 5-1-2027 '), '2027-01-05');
+    expect(expiryDateForStorage('29/02/2028'), '2028-02-29');
+    expect(expiryDateForStorage('31.12.2028'), '2028-12-31');
+    expect(expiryDateForStorage(''), '');
+    expect(expiryDateForStorage('2027-01-05'), '2027-01-05', reason: 'the stored form is taken as it is');
+    for (final bad in ['31-02-2027', '29-02-2027', '13-13-2027', '05-01-27', '2027']) {
+      expect(isExpiryDate(expiryDateForStorage(bad)), isFalse, reason: bad);
+    }
+    for (final stored in ['2027-01-05', '2028-02-29', '2026-12-31']) {
+      expect(expiryDateForStorage(expiryDateLabel(stored)), stored, reason: 'shown and typed back is the same date');
+    }
+  });
+
   group('what is left of each batch', () {
     ReceivedBatch batch(String expiry, int received, [String? number]) =>
         ReceivedBatch(batchNumber: number, expiryDate: expiry, received: received);
@@ -144,7 +162,7 @@ void main() {
       for (final bad in ['2027-02-30', '01/03/2027']) {
         final result = await shop.stock
             .applyMovement(productId: panadol, movementType: 'adjustment', delta: 5, expiryDate: bad);
-        expect(result.when(ok: (_) => null, failure: (m) => m), 'Enter the expiry date as a real date.');
+        expect(result.when(ok: (_) => null, failure: (m) => m), 'Enter the expiry date as a real date, DD-MM-YYYY.');
       }
       final long = await shop.stock.applyMovement(
           productId: panadol, movementType: 'adjustment', delta: 5, batchNumber: 'B' * 41, expiryDate: '2027-03-01');
@@ -213,7 +231,7 @@ void main() {
           .getSingle();
       expect(last.quantity, -6);
       expect(last.movementType, 'adjustment');
-      expect(last.note, 'Expired stock written off (batch OLD, expired 2027-01-10)');
+      expect(last.note, 'Expired stock written off (batch OLD, expired 10-01-2027)');
       expect(await expiry.expiringSoon(withinDays: 30), isEmpty);
 
       // Twice is refused: nothing of it is left.

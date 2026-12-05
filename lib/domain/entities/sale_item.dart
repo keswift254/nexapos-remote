@@ -25,6 +25,9 @@ abstract class SaleItem with _$SaleItem {
     // of single units).
     String? packName,
     int? packUnits,
+    // The price the line was sold at: 'retail' or 'wholesale' (1.0.101 on). Null on a manual item, and on a line
+    // recorded before 1.0.101 or by a till that does not know it - the sale's own type said it then.
+    String? priceType,
   }) = _SaleItem;
 
   const SaleItem._();
@@ -37,4 +40,21 @@ abstract class SaleItem with _$SaleItem {
 
   /// The line's name on a receipt: "Panadol Strip (10)" for a pack line, else the item name.
   String get displayName => packName == null ? itemName : '$itemName $packLabel';
+
+  bool get soldWholesale => priceType == 'wholesale';
+
+  /// The line's name on a receipt of a sale with lines at both prices ([mixed], see [mixesRetailAndWholesale]):
+  /// "Panadol (wholesale)" for a line sold at the wholesale price. Otherwise [displayName] (the sale type says it).
+  String receiptName({required bool mixed}) => mixed && soldWholesale ? '$displayName (wholesale)' : displayName;
+}
+
+/// Whether a sale's [items] were sold partly at the retail price and partly at the wholesale price (1.0.101: each line
+/// can be either). Its receipt then marks the wholesale lines and gives the sale type as "Retail and wholesale".
+bool mixesRetailAndWholesale(List<SaleItem> items) =>
+    items.any((item) => item.priceType == 'wholesale') && items.any((item) => item.priceType == 'retail');
+
+/// The sale type a receipt shows: "Retail", "Wholesale", or "Retail and wholesale" for a sale whose lines mix them.
+String saleTypeLabel(String saleType, List<SaleItem> items) {
+  if (mixesRetailAndWholesale(items)) return 'Retail and wholesale';
+  return saleType.isEmpty ? saleType : '${saleType[0].toUpperCase()}${saleType.substring(1)}';
 }

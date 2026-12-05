@@ -161,7 +161,7 @@ class ExpiryService {
       productId: batch.productId,
       movementType: 'adjustment',
       delta: -remaining,
-      note: 'Expired stock written off ($batchWords, expired ${batch.expiryDate})',
+      note: 'Expired stock written off ($batchWords, expired ${expiryDateLabel(batch.expiryDate)})',
       userId: userId,
     );
     return moved.when(ok: (_) => Result.ok(remaining), failure: Result.failure);

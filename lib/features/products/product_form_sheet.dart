@@ -9,6 +9,7 @@ import '../../core/utils/money.dart';
 import '../../domain/entities/product.dart';
 import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/product_service.dart';
+import '../../domain/services/stock_service.dart' show expiryDateForStorage;
 import 'expiry_date_field.dart';
 import 'products_screen.dart';
 
@@ -188,7 +189,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
             prescriptionOnly: chemistOn && _prescriptionOnly,
             packs: packs,
             openingBatchNumber: chemistOn ? _openingBatchController.text : null,
-            openingExpiryDate: chemistOn ? _openingExpiryController.text : null,
+            openingExpiryDate: chemistOn ? expiryDateForStorage(_openingExpiryController.text) : null,
           );
 
     result.when(

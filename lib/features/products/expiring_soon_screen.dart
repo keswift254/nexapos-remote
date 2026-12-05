@@ -1,17 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/expiry_service.dart';
 import '../../domain/services/session_service.dart';
-
-/// "dd MMM yyyy" for a YYYY-MM-DD expiry date.
-String expiryDateLabel(String date) {
-  final parts = date.split('-').map(int.tryParse).toList();
-  if (parts.length != 3 || parts.contains(null)) return date;
-  return DateFormat('d MMM yyyy').format(DateTime(parts[0]!, parts[1]!, parts[2]!));
-}
+import '../../domain/services/stock_service.dart' show expiryDateLabel;
 
 /// Expiring soon (Chemist features; administrators and managers): every batch with stock left that has expired or
 /// expires within the shop's warning days, the earliest first. An expired batch can be written off - an ordinary stock

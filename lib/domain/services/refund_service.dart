@@ -359,6 +359,9 @@ class RefundService {
               // a line sold by the pack is given back by the pack (Chemist features)
               packName: original.packName,
               packUnits: original.packUnits,
+              // No price type (1.0.101): the price is the line's own, and the Lite till's refunds, which are held to
+              // exactly the records this writes (test/fixtures/sync/refund_scenarios.json), record none either. The
+              // receipt of the sale marks its wholesale lines.
             ),
           );
           if (restocked) {

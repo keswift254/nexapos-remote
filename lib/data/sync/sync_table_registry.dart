@@ -51,10 +51,13 @@ class SyncTableAdapter {
 /// pulled while it ran an older version, which dropped the fields), so this till leaves a NULL field OUT of what it
 /// sends rather than sending it empty over the shop's real value. A value that was taken away is stored as one (false,
 /// "[]") and is sent. Ordinary records therefore look exactly as before the feature.
+///
+/// sale_items.priceType (1.0.101: a sale's lines can be retail or wholesale) is not a Chemist feature, but older tills
+/// do not know it either, so it follows exactly the same rules.
 const chemistPayloadKeys = <String, List<String>>{
   'products': ['prescriptionOnly', 'packs'],
   'sales': ['patientName', 'prescriberName', 'prescriptionNumber'],
-  'sale_items': ['packName', 'packUnits'],
+  'sale_items': ['packName', 'packUnits', 'priceType'],
   'stock_movements': ['batchNumber', 'expiryDate'],
   'business_settings': ['chemistFeatures', 'expiryWarningDays'],
 };

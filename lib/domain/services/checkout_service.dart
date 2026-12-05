@@ -61,6 +61,18 @@ const paymentMethods = [
 ];
 const saleTypes = ['retail', 'wholesale'];
 
+/// The type a sale of [items] is recorded with (1.0.101: each line can be at the retail or the wholesale price, and the
+/// line records which - SaleItem.priceType): 'wholesale' when every catalog line is at wholesale, 'retail' when every
+/// one is at retail, and the cart's own Retail/Wholesale choice [chosen] for a sale with both (or only manual items).
+/// A till that does not know the line prices goes by this.
+String recordedSaleType(List<CartItem> items, String chosen) {
+  final catalog = [for (final item in items) if (!item.isManual) item];
+  if (catalog.isEmpty) return chosen;
+  if (catalog.every((item) => item.wholesaleIn(chosen))) return 'wholesale';
+  if (catalog.every((item) => !item.wholesaleIn(chosen))) return 'retail';
+  return chosen;
+}
+
 class CheckoutTotals {
   final Money subtotal;
   final Money discount;
@@ -248,7 +260,7 @@ class CheckoutService {
       customerPhone: isExternal && trimmedPhone.isNotEmpty
           ? trimmedPhone
           : null,
-      saleType: saleType,
+      saleType: recordedSaleType(validated.items, saleType),
       paymentMethod: paymentMethod,
       subtotal: totals.subtotal,
       discount: totals.discount,
@@ -264,7 +276,7 @@ class CheckoutService {
     try {
       await _db.transaction(() async {
         await _saleRepository.create(sale);
-        await _insertItemsAndStock(id, number, validated.items, userId);
+        await _insertItemsAndStock(id, number, validated.items, userId, saleType);
         if (isExternal) {
           final trimmedNote = referenceNote?.trim();
           await _paymentRecordRepository.create(
@@ -341,7 +353,7 @@ class CheckoutService {
           ? 'Walk-in customer'
           : customerName.trim(),
       customerPhone: trimmedPhone.isEmpty ? null : trimmedPhone,
-      saleType: saleType,
+      saleType: recordedSaleType(validated.items, saleType),
       paymentMethod: 'paystack',
       subtotal: totals.subtotal,
       discount: totals.discount,
@@ -357,7 +369,7 @@ class CheckoutService {
     try {
       await _db.transaction(() async {
         await _saleRepository.create(sale);
-        await _insertItemsAndStock(saleId, saleNumber, validated.items, userId);
+        await _insertItemsAndStock(saleId, saleNumber, validated.items, userId, saleType);
         await _paymentRecordRepository.create(
           PaymentRecord(
             id: '',
@@ -421,7 +433,7 @@ class CheckoutService {
           ? 'Walk-in customer'
           : customerName.trim(),
       customerPhone: trimmedPhone.isEmpty ? null : trimmedPhone,
-      saleType: saleType,
+      saleType: recordedSaleType(validated.items, saleType),
       paymentMethod: 'intasend',
       subtotal: totals.subtotal,
       discount: totals.discount,
@@ -436,7 +448,7 @@ class CheckoutService {
     try {
       await _db.transaction(() async {
         await _saleRepository.create(sale);
-        await _insertItemsAndStock(saleId, saleNumber, validated.items, userId);
+        await _insertItemsAndStock(saleId, saleNumber, validated.items, userId, saleType);
         await _paymentRecordRepository.create(
           PaymentRecord(
             id: '',
@@ -540,7 +552,8 @@ class CheckoutService {
 
   /// A recorded sale's lines as cart lines again (name, price, cost and quantity exactly as sold), so a sale whose
   /// payment did not go through can be rung up again without retyping it. Catalog prices for switching retail and
-  /// wholesale are not kept on a recorded line, so they come back null here (the cart fills them in again).
+  /// wholesale are not kept on a recorded line, so they come back null here (the cart fills them in again). Each line
+  /// stays at the price type it was sold at (a line that does not record one is at the sale's own type).
   Future<List<CartItem>> cartItemsForSale(String saleId) async {
     final items = await _saleItemRepository.forSale(saleId);
     return [
@@ -553,6 +566,7 @@ class CheckoutService {
           quantity: item.quantity,
           packName: item.packName,
           packUnits: item.packUnits,
+          wholesale: item.priceType == null ? null : item.soldWholesale,
         ),
     ];
   }
@@ -591,11 +605,13 @@ class CheckoutService {
     return row?.chemistFeatures ?? false;
   }
 
+  /// [saleType]: the cart's own Retail/Wholesale choice - the price type of a line that does not say its own.
   Future<void> _insertItemsAndStock(
     String saleId,
     String saleNumber,
     List<CartItem> items,
     String userId,
+    String saleType,
   ) async {
     final saleItems = items
         .map(
@@ -610,6 +626,7 @@ class CheckoutService {
             lineTotal: item.lineTotal,
             packName: item.packName,
             packUnits: item.packUnits,
+            priceType: item.priceTypeIn(saleType),
           ),
         )
         .toList();

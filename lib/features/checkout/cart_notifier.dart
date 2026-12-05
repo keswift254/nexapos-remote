@@ -137,7 +137,11 @@ class CartNotifier extends _$CartNotifier {
   ///
   /// [pack] (Chemist features): sold by that pack instead of by the single unit - its own line, at the pack's price
   /// (a strip and single tablets of one medicine are two lines).
+  ///
+  /// A new line is at the price of the cart's Retail/Wholesale choice; adding more of a line already in the cart keeps
+  /// that line's own price (it may have been switched on its own).
   void addProduct(Product product, {ProductPack? pack}) {
+    final wholesale = state.saleType == 'wholesale';
     final item = pack == null
         ? CartItem(
             productId: product.id,
@@ -147,6 +151,7 @@ class CartNotifier extends _$CartNotifier {
             quantity: 1,
             retailPrice: product.retailPrice,
             wholesalePrice: product.wholesalePrice,
+            wholesale: wholesale,
           )
         : CartItem(
             productId: product.id,
@@ -158,6 +163,7 @@ class CartNotifier extends _$CartNotifier {
             wholesalePrice: pack.wholesalePrice,
             packName: pack.name,
             packUnits: pack.units,
+            wholesale: wholesale,
           );
     final index = state.items.indexWhere((line) => line.sameLineAs(item));
     if (index >= 0) {
@@ -194,6 +200,15 @@ class CartNotifier extends _$CartNotifier {
     saleType: saleType,
     items: [for (final item in state.items) item.repricedFor(saleType)],
   );
+
+  /// One line at the wholesale price ([wholesale] true) or the retail price, the rest of the cart as it is - a sale can
+  /// mix them (1.0.101). The sale's Retail/Wholesale choice stays what new lines get.
+  void setLineWholesale(int index, bool wholesale) {
+    if (index < 0 || index >= state.items.length) return;
+    final items = [...state.items];
+    items[index] = items[index].atWholesale(wholesale);
+    state = state.copyWith(items: items);
+  }
 
   void setDiscount(Money discount) => state = state.copyWith(discount: discount);
 
@@ -260,8 +275,10 @@ Map<String, dynamic> cartItemToJson(CartItem item) => {
   if (item.wholesalePrice != null) 'wholesalePriceCents': item.wholesalePrice!.cents,
   if (item.packName != null) 'packName': item.packName,
   if (item.packUnits != null) 'packUnits': item.packUnits,
+  if (item.wholesale != null) 'wholesale': item.wholesale,
 };
 
+/// A line saved by an older version has no 'wholesale': it is at the cart's own Retail/Wholesale choice, as it was.
 CartItem cartItemFromJson(Map<String, dynamic> json) => CartItem(
   productId: json['productId'] as String?,
   name: json['name'] as String,
@@ -272,4 +289,5 @@ CartItem cartItemFromJson(Map<String, dynamic> json) => CartItem(
   wholesalePrice: json['wholesalePriceCents'] is int ? Money(json['wholesalePriceCents'] as int) : null,
   packName: json['packName'] is String ? json['packName'] as String : null,
   packUnits: json['packUnits'] is int ? json['packUnits'] as int : null,
+  wholesale: json['wholesale'] is bool ? json['wholesale'] as bool : null,
 );

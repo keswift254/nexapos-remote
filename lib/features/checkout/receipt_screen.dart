@@ -338,7 +338,7 @@ class _ReceiptBody extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '${item.displayName}      ${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}',
+                    '${item.receiptName(mixed: mixesRetailAndWholesale(data.items))}      ${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -390,7 +390,7 @@ class _ReceiptBody extends StatelessWidget {
           ],
           if (!sale.isRefund) ...[
             Text(
-              'Sale type: ${sale.saleType[0].toUpperCase()}${sale.saleType.substring(1)}',
+              'Sale type: ${saleTypeLabel(sale.saleType, data.items)}',
             ),
             Text('Status: ${sale.status.toUpperCase()}'),
             if (data.refundedTotal.cents > 0)

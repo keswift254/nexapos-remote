@@ -4560,6 +4560,17 @@ class $SaleItemsTable extends SaleItems
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _priceTypeMeta = const VerificationMeta(
+    'priceType',
+  );
+  @override
+  late final GeneratedColumn<String> priceType = GeneratedColumn<String>(
+    'price_type',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -4579,6 +4590,7 @@ class $SaleItemsTable extends SaleItems
     refundOfItemId,
     packName,
     packUnits,
+    priceType,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4728,6 +4740,12 @@ class $SaleItemsTable extends SaleItems
         packUnits.isAcceptableOrUnknown(data['pack_units']!, _packUnitsMeta),
       );
     }
+    if (data.containsKey('price_type')) {
+      context.handle(
+        _priceTypeMeta,
+        priceType.isAcceptableOrUnknown(data['price_type']!, _priceTypeMeta),
+      );
+    }
     return context;
   }
 
@@ -4805,6 +4823,10 @@ class $SaleItemsTable extends SaleItems
         DriftSqlType.int,
         data['${effectivePrefix}pack_units'],
       ),
+      priceType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}price_type'],
+      ),
     );
   }
 
@@ -4832,6 +4854,7 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
   final String? refundOfItemId;
   final String? packName;
   final int? packUnits;
+  final String? priceType;
   const SaleItem({
     required this.id,
     required this.createdAt,
@@ -4850,6 +4873,7 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
     this.refundOfItemId,
     this.packName,
     this.packUnits,
+    this.priceType,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4880,6 +4904,9 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
     }
     if (!nullToAbsent || packUnits != null) {
       map['pack_units'] = Variable<int>(packUnits);
+    }
+    if (!nullToAbsent || priceType != null) {
+      map['price_type'] = Variable<String>(priceType);
     }
     return map;
   }
@@ -4913,6 +4940,9 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
       packUnits: packUnits == null && nullToAbsent
           ? const Value.absent()
           : Value(packUnits),
+      priceType: priceType == null && nullToAbsent
+          ? const Value.absent()
+          : Value(priceType),
     );
   }
 
@@ -4939,6 +4969,7 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
       refundOfItemId: serializer.fromJson<String?>(json['refundOfItemId']),
       packName: serializer.fromJson<String?>(json['packName']),
       packUnits: serializer.fromJson<int?>(json['packUnits']),
+      priceType: serializer.fromJson<String?>(json['priceType']),
     );
   }
   @override
@@ -4962,6 +4993,7 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
       'refundOfItemId': serializer.toJson<String?>(refundOfItemId),
       'packName': serializer.toJson<String?>(packName),
       'packUnits': serializer.toJson<int?>(packUnits),
+      'priceType': serializer.toJson<String?>(priceType),
     };
   }
 
@@ -4983,6 +5015,7 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
     Value<String?> refundOfItemId = const Value.absent(),
     Value<String?> packName = const Value.absent(),
     Value<int?> packUnits = const Value.absent(),
+    Value<String?> priceType = const Value.absent(),
   }) => SaleItem(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -5003,6 +5036,7 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
         : this.refundOfItemId,
     packName: packName.present ? packName.value : this.packName,
     packUnits: packUnits.present ? packUnits.value : this.packUnits,
+    priceType: priceType.present ? priceType.value : this.priceType,
   );
   SaleItem copyWithCompanion(SaleItemsCompanion data) {
     return SaleItem(
@@ -5033,6 +5067,7 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
           : this.refundOfItemId,
       packName: data.packName.present ? data.packName.value : this.packName,
       packUnits: data.packUnits.present ? data.packUnits.value : this.packUnits,
+      priceType: data.priceType.present ? data.priceType.value : this.priceType,
     );
   }
 
@@ -5055,7 +5090,8 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
           ..write('lineTotalCents: $lineTotalCents, ')
           ..write('refundOfItemId: $refundOfItemId, ')
           ..write('packName: $packName, ')
-          ..write('packUnits: $packUnits')
+          ..write('packUnits: $packUnits, ')
+          ..write('priceType: $priceType')
           ..write(')'))
         .toString();
   }
@@ -5079,6 +5115,7 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
     refundOfItemId,
     packName,
     packUnits,
+    priceType,
   );
   @override
   bool operator ==(Object other) =>
@@ -5100,7 +5137,8 @@ class SaleItem extends DataClass implements Insertable<SaleItem> {
           other.lineTotalCents == this.lineTotalCents &&
           other.refundOfItemId == this.refundOfItemId &&
           other.packName == this.packName &&
-          other.packUnits == this.packUnits);
+          other.packUnits == this.packUnits &&
+          other.priceType == this.priceType);
 }
 
 class SaleItemsCompanion extends UpdateCompanion<SaleItem> {
@@ -5121,6 +5159,7 @@ class SaleItemsCompanion extends UpdateCompanion<SaleItem> {
   final Value<String?> refundOfItemId;
   final Value<String?> packName;
   final Value<int?> packUnits;
+  final Value<String?> priceType;
   final Value<int> rowid;
   const SaleItemsCompanion({
     this.id = const Value.absent(),
@@ -5140,6 +5179,7 @@ class SaleItemsCompanion extends UpdateCompanion<SaleItem> {
     this.refundOfItemId = const Value.absent(),
     this.packName = const Value.absent(),
     this.packUnits = const Value.absent(),
+    this.priceType = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SaleItemsCompanion.insert({
@@ -5160,6 +5200,7 @@ class SaleItemsCompanion extends UpdateCompanion<SaleItem> {
     this.refundOfItemId = const Value.absent(),
     this.packName = const Value.absent(),
     this.packUnits = const Value.absent(),
+    this.priceType = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -5190,6 +5231,7 @@ class SaleItemsCompanion extends UpdateCompanion<SaleItem> {
     Expression<String>? refundOfItemId,
     Expression<String>? packName,
     Expression<int>? packUnits,
+    Expression<String>? priceType,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -5210,6 +5252,7 @@ class SaleItemsCompanion extends UpdateCompanion<SaleItem> {
       if (refundOfItemId != null) 'refund_of_item_id': refundOfItemId,
       if (packName != null) 'pack_name': packName,
       if (packUnits != null) 'pack_units': packUnits,
+      if (priceType != null) 'price_type': priceType,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -5232,6 +5275,7 @@ class SaleItemsCompanion extends UpdateCompanion<SaleItem> {
     Value<String?>? refundOfItemId,
     Value<String?>? packName,
     Value<int?>? packUnits,
+    Value<String?>? priceType,
     Value<int>? rowid,
   }) {
     return SaleItemsCompanion(
@@ -5252,6 +5296,7 @@ class SaleItemsCompanion extends UpdateCompanion<SaleItem> {
       refundOfItemId: refundOfItemId ?? this.refundOfItemId,
       packName: packName ?? this.packName,
       packUnits: packUnits ?? this.packUnits,
+      priceType: priceType ?? this.priceType,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -5310,6 +5355,9 @@ class SaleItemsCompanion extends UpdateCompanion<SaleItem> {
     if (packUnits.present) {
       map['pack_units'] = Variable<int>(packUnits.value);
     }
+    if (priceType.present) {
+      map['price_type'] = Variable<String>(priceType.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -5336,6 +5384,7 @@ class SaleItemsCompanion extends UpdateCompanion<SaleItem> {
           ..write('refundOfItemId: $refundOfItemId, ')
           ..write('packName: $packName, ')
           ..write('packUnits: $packUnits, ')
+          ..write('priceType: $priceType, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -12243,6 +12292,7 @@ typedef $$SaleItemsTableCreateCompanionBuilder = SaleItemsCompanion Function({
   Value<String?> refundOfItemId,
   Value<String?> packName,
   Value<int?> packUnits,
+  Value<String?> priceType,
   Value<int> rowid,
 });
 typedef $$SaleItemsTableUpdateCompanionBuilder = SaleItemsCompanion Function({
@@ -12263,6 +12313,7 @@ typedef $$SaleItemsTableUpdateCompanionBuilder = SaleItemsCompanion Function({
   Value<String?> refundOfItemId,
   Value<String?> packName,
   Value<int?> packUnits,
+  Value<String?> priceType,
   Value<int> rowid,
 });
 
@@ -12386,6 +12437,11 @@ class $$SaleItemsTableFilterComposer
 
   ColumnFilters<int> get packUnits => $composableBuilder(
     column: $table.packUnits,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get priceType => $composableBuilder(
+    column: $table.priceType,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -12520,6 +12576,11 @@ class $$SaleItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get priceType => $composableBuilder(
+    column: $table.priceType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SalesTableOrderingComposer get saleId {
     final $$SalesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -12631,6 +12692,9 @@ class $$SaleItemsTableAnnotationComposer
   GeneratedColumn<int> get packUnits =>
       $composableBuilder(column: $table.packUnits, builder: (column) => column);
 
+  GeneratedColumn<String> get priceType =>
+      $composableBuilder(column: $table.priceType, builder: (column) => column);
+
   $$SalesTableAnnotationComposer get saleId {
     final $$SalesTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -12723,6 +12787,7 @@ class $$SaleItemsTableTableManager
                 Value<String?> refundOfItemId = const Value.absent(),
                 Value<String?> packName = const Value.absent(),
                 Value<int?> packUnits = const Value.absent(),
+                Value<String?> priceType = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SaleItemsCompanion(
                 id: id,
@@ -12742,6 +12807,7 @@ class $$SaleItemsTableTableManager
                 refundOfItemId: refundOfItemId,
                 packName: packName,
                 packUnits: packUnits,
+                priceType: priceType,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -12763,6 +12829,7 @@ class $$SaleItemsTableTableManager
                 Value<String?> refundOfItemId = const Value.absent(),
                 Value<String?> packName = const Value.absent(),
                 Value<int?> packUnits = const Value.absent(),
+                Value<String?> priceType = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SaleItemsCompanion.insert(
                 id: id,
@@ -12782,6 +12849,7 @@ class $$SaleItemsTableTableManager
                 refundOfItemId: refundOfItemId,
                 packName: packName,
                 packUnits: packUnits,
+                priceType: priceType,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

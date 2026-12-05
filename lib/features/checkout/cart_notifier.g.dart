@@ -41,7 +41,7 @@ final class CartNotifierProvider
   }
 }
 
-String _$cartNotifierHash() => r'ee2533ae1d7bcfc395ad21431f0b72127d842815';
+String _$cartNotifierHash() => r'4f8274928bfc818561e5c27ea44ea2982be3c477';
 
 abstract class _$CartNotifier extends $Notifier<CartState> {
   CartState build();

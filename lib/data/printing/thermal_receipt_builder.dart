@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 import 'package:intl/intl.dart';
 
+import '../../domain/entities/sale_item.dart';
 import '../../features/checkout/receipt_screen.dart' show ReceiptData;
 import 'receipt_branding.dart';
 
@@ -84,7 +85,7 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
       generator.row([
         PosColumn(
           text:
-              '${item.displayName}  ${item.quantity} x ${item.unitPrice.format(currency: currency)}',
+              '${item.receiptName(mixed: mixesRetailAndWholesale(data.items))}  ${item.quantity} x ${item.unitPrice.format(currency: currency)}',
           width: 7,
         ),
         PosColumn(
@@ -149,7 +150,7 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   if (!sale.isRefund) {
     bytes.addAll(
       generator.text(
-        'Sale type: ${sale.saleType[0].toUpperCase()}${sale.saleType.substring(1)}',
+        'Sale type: ${saleTypeLabel(sale.saleType, data.items)}',
       ),
     );
     bytes.addAll(generator.text('Status: ${sale.status.toUpperCase()}'));

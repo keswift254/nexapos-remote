@@ -768,7 +768,21 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   : null,
               child: ListTile(
                 title: Text(cartState.items[i].displayName),
-                subtitle: Text('${cartState.items[i].unitPrice.format()} each'),
+                subtitle: cartState.items[i].hasWholesalePrice
+                    ? Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('${cartState.items[i].unitPrice.format()} each'),
+                          _LinePriceType(
+                            key: Key('cart-line-type-${cartState.items[i].lineId}'),
+                            wholesale: cartState.items[i].wholesaleIn(cartState.saleType),
+                            onPressed: () =>
+                                cart.setLineWholesale(i, !cartState.items[i].wholesaleIn(cartState.saleType)),
+                          ),
+                        ],
+                      )
+                    : Text('${cartState.items[i].unitPrice.format()} each'),
                 leading: IconButton(
                   icon: const Icon(Icons.remove_circle_outline),
                   onPressed: () =>
@@ -825,6 +839,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               ),
             ],
           ),
+          if (cartState.isMixed)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'This sale has lines at the retail price and lines at the wholesale price. '
+                'Retail or Wholesale above puts every line at that price.',
+                key: const Key('cart-mixed-note'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           const SizedBox(height: 16),
           Text('Payment method', style: Theme.of(context).textTheme.labelLarge),
           const SizedBox(height: 8),
@@ -1060,6 +1084,30 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 /// ("Still owed") does gate "Complete Sale" (see build()'s onPressed) -
 /// the cashier resolves it either by entering more cash or by sending
 /// an M-Pesa prompt for the remainder, both surfaced right below this.
+/// A cart line's own price: Retail or Wholesale - tap to switch just this line (1.0.101: a sale can mix them).
+class _LinePriceType extends StatelessWidget {
+  const _LinePriceType({super.key, required this.wholesale, required this.onPressed});
+
+  final bool wholesale;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: wholesale ? 'Sell this line at the retail price' : 'Sell this line at the wholesale price',
+      child: ActionChip(
+        avatar: const Icon(Icons.swap_horiz, size: 16),
+        label: Text(wholesale ? 'Wholesale' : 'Retail'),
+        backgroundColor: wholesale ? scheme.secondaryContainer : null,
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        onPressed: onPressed,
+      ),
+    );
+  }
+}
+
 class _ChangeDueRow extends StatelessWidget {
   final Money cashReceived;
   final Money total;

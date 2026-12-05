@@ -120,7 +120,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -189,6 +189,11 @@ class AppDatabase extends _$AppDatabase {
             await _addColumnIfMissing(m, saleItems, saleItems.packUnits);
             await _addColumnIfMissing(m, businessSettings, businessSettings.chemistFeatures);
             await _addColumnIfMissing(m, businessSettings, businessSettings.expiryWarningDays);
+          }
+          if (from < 8) {
+            // Retail and wholesale lines in one sale (1.0.101): a nullable column, nothing to backfill - an existing
+            // line was sold at its sale's own type.
+            await _addColumnIfMissing(m, saleItems, saleItems.priceType);
           }
         },
         beforeOpen: (details) async {

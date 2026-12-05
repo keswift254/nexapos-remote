@@ -58,7 +58,7 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
           note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
           userId: userId,
           batchNumber: batchToo ? _batchController.text : null,
-          expiryDate: batchToo ? _expiryController.text : null,
+          expiryDate: batchToo ? expiryDateForStorage(_expiryController.text) : null,
         );
 
     result.when(

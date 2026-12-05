@@ -172,9 +172,9 @@ void main() {
       await show(tester, const ExpiringSoonScreen());
 
       expect(find.text('Amoxil'), findsNWidgets(2));
-      expect(find.textContaining('expired 30 Nov 2026'), findsOneWidget);
-      expect(find.textContaining('expires 15 Jan 2027'), findsOneWidget);
-      expect(find.textContaining('1 Jan 2028'), findsNothing);
+      expect(find.textContaining('expired 30-11-2026'), findsOneWidget);
+      expect(find.textContaining('expires 15-01-2027'), findsOneWidget);
+      expect(find.textContaining('01-01-2028'), findsNothing);
       expect(find.widgetWithText(OutlinedButton, 'Write off'), findsOneWidget, reason: 'only the expired batch');
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Write off'));
@@ -183,7 +183,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('30 of Amoxil written off.'), findsOneWidget);
       expect((await stored(tester, amoxil)).stockQty, 30);
-      expect(find.textContaining('expired 30 Nov 2026'), findsNothing);
+      expect(find.textContaining('expired 30-11-2026'), findsNothing);
     });
   });
 
@@ -260,7 +260,7 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '24');
     await tester.enterText(find.byKey(const Key('adjust-batch')), 'BX-9');
     await tester.enterText(find.descendant(of: find.byKey(const Key('adjust-expiry')), matching: find.byType(TextField)),
-        '2027-06-30');
+        '30-06-2027');
     await tester.tap(find.text('Apply adjustment'));
     await tester.pumpAndSettle();
     expect((await stored(tester, id)).stockQty, 24);
