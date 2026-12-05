@@ -15,6 +15,7 @@ import '../../domain/entities/user_role.dart';
 import '../../domain/services/paystack_credentials_service.dart';
 import '../../domain/services/session_service.dart';
 import '../licensing/free_trial.dart';
+import 'wifi_till_card.dart';
 
 /// Settings > M-Pesa Till Phone (administrators): the phone that passes the shop's M-Pesa payment messages on.
 ///
@@ -365,6 +366,7 @@ class _TillPhoneScreenState extends ConsumerState<TillPhoneScreen> {
               ),
             ),
           ),
+          const WifiTillCard(),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),

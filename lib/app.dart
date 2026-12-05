@@ -15,6 +15,8 @@ import 'domain/services/session_service.dart';
 import 'domain/services/theme_settings.dart';
 import 'domain/services/sync_service.dart';
 import 'domain/services/lan_sync_service.dart';
+import 'domain/services/wifi_till_listener.dart';
+import 'domain/services/wifi_till_reporter.dart';
 import 'domain/services/license_service.dart';
 import 'domain/services/clock_health_service.dart';
 import 'domain/entities/user_role.dart';
@@ -326,6 +328,11 @@ const _lanInterval = Duration(seconds: 2);
 // there is nothing pending: the timer then does nothing at all.
 const _pendingPaymentsInterval = Duration(seconds: 10);
 
+// How often the device that receives the till phone's messages over the Wi-Fi
+// tells the shop server about codes used while the server could not be asked
+// (see WifiTillReporter). Cheap when there is nothing to tell.
+const _wifiTillReportInterval = Duration(seconds: 20);
+
 // How long a "this device may take part in LAN sync" answer is kept before it is
 // worked out again (licence checks read secure storage - not every 2 seconds).
 const _lanAccessRecheck = Duration(seconds: 30);
@@ -374,6 +381,7 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
   Timer? _inactivityTimer;
   Timer? _lanTimer;
   Timer? _pendingPaymentsTimer;
+  Timer? _wifiTillReportTimer;
   bool _recheckingPayments = false;
   DateTime? _lastActivity;
   DateTime? _backgroundedAt;
@@ -407,6 +415,13 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
       _pendingPaymentsInterval,
       (_) => _recheckPendingPayments(),
     );
+    // The till phone's messages over the Wi-Fi, when this device was set to
+    // receive them (Settings > M-Pesa Till Phone): taken whenever the app is open.
+    unawaited(ref.read(wifiTillListenerProvider).startIfEnabled().catchError((_) {}));
+    _wifiTillReportTimer = Timer.periodic(
+      _wifiTillReportInterval,
+      (_) => ref.read(wifiTillReporterProvider).run(),
+    );
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
   }
 
@@ -419,6 +434,7 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
     _inactivityTimer?.cancel();
     _lanTimer?.cancel();
     _pendingPaymentsTimer?.cancel();
+    _wifiTillReportTimer?.cancel();
     super.dispose();
   }
 

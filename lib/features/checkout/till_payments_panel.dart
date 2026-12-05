@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../core/utils/money.dart';
 import '../../data/payments/payment_inbox_gateway.dart';
 import '../../data/payments/platform_http_client.dart';
+import '../../data/payments/wifi_till_gateway.dart';
 import '../../domain/services/paystack_credentials_service.dart';
 import '../../domain/services/till_matches.dart';
 import '../../domain/services/till_sale_service.dart' show maxTillPaymentsPerSale, mpesaCodesIn;
@@ -18,6 +19,9 @@ import '../../domain/services/till_sale_service.dart' show maxTillPaymentsPerSal
 /// suggested for the next sales until used or archived. Payments of other amounts are shown only when asked for. A
 /// customer who paid in two or more payments (200, then 50 for a sale of 250): each is tapped, and their codes go in
 /// [codeController] together, with what they add up to shown. The code can also be typed.
+///
+/// The list is the shop server's and, when a device of the shop receives the till phone's messages over the Wi-Fi, that
+/// device's too: with no internet it is the Wi-Fi one alone (see WifiTillGateway).
 class TillPaymentsPanel extends ConsumerStatefulWidget {
   const TillPaymentsPanel({
     super.key,
@@ -45,6 +49,9 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
   List<TillPayment>? _payments;
   int? _phones;
   String? _problem;
+
+  /// Said without alarm: the list comes from the shop's Wi-Fi alone (no internet).
+  String? _note;
   bool _loading = false;
   bool _showOthers = false;
 
@@ -166,21 +173,41 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
         }
         return;
       }
-      final result = await ref
-          .read(paymentInboxGatewayProvider)
-          .list(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, hours: 6);
+      final wifi = ref.read(wifiTillGatewayProvider);
+      // Both at once: the Wi-Fi answers in a moment, the shop server may take seconds.
+      final overWifi = wifi.available ? _wifiList(wifi) : Future<List<TillPayment>?>.value(null);
+      ({List<TillPayment> payments, int phones})? online;
+      Object? onlineFailure;
+      try {
+        online = await ref
+            .read(paymentInboxGatewayProvider)
+            .list(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, hours: 6);
+      } catch (e) {
+        onlineFailure = e;
+      }
+      final local = await overWifi;
+      if (online == null && local == null) throw onlineFailure!;
       if (!mounted) return;
       setState(() {
-        _payments = result.payments.where((p) => p.messageReceived && !p.isUsed && !p.isArchived).toList();
-        _phones = result.phones;
+        _payments = mergeTillPayments(online?.payments ?? const [], local ?? const [])
+            .where((p) => p.messageReceived && !p.isUsed && !p.isArchived)
+            .toList();
+        // A device receiving over the Wi-Fi is a shop phone passing messages on, too.
+        _phones = online == null ? null : online.phones + (local == null ? 0 : 1);
         _problem = null;
+        _note = online == null
+            ? 'No internet: these are the payments the till phone sent over the shop\'s Wi-Fi. They can be checked and used '
+                'as usual.'
+            : null;
       });
       _autoPayLater();
     } on PaystackOfflineException {
       if (mounted) {
         setState(() {
           _payments ??= const [];
-          _problem = 'No internet: the payments cannot be loaded. Checking an M-Pesa payment needs the internet.';
+          _note = null;
+          _problem = 'No internet: the payments cannot be loaded. Checking an M-Pesa payment needs the internet, or a device '
+              'of the shop that receives the till phone\'s messages over the Wi-Fi (Settings > M-Pesa Till Phone).';
         });
       }
     } on PaystackException catch (e) {
@@ -200,6 +227,15 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
       }
     } finally {
       _loading = false;
+    }
+  }
+
+  /// The Wi-Fi inbox's list, or null when it did not answer.
+  Future<List<TillPayment>?> _wifiList(WifiTillGateway wifi) async {
+    try {
+      return await wifi.list(hours: 6);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -224,9 +260,17 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
       ),
     );
     if (yes != true || !mounted) return false;
+    final wifi = ref.read(wifiTillGatewayProvider);
     try {
-      final credentials = await ref.read(paystackCredentialsServiceProvider).load();
-      await ref.read(paymentInboxGatewayProvider).archive(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, code: payment.code);
+      if (payment.viaWifi) {
+        // Only the Wi-Fi inbox has it for sure; the shop server may have it too.
+        await wifi.archive(code: payment.code);
+        unawaited(_archiveOnlineToo(payment.code));
+      } else {
+        final credentials = await ref.read(paystackCredentialsServiceProvider).load();
+        await ref.read(paymentInboxGatewayProvider).archive(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, code: payment.code);
+        if (wifi.available) unawaited(wifi.archive(code: payment.code).then((_) {}, onError: (_) {}));
+      }
     } on PaystackOfflineException {
       _say('No internet: the payment could not be archived. Try again when this device is online.');
       return false;
@@ -238,6 +282,16 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
       return false;
     }
     return true;
+  }
+
+  Future<void> _archiveOnlineToo(String code) async {
+    try {
+      final credentials = await ref.read(paystackCredentialsServiceProvider).load();
+      if (!credentials.isConfigured) return;
+      await ref.read(paymentInboxGatewayProvider).archive(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, code: code);
+    } catch (_) {
+      // Not on the shop server (yet), or no internet: the Wi-Fi archive is what the list goes by meanwhile.
+    }
   }
 
   void _archived(TillPayment payment) {
@@ -298,6 +352,7 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
                     text: ' · the sale total',
                     style: TextStyle(color: Colors.green.shade800, fontWeight: FontWeight.w600),
                   ),
+                if (payment.viaWifi) const TextSpan(text: ' · via Wi-Fi'),
               ],
             ),
           ),
@@ -330,7 +385,7 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
           'The customer pays your M-Pesa till or paybill from their phone. When their payment of the sale total reaches your '
           'shop phone, the sale completes by itself. If two or more payments of that amount have arrived, tap the '
           "customer's one, then Complete Sale. Paid in two or more payments (say 200, then 50)? Tap each of them. "
-          'Needs the internet.',
+          "Needs the internet, or a device of the shop that receives the till phone's messages over the Wi-Fi.",
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 8),
@@ -338,6 +393,11 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(_problem!, key: const Key('till-problem'), style: TextStyle(color: theme.colorScheme.error)),
+          )
+        else if (_note != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(_note!, key: const Key('till-wifi-only')),
           )
         else if (_phones == 0)
           Padding(
@@ -439,4 +499,41 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
       ],
     );
   }
+}
+
+/// The shop server's payments and the Wi-Fi inbox's as one list, newest first: a code in both is the server's, but used
+/// or archived when EITHER says so (a code used over the Wi-Fi while the internet was down is not used on the server yet).
+List<TillPayment> mergeTillPayments(List<TillPayment> online, List<TillPayment> wifi) {
+  final byCode = {for (final payment in wifi) payment.code: payment};
+  final merged = <TillPayment>[];
+  for (final payment in online) {
+    final local = byCode.remove(payment.code);
+    if (local == null || (payment.isUsed || !local.isUsed) && (payment.isArchived || !local.isArchived)) {
+      merged.add(payment);
+    } else {
+      merged.add(TillPayment(
+        code: payment.code,
+        messageReceived: payment.messageReceived || local.messageReceived,
+        amount: payment.amount ?? local.amount,
+        payerName: payment.payerName,
+        payerPhone: payment.payerPhone,
+        accountRef: payment.accountRef,
+        paidAtText: payment.paidAtText,
+        receivedAt: payment.receivedAt,
+        phoneLabel: payment.phoneLabel,
+        usedOnSaleNumber: payment.usedOnSaleNumber ?? local.usedOnSaleNumber,
+        usedAmount: payment.usedAmount ?? local.usedAmount,
+        archivedAt: payment.archivedAt ?? local.archivedAt,
+      ));
+    }
+  }
+  merged.addAll(byCode.values);
+  DateTime when(TillPayment p) => p.receivedAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+  // Stable: the server's own order is kept between payments of the same time.
+  final indexed = merged.asMap().entries.toList()
+    ..sort((a, b) {
+      final byTime = when(b.value).compareTo(when(a.value));
+      return byTime != 0 ? byTime : a.key.compareTo(b.key);
+    });
+  return [for (final entry in indexed) entry.value];
 }

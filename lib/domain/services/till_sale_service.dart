@@ -6,6 +6,7 @@ import '../../core/utils/id_generator.dart';
 import '../../core/utils/money.dart';
 import '../../data/payments/payment_inbox_gateway.dart';
 import '../../data/payments/platform_http_client.dart';
+import '../../data/payments/wifi_till_gateway.dart';
 import '../entities/cart_item.dart';
 import '../entities/paystack_credentials.dart';
 import '../entities/prescription.dart';
@@ -17,11 +18,16 @@ import 'paystack_credentials_service.dart';
 /// (or typed its M-Pesa code). The sale is given its id and number first; the shop's server is asked to USE the code on that
 /// sale - it says no when no such payment arrived, when it was for another amount, or when another sale already used it - and
 /// only then is the sale saved, as an "M-Pesa (Manual)" sale with the code as its reference. One payment can never pay for two
-/// sales, so this needs the internet. The same flow as the Lite till's (lite-core.js sellTill).
+/// sales. The same flow as the Lite till's (lite-core.js sellTill).
+///
+/// Without internet - or when the shop server has no message for the code yet - the shop's Wi-Fi payment inbox is asked
+/// instead (a device of the shop that receives the till phone's messages on the shop's network, see WifiTillGateway), and a
+/// code used on the shop server is recorded there too, so a till checking over the Wi-Fi sees it used.
 final tillSaleServiceProvider = Provider<TillSaleService>(
   (ref) => TillSaleService(
     loadCredentials: () => ref.read(paystackCredentialsServiceProvider).load(),
     gateway: ref.read(paymentInboxGatewayProvider),
+    wifi: ref.read(wifiTillGatewayProvider),
     checkout: ref.read(checkoutServiceProvider),
     ids: ref.read(idGeneratorProvider),
   ),
@@ -100,15 +106,105 @@ class TillSaleService {
     required this.gateway,
     required this.checkout,
     required this.ids,
-  });
+    WifiTillGateway? wifi,
+  }) : wifi = wifi ?? WifiTillGateway.none();
 
   final Future<PaystackCredentials> Function() loadCredentials;
   final PaymentInboxGateway gateway;
   final CheckoutService checkout;
   final IdGenerator ids;
+  final WifiTillGateway wifi;
 
   static const offlineMessage =
-      'Checking an M-Pesa payment needs the internet. Nothing was sold. Try again when this device is online, or take Cash.';
+      'Checking an M-Pesa payment needs the internet, or a device of the shop that receives the till phone\'s messages over '
+      'the Wi-Fi. Nothing was sold. Try again when this device is online, or take Cash.';
+
+  /// Uses [code] on the sale on the shop server. When the server cannot be reached, or has no message for the code yet (the
+  /// till phone's message can reach the shop's Wi-Fi first, or only), the shop's Wi-Fi payment inbox is asked instead - it
+  /// tells the server later. A code the server took is recorded in the Wi-Fi inbox too; when that inbox says another sale
+  /// already used it (a till that checked over the Wi-Fi while the internet was down), the code is given back on the server
+  /// and refused as used.
+  ///
+  /// Throws what [PaymentInboxGateway.claim] throws: [TillClaimRefused], [PaystackOfflineException] (no internet and no
+  /// Wi-Fi inbox), [PaystackException].
+  Future<TillPayment> _claimOne({
+    required PaystackCredentials credentials,
+    required String code,
+    required String saleId,
+    required String saleNumber,
+    required Money amount,
+    bool acceptAmount = false,
+  }) async {
+    PaystackOfflineException? offline;
+    TillClaimRefused? notReceived;
+    try {
+      final payment = await gateway.claim(
+        baseUrl: credentials.baseUrl,
+        apiKey: credentials.apiKey,
+        code: code,
+        saleId: saleId,
+        saleNumber: saleNumber,
+        amount: amount,
+        acceptAmount: acceptAmount,
+      );
+      if (wifi.available) {
+        try {
+          await wifi.claim(
+            code: code,
+            saleId: saleId,
+            saleNumber: saleNumber,
+            amount: amount,
+            requireMessage: false,
+            acceptAmount: true,
+            alreadyOnline: true,
+          );
+        } on TillClaimRefused catch (refused) {
+          if (refused.reason == 'used') {
+            await gateway.release(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, code: code, saleId: saleId);
+            rethrow;
+          }
+        } on WifiTillUnreachable {
+          // Recorded on the shop server: the Wi-Fi inbox learns it is used when it reports its own codes.
+        }
+      }
+      return payment;
+    } on PaystackOfflineException catch (e) {
+      if (!wifi.available) rethrow;
+      offline = e;
+    } on TillClaimRefused catch (refused) {
+      if (refused.reason != 'not_received' || !wifi.available) rethrow;
+      notReceived = refused;
+    }
+
+    try {
+      return await wifi.claim(
+        code: code,
+        saleId: saleId,
+        saleNumber: saleNumber,
+        amount: amount,
+        acceptAmount: acceptAmount,
+      );
+    } on WifiTillUnreachable {
+      // The request may have reached the inbox before the answer was lost: give the code back there, to be sure.
+      await wifi.release(code: code, saleId: saleId);
+      if (notReceived != null) throw notReceived;
+      throw offline ?? const PaystackOfflineException();
+    } on TillClaimRefused catch (refused) {
+      // Neither inbox has the message: the shop server's words.
+      if (refused.reason == 'not_received' && notReceived != null) throw notReceived;
+      rethrow;
+    }
+  }
+
+  /// Gives [code] back on the shop server and in the Wi-Fi inbox (only the one holding it for [saleId] changes). Best effort.
+  Future<void> _release(PaystackCredentials credentials, String code, String saleId) async {
+    try {
+      await gateway.release(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, code: code, saleId: saleId);
+    } on Object {
+      // Best effort: a code still held shows as used on a sale that does not exist, and the shop can free it.
+    }
+    if (wifi.available) await wifi.release(code: code, saleId: saleId);
+  }
 
   Future<TillSaleOutcome> complete({
     required List<CartItem> cart,
@@ -181,9 +277,8 @@ class TillSaleService {
     final saleNumber = await checkout.generateSaleNumber();
     final TillPayment payment;
     try {
-      payment = await gateway.claim(
-        baseUrl: credentials.baseUrl,
-        apiKey: credentials.apiKey,
+      payment = await _claimOne(
+        credentials: credentials,
         code: code,
         saleId: saleId,
         saleNumber: saleNumber,
@@ -196,7 +291,7 @@ class TillSaleService {
       return _refusal(refused, due, split: cashReceived != null);
     } on PaystackException catch (e) {
       // The answer could not be read: the code may be held for this sale or not. Give it back so it can be used again.
-      await gateway.release(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, code: code, saleId: saleId);
+      await _release(credentials, code, saleId);
       return TillSaleRefused('${e.message} Nothing was sold. Try again.');
     }
 
@@ -217,7 +312,7 @@ class TillSaleService {
         return TillSaleDone(value, [payment]);
       case Failure(:final message):
         // The shop holds the code for a sale that was not saved (stock ran out meanwhile, say): give it back.
-        await gateway.release(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, code: code, saleId: saleId);
+        await _release(credentials, code, saleId);
         return TillSaleRefused('$message Nothing was sold, and the M-Pesa payment can still be used.');
     }
   }
@@ -275,20 +370,15 @@ class TillSaleService {
     final payments = <TillPayment>[];
     Future<void> giveBack() async {
       for (final code in used) {
-        try {
-          await gateway.release(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, code: code, saleId: saleId);
-        } on Object {
-          // Best effort: a code still held shows as used on a sale that does not exist, and the shop can free it.
-        }
+        await _release(credentials, code, saleId);
       }
     }
 
     for (var i = 0; i < codes.length; i++) {
       final code = codes[i];
       try {
-        payments.add(await gateway.claim(
-          baseUrl: credentials.baseUrl,
-          apiKey: credentials.apiKey,
+        payments.add(await _claimOne(
+          credentials: credentials,
           code: code,
           saleId: saleId,
           saleNumber: saleNumber,

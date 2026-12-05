@@ -16,6 +16,7 @@ import 'lan_sync_service.dart';
 import 'license_service.dart';
 import 'paystack_credentials_service.dart';
 import 'sync_service.dart';
+import 'wifi_till_listener.dart';
 
 const _discoveryPort = 47824;
 const _credentialStorageKey = 'nexapos.lanSync.credentials.v1';
@@ -43,6 +44,13 @@ class NativeLanSyncService implements LanSyncService {
   Future<void>? _inFlight;
   final Set<String> _connecting = {};
   final Set<String> _seenNonces = {};
+
+  // Devices of the shop that said, in their last announcement, that they receive the till phone's M-Pesa messages over
+  // the Wi-Fi - and when that was (monotonic).
+  final Map<String, ({String address, int port, Duration at})> _tillPeers = {};
+
+  /// An announcement comes every 2 seconds: a device not heard for this long is taken as gone.
+  static const _tillPeerFor = Duration(seconds: 15);
 
   // Announcements go out every couple of seconds (see app.dart), so what a
   // device holds is summarised in each one and peers only pull when it is ahead
@@ -156,6 +164,7 @@ class NativeLanSyncService implements LanSyncService {
       'port': server.port,
       'timestamp': DateTime.now().toUtc().millisecondsSinceEpoch,
       'cursors': ?summary,
+      if (_ref.read(wifiTillListenerProvider).listening) 'till': true,
     }, credentials);
     final bytes = utf8.encode(jsonEncode(announcement));
     // Out of every network adapter, not just the one the system picks for the
@@ -301,6 +310,11 @@ class NativeLanSyncService implements LanSyncService {
           port > 65535) {
         return;
       }
+      if (message['till'] == true) {
+        _tillPeers[sender] = (address: datagram.address.address, port: port, at: _monotonic.elapsed);
+      } else {
+        _tillPeers.remove(sender);
+      }
       final peer = '${datagram.address.address}:$port:$sender';
       if (!_connecting.add(peer)) return;
       try {
@@ -426,9 +440,14 @@ class NativeLanSyncService implements LanSyncService {
         jsonDecode(line) as Map<String, dynamic>,
         credentials,
       );
-      if (request['type'] != 'pull' || !_fresh(request['timestamp'])) return;
+      if (!_fresh(request['timestamp'])) return;
       final sender = request['sender'] as String? ?? '';
       if (sender.isEmpty || sender == credentials.deviceId) return;
+      if (request['type'] == 'till') {
+        await _answerTill(socket, request['request'], credentials);
+        return;
+      }
+      if (request['type'] != 'pull') return;
       final knownRaw =
           (request['known'] as Map?)?.cast<String, dynamic>() ?? const {};
       final known = knownRaw.map(
@@ -454,6 +473,77 @@ class NativeLanSyncService implements LanSyncService {
       // Malformed, unauthenticated and abruptly-disconnected peers are ignored.
     } finally {
       await socket.close();
+    }
+  }
+
+  /// A till of the shop asking THIS device's Wi-Fi payment inbox (see askTillInbox).
+  Future<void> _answerTill(Socket socket, Object? request, _Credentials credentials) async {
+    final listener = _ref.read(wifiTillListenerProvider);
+    final Map<String, dynamic> answer;
+    if (!listener.listening) {
+      answer = {
+        'ok': false,
+        'reason': 'not_listening',
+        'message': 'This device no longer receives M-Pesa payments over the Wi-Fi.',
+      };
+    } else if (request is Map) {
+      answer = await listener.inbox.handle(request.cast<String, dynamic>());
+    } else {
+      answer = {'ok': false, 'reason': 'bad_request', 'message': 'This device does not know that request.'};
+    }
+    final response = await _encrypt({
+      'type': 'till_answer',
+      'sender': credentials.deviceId,
+      'timestamp': DateTime.now().toUtc().millisecondsSinceEpoch,
+      'answer': answer,
+    }, credentials);
+    socket.add(utf8.encode('${jsonEncode(response)}\n'));
+    await socket.flush();
+  }
+
+  @override
+  WifiTillPeer? get tillPeer {
+    final now = _monotonic.elapsed;
+    _tillPeers.removeWhere((_, peer) => now - peer.at > _tillPeerFor);
+    if (_tillPeers.isEmpty) return null;
+    final newest = _tillPeers.entries.reduce((a, b) => a.value.at >= b.value.at ? a : b);
+    return WifiTillPeer(deviceId: newest.key, address: newest.value.address, port: newest.value.port);
+  }
+
+  @override
+  Future<Map<String, dynamic>?> askTillInbox(Map<String, dynamic> request) async {
+    final peer = tillPeer;
+    if (peer == null) return null;
+    try {
+      final credentials = _credentials ?? await _loadCredentials();
+      if (credentials == null) return null;
+      final socket = await Socket.connect(peer.address, peer.port, timeout: const Duration(seconds: 3));
+      try {
+        final envelope = await _encrypt({
+          'type': 'till',
+          'sender': credentials.deviceId,
+          'timestamp': DateTime.now().toUtc().millisecondsSinceEpoch,
+          'request': request,
+        }, credentials);
+        socket.add(utf8.encode('${jsonEncode(envelope)}\n'));
+        await socket.flush();
+        final line = await socket
+            .cast<List<int>>()
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .first
+            .timeout(const Duration(seconds: 8));
+        final response = await _decrypt(jsonDecode(line) as Map<String, dynamic>, credentials);
+        if (response['type'] != 'till_answer' || response['sender'] != peer.deviceId || !_fresh(response['timestamp'])) {
+          return null;
+        }
+        final answer = response['answer'];
+        return answer is Map ? answer.cast<String, dynamic>() : null;
+      } finally {
+        await socket.close();
+      }
+    } catch (_) {
+      return null;
     }
   }
 

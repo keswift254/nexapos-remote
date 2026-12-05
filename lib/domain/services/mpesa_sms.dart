@@ -107,14 +107,14 @@ class MpesaSms {
   static bool fromPerson(String sender) {
     final trimmed = _phpTrim(sender);
     if (trimmed.contains('@')) return true;
-    final plain = trimmed.replaceAll(RegExp('[' + _unicodeSpaces + r'\-().\/]+'), '');
+    final plain = trimmed.replaceAll(RegExp('[$_unicodeSpaces${r'\-().\/'}]+'), '');
     return RegExp(r'^\+?\d{7,15}$').hasMatch(plain);
   }
 
   /// The message as one line with plain spaces (they arrive with non-breaking spaces, line breaks and doubled spaces).
   static String? _oneLine(String raw) {
     if (utf8.encode(raw).length > maxLength * 4) return null;
-    final text = _phpTrim(raw.replaceAll(RegExp('[' + _unicodeSpaces + ']+'), ' '));
+    final text = _phpTrim(raw.replaceAll(RegExp('[$_unicodeSpaces]+'), ' '));
     if (text.isEmpty || text.runes.length > maxLength) return null;
     return text;
   }
@@ -325,6 +325,9 @@ class MpesaSms {
       (m) => m.group(0)!.replaceAll(_re(r'Ksh\.?' + s + r'*[\d,]+(?:\.\d{1,2})?'), 'Ksh ***'),
     );
   }
+
+  /// PHP's trim() with its default characters: how the server trims a sender or a message before comparing them.
+  static String trimLikeServer(String value) => _phpTrim(value);
 
   /// PHP's trim(): [chars] off both ends (by default the ones PHP strips: space, tab, line feed, carriage return, NUL and
   /// vertical tab).

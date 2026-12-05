@@ -36,6 +36,7 @@ class TillPayment {
     this.usedOnSaleNumber,
     this.usedAmount,
     this.archivedAt,
+    this.viaWifi = false,
   });
 
   final String code;
@@ -64,6 +65,10 @@ class TillPayment {
   /// code can still be typed). Null when it never was.
   final DateTime? archivedAt;
 
+  /// It came from the shop's Wi-Fi payment inbox (a device of the shop that receives the till phone's messages on the
+  /// shop's network), not from the shop server.
+  final bool viaWifi;
+
   bool get isUsed => usedOnSaleNumber != null;
 
   bool get isArchived => archivedAt != null;
@@ -83,6 +88,7 @@ class TillPayment {
       usedOnSaleNumber: used is Map ? _text(used['sale_number']) : null,
       usedAmount: used is Map ? _money(used['amount_cents']) : null,
       archivedAt: _instant(json['archived_at']),
+      viaWifi: json['via'] == 'wifi',
     );
   }
 }
@@ -151,7 +157,7 @@ class TillPhoneKey {
 
 /// What the platform said no to when a code was to be used on a sale.
 class TillClaimRefused implements Exception {
-  const TillClaimRefused(this.reason, this.message, {this.paidAmount});
+  const TillClaimRefused(this.reason, this.message, {this.paidAmount, this.usedOnSale});
 
   /// The platform's own word: `not_received`, `used`, `amount_differs`, `amount_unknown`, `bad_code`, `bad_request`,
   /// or `unavailable` when the platform does not know these actions yet (an older server).
@@ -160,6 +166,9 @@ class TillClaimRefused implements Exception {
 
   /// For `amount_differs`: what the customer really paid.
   final Money? paidAmount;
+
+  /// For `used`: the sale that used the code, when the shop said.
+  final String? usedOnSale;
 
   @override
   String toString() => message;
@@ -213,6 +222,49 @@ class PaymentInboxGateway {
     required String saleNumber,
     required Money amount,
     bool acceptAmount = false,
+  }) =>
+      _claim(
+        baseUrl: baseUrl,
+        apiKey: apiKey,
+        code: code,
+        saleId: saleId,
+        saleNumber: saleNumber,
+        amount: amount,
+        acceptAmount: acceptAmount,
+        requireMessage: true,
+      );
+
+  /// Tells the shop server that [code] was used on the sale [saleId] in the shop's Wi-Fi payment inbox while the server
+  /// could not be asked: the server records it whether or not the message reached it, for the amount the sale took. It
+  /// refuses with `used` when another sale already used the code there. Same exceptions as [claim].
+  Future<TillPayment> reportClaim({
+    required String baseUrl,
+    required String apiKey,
+    required String code,
+    required String saleId,
+    required String saleNumber,
+    required Money amount,
+  }) =>
+      _claim(
+        baseUrl: baseUrl,
+        apiKey: apiKey,
+        code: code,
+        saleId: saleId,
+        saleNumber: saleNumber,
+        amount: amount,
+        acceptAmount: true,
+        requireMessage: false,
+      );
+
+  Future<TillPayment> _claim({
+    required String baseUrl,
+    required String apiKey,
+    required String code,
+    required String saleId,
+    required String saleNumber,
+    required Money amount,
+    required bool acceptAmount,
+    required bool requireMessage,
   }) async {
     final Map<String, dynamic> response;
     try {
@@ -227,7 +279,7 @@ class PaymentInboxGateway {
           'sale_id': saleId,
           'sale_number': saleNumber,
           'amount_cents': amount.cents,
-          'require_message': true,
+          'require_message': requireMessage,
           'accept_amount': acceptAmount,
         },
       );
@@ -235,7 +287,13 @@ class PaymentInboxGateway {
       final body = e.body;
       final reason = body?['reason'];
       if (reason is String && reason.isNotEmpty) {
-        throw TillClaimRefused(reason, e.message, paidAmount: _money(body?['amount_cents']));
+        final usedOn = body?['sale_number'];
+        throw TillClaimRefused(
+          reason,
+          e.message,
+          paidAmount: _money(body?['amount_cents']),
+          usedOnSale: usedOn is String && usedOn.isNotEmpty ? usedOn : null,
+        );
       }
       if (e.statusCode == 404) {
         throw const TillClaimRefused('unavailable', 'The shop server cannot check M-Pesa payments yet. Ask the owner to update it.');
@@ -377,6 +435,29 @@ class PaymentInboxGateway {
       );
     } catch (_) {
       // Nothing else to do: the code stays held for a sale that does not exist, and only that code is blocked.
+    }
+  }
+
+  /// Gives a code back, saying whether the shop server answered: true when it did (whether or not the sale still held the
+  /// code). Throws [PaystackOfflineException] without internet, [PaystackException] for any other failure.
+  Future<bool> releaseChecked({
+    required String baseUrl,
+    required String apiKey,
+    required String code,
+    required String saleId,
+  }) async {
+    try {
+      final response = await platformRequest(
+        _client,
+        'POST',
+        'payment_inbox_release',
+        baseUrl,
+        apiKey: apiKey,
+        body: {'code': code, 'sale_id': saleId},
+      );
+      return response['success'] == true;
+    } on PaystackException catch (e) {
+      throw _plain(e);
     }
   }
 

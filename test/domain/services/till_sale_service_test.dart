@@ -7,6 +7,7 @@ import 'package:nexapos_mobile/data/local/database.dart' hide Category, Product,
 import 'package:nexapos_mobile/data/local/sync_metadata.dart';
 import 'package:nexapos_mobile/data/payments/payment_inbox_gateway.dart';
 import 'package:nexapos_mobile/data/payments/platform_http_client.dart';
+import 'package:nexapos_mobile/data/payments/wifi_till_gateway.dart';
 import 'package:nexapos_mobile/data/repositories/category_repository_impl.dart';
 import 'package:nexapos_mobile/data/repositories/payment_record_repository_impl.dart';
 import 'package:nexapos_mobile/data/repositories/product_repository_impl.dart';
@@ -22,6 +23,7 @@ import 'package:nexapos_mobile/domain/entities/user_role.dart';
 import 'package:nexapos_mobile/domain/services/checkout_service.dart';
 import 'package:nexapos_mobile/domain/services/stock_service.dart';
 import 'package:nexapos_mobile/domain/services/till_sale_service.dart';
+import 'package:nexapos_mobile/domain/services/wifi_till_inbox.dart';
 
 /// The shop's payment inbox as the till sale sees it: every claim and release is recorded, and [answer] decides what the
 /// shop says (a payment, or a refusal / exception to throw).
@@ -437,6 +439,124 @@ void main() {
       final done = await sellWith(first, known: const {}) as TillSaleDone;
       expect(inbox.claims.single.amountCents, 12000);
       expect(done.payments.single.code, first);
+    });
+  });
+
+  group('over the shop\'s Wi-Fi (a device of the shop receives the till phone\'s messages itself)', () {
+    late WifiTillInbox wifiInbox;
+    late TillSaleService withWifi;
+    var reachable = true;
+    const message = 'SJK2TILL9X Confirmed. You have received Ksh120.00 from JOHN DOE 0712345678 on 6/12/26 at 10:15 AM';
+
+    setUp(() async {
+      reachable = true;
+      wifiInbox = WifiTillInbox(storage: MemoryWifiTillInboxStorage());
+      withWifi = TillSaleService(
+        loadCredentials: () async => const PaystackCredentials(
+          baseUrl: 'https://sync.test/index.php',
+          apiKey: 'device-key',
+          currency: 'KES',
+          defaultEmail: 'x@y.z',
+        ),
+        gateway: inbox,
+        checkout: checkout,
+        ids: UuidIdGenerator(),
+        wifi: WifiTillGateway(
+          ownInbox: () => null,
+          // Another device of the shop, asked over the LAN.
+          ask: (request) async => reachable ? wifiInbox.handle(request) : null,
+          peerKnown: () => true,
+        ),
+      );
+    });
+
+    Future<TillSaleOutcome> sellHere({String code = 'SJK2TILL9X', int quantity = 2}) => withWifi.complete(
+        cart: sodas(quantity), discount: const Money.zero(), saleType: 'retail', userId: cashierId, typedCode: code);
+
+    Map<String, dynamic> wifiRow(List<Map<String, dynamic>> list) => list.singleWhere((p) => p['code'] == 'SJK2TILL9X');
+
+    test('no internet: the payment is checked and used over the Wi-Fi, and waits to be told to the shop server', () async {
+      await wifiInbox.ingest(message, sender: 'MPESA');
+      inbox.answer = (_) => const PaystackOfflineException();
+      final done = await sellHere() as TillSaleDone;
+      expect(done.payments.single.viaWifi, isTrue);
+      expect(done.payments.single.amount, const Money(12000));
+      expect(await salesCount(), 1);
+      final reports = await wifiInbox.pendingReports();
+      expect(reports.single.saleId, done.sale.id);
+      expect(reports.single.saleNumber, done.sale.saleNumber);
+      expect(reports.single.amountCents, 12000);
+    });
+
+    test('the shop server has no message for the code yet, the Wi-Fi does: sold over the Wi-Fi', () async {
+      await wifiInbox.ingest(message, sender: 'MPESA');
+      inbox.answer = (_) => const TillClaimRefused('not_received', 'No M-Pesa message with this code has arrived yet.');
+      final done = await sellHere() as TillSaleDone;
+      expect(done.payments.single.viaWifi, isTrue);
+      expect(await wifiInbox.waitingToReport(), 1);
+    });
+
+    test('neither has the message: nothing is sold, in the shop server\'s words', () async {
+      inbox.answer = (_) => const TillClaimRefused('not_received', 'No M-Pesa message with this code has arrived yet.');
+      final refused = await sellHere() as TillSaleRefused;
+      expect(refused.message, startsWith('No M-Pesa payment with this code has reached the shop yet.'));
+      inbox.answer = (_) => const PaystackOfflineException();
+      final offline = await sellHere() as TillSaleRefused;
+      expect(offline.message, startsWith('No M-Pesa payment with this code has reached the shop yet.'));
+      expect(await salesCount(), 0);
+    });
+
+    test('no internet and the Wi-Fi device does not answer: nothing is sold', () async {
+      reachable = false;
+      inbox.answer = (_) => const PaystackOfflineException();
+      final refused = await sellHere() as TillSaleRefused;
+      expect(refused.message, TillSaleService.offlineMessage);
+      expect(await salesCount(), 0);
+    });
+
+    test('a code used over the Wi-Fi cannot be used again, by a till online or offline', () async {
+      await wifiInbox.ingest(message, sender: 'MPESA');
+      inbox.answer = (_) => const PaystackOfflineException();
+      await sellHere() as TillSaleDone;
+      // Offline again: the Wi-Fi refuses it.
+      final again = await sellHere() as TillSaleRefused;
+      expect(again.message, startsWith('This M-Pesa code was already used on sale'));
+      // Online now, before the Wi-Fi device told the server: the server takes it, the Wi-Fi says used - given back.
+      inbox.answer = (claim) => TillPayment(code: claim.code, messageReceived: true, amount: Money(claim.amountCents));
+      final online = await sellHere() as TillSaleRefused;
+      expect(online.message, startsWith('This M-Pesa code was already used on sale'));
+      expect(inbox.releases.single.code, 'SJK2TILL9X', reason: 'freed on the server again');
+      expect(await salesCount(), 1);
+    });
+
+    test('a code used on the shop server is recorded over the Wi-Fi too, never to be reported back', () async {
+      await wifiInbox.ingest(message, sender: 'MPESA');
+      final done = await sellHere() as TillSaleDone;
+      expect(done.payments.single.viaWifi, isFalse);
+      final used = wifiRow(await wifiInbox.list())['used'] as Map;
+      expect((used['sale_id'], used['sale_number']), (done.sale.id, done.sale.saleNumber));
+      expect(await wifiInbox.waitingToReport(), 0);
+      // An offline till cannot use it again.
+      inbox.answer = (_) => const PaystackOfflineException();
+      expect(await sellHere(), isA<TillSaleRefused>());
+    });
+
+    test('the Wi-Fi device not answering never stops a sale the shop server took', () async {
+      reachable = false;
+      final done = await sellHere() as TillSaleDone;
+      expect(done.payments.single.viaWifi, isFalse);
+    });
+
+    test('the sale could not be saved after the Wi-Fi took the code: given back there, usable again', () async {
+      await wifiInbox.ingest(message, sender: 'MPESA');
+      inbox.answer = (_) {
+        stock.applyMovement(productId: productId, movementType: 'adjustment', delta: -9);
+        return const PaystackOfflineException();
+      };
+      final refused = await sellHere() as TillSaleRefused;
+      expect(refused.message, contains('the M-Pesa payment can still be used'));
+      expect(wifiRow(await wifiInbox.list())['used'], isNull);
+      expect(await wifiInbox.waitingToReport(), 0);
     });
   });
 }
