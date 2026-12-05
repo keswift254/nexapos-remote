@@ -90,10 +90,8 @@ class _PackOption extends StatelessWidget {
       );
 }
 
-/// Shared between NewSaleScreen (the product browser) and CartScreen
-/// (which offers the same shortcut so a cashier doesn't have to leave
-/// checkout to add one more item) - kept in one place so the dialog and
-/// its validation can't drift between the two call sites.
+/// The sale screen's (CartScreen's) "Add manual item" - kept here, apart from the screen, so the dialog and its
+/// validation stay in one place.
 Future<void> showAddManualItemDialog(BuildContext context, WidgetRef ref) async {
   final nameController = TextEditingController();
   final qtyController = TextEditingController(text: '1');
@@ -161,8 +159,8 @@ Future<void> showAddManualItemDialog(BuildContext context, WidgetRef ref) async 
 /// see [addProductToCart]). Returns true when it matched (so the caller
 /// knows to clear its own search field/controller) - false leaves the
 /// text as an ordinary, still-uncommitted search query for the caller
-/// to keep handling itself (NewSaleScreen filters its product grid by
-/// it; CartScreen has no such grid, so it just leaves the text alone).
+/// to keep handling itself (the sale screen's items list is already
+/// filtered by it as it was typed).
 Future<bool> handleBarcodeSearchSubmitted(BuildContext context, WidgetRef ref, String code) async {
   final trimmed = code.trim();
   if (trimmed.isEmpty) return false;

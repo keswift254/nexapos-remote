@@ -120,8 +120,8 @@ void main() {
 
       // Switching to M-Pesa hides the whole cash section entirely -
       // this calculator is cash-only.
-      await tester.ensureVisible(find.text('M-Pesa Prompt'));
-      await tester.tap(find.text('M-Pesa Prompt'));
+      await tester.ensureVisible(find.text('M-Pesa'));
+      await tester.tap(find.text('M-Pesa'));
       await tester.pump();
       expect(find.text('Cash received (optional)'), findsNothing);
       expect(find.text('Still owed'), findsNothing);

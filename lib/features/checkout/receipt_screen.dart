@@ -251,7 +251,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                           // collapse to the dashboard first so New Sale
                           // isn't left as the only thing on the stack.
                           context.go('/');
-                          context.push('/new-sale');
+                          context.push('/checkout/cart');
                         },
                         icon: const Icon(Icons.point_of_sale),
                         label: const Text('New Sale'),

@@ -51,6 +51,9 @@ class _FixedClock implements Clock {
 }
 
 void main() {
+  // The Held sales button at the top of the screen (the Hold button at the foot of the cart has the same icon).
+  Finder heldSalesButton() => find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.pause_circle_outline));
+
   late AppDatabase db;
   late _FixedClock clock;
 
@@ -267,7 +270,7 @@ void main() {
       expect(hold.onPressed, isNull);
     });
 
-    testWidgets('Hold asks for an optional name, sets the sale aside and goes back for the next customer', (tester) async {
+    testWidgets('Hold asks for an optional name, sets the sale aside and stays, cleared, for the next customer', (tester) async {
       final container = await pumpCart(tester);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Hold'));
@@ -280,7 +283,12 @@ void main() {
       expect(container.read(cartProvider).isEmpty, isTrue);
       expect(container.read(heldSalesProvider).single.label, 'Mama Njeri');
       expect(container.read(heldSalesProvider).single.heldBy, 'Wanjiru');
-      expect(find.text('Dashboard home'), findsOneWidget, reason: 'back out of the cart, ready for the next customer');
+      // 2.1.2: the items are on the sale screen itself, so it stays open, cleared, with the cursor in the search
+      expect(find.text('Dashboard home'), findsNothing, reason: 'the sale screen stays open for the next customer');
+      expect(find.byType(CartScreen), findsOneWidget);
+      expect(find.text('Your cart is empty.'), findsOneWidget);
+      final search = tester.widget<TextField>(find.byKey(const Key('cart-search')));
+      expect(search.focusNode!.hasFocus, isTrue, reason: "ready to pick the next customer's items");
     });
 
     testWidgets('cancelling the hold dialog changes nothing', (tester) async {
@@ -306,7 +314,7 @@ void main() {
       expect(find.text('2'), findsOneWidget, reason: 'the badge counts held sales');
       expect(find.text('2 held sales are waiting'), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.pause_circle_outline).first);
+      await tester.tap(heldSalesButton());
       await tester.pumpAndSettle();
       expect(find.text('Held sales'), findsWidgets);
       expect(find.text('Second'), findsOneWidget);
@@ -339,7 +347,7 @@ void main() {
       await container.read(heldSalesProvider.notifier).holdCurrent(label: 'First', heldBy: 'Wanjiru');
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.pause_circle_outline).first);
+      await tester.tap(heldSalesButton());
       await tester.pumpAndSettle();
 
       expect(find.byType(BottomSheet), findsNothing);
@@ -360,7 +368,7 @@ void main() {
       await container.read(heldSalesProvider.notifier).holdCurrent(label: 'First', heldBy: 'Wanjiru');
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.pause_circle_outline).first);
+      await tester.tap(heldSalesButton());
       await tester.pumpAndSettle();
 
       expect(find.byType(BottomSheet), findsOneWidget);
@@ -376,7 +384,7 @@ void main() {
       fill(container, name: 'Loose sugar');
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.pause_circle_outline).first);
+      await tester.tap(heldSalesButton());
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Open'));
       await tester.pumpAndSettle();

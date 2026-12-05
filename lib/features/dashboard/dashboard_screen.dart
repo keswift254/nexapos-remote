@@ -341,7 +341,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       message: 'New sale (F2)',
       child: FilledButton.icon(
         key: const Key('dashboard-new-sale'),
-        onPressed: () => context.push('/new-sale'),
+        onPressed: () => context.push('/checkout/cart'),
         style: FilledButton.styleFrom(
           minimumSize: const Size(260, newSaleButtonHeight),
           padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 16),

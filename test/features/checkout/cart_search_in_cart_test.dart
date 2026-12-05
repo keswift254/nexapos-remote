@@ -81,14 +81,14 @@ void main() {
   int quantityOf(String productId) =>
       container.read(cartProvider).items.where((i) => i.productId == productId).fold(0, (sum, i) => sum + i.quantity);
 
-  testWidgets('a result not in the cart says it is in the inventory, with its stock; a tap adds it', (tester) async {
+  testWidgets('an item not in the cart says how many are in stock; a tap adds it', (tester) async {
     await pumpCart(tester, size: const Size(1200, 1600));
     await tester.enterText(search(), 'item 05');
     await tester.pump();
 
     final label = find.byKey(const Key('cart-search-in-inventory-p5'));
     expect(label, findsOneWidget);
-    expect(find.descendant(of: label, matching: find.text('In inventory · 20 in stock')), findsOneWidget);
+    expect(find.descendant(of: label, matching: find.text('20 in stock')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('cart-search-result-p5')));
     await tester.pumpAndSettle();
@@ -99,7 +99,7 @@ void main() {
     await pumpCart(tester, size: const Size(1200, 1600));
     await tester.enterText(search(), 'item 31');
     await tester.pump();
-    expect(find.text('In inventory · none in stock'), findsOneWidget);
+    expect(find.text('None in stock'), findsOneWidget);
   });
 
   testWidgets('a result already in the cart says so, with how many', (tester) async {

@@ -26,7 +26,7 @@ import 'package:nexapos_mobile/features/checkout/cart_notifier.dart';
 import 'package:nexapos_mobile/features/checkout/cart_screen.dart';
 import 'package:nexapos_mobile/features/products/products_screen.dart';
 
-/// "M-Pesa Till/Paybill" in the cart: the customer paid the shop's own till or paybill. The cart lists the payments the shop
+/// "Pochi/Buy Goods/Paybill" in the cart: the customer paid the shop's own till or paybill. The cart lists the payments the shop
 /// phone passed on (unused ones, the one equal to the total marked), a tap puts the code in the box, and Complete Sale hands
 /// it to TillSaleService - which says done (receipt), "ask first" (a bigger payment, an unread amount) or no (said plainly).
 class _Session extends SessionNotifier {
@@ -152,7 +152,7 @@ void main() {
   late _Inbox inbox;
   late _Till till;
 
-  /// The cart with 2 x 50.00 (total 100.00) and M-Pesa Till/Paybill chosen.
+  /// The cart with 2 x 50.00 (total 100.00) and Pochi/Buy Goods/Paybill chosen.
   Future<void> pumpCart(
     WidgetTester tester, {
     List<TillPayment>? payments,
@@ -212,11 +212,11 @@ void main() {
 
   String codeTyped(WidgetTester tester) => tester.widget<TextField>(find.byKey(const Key('till-code'))).controller!.text;
 
-  testWidgets('the cart offers M-Pesa Till/Paybill next to Cash and M-Pesa Prompt', (tester) async {
+  testWidgets('the cart offers Pochi/Buy Goods/Paybill next to Cash and M-Pesa', (tester) async {
     await pumpCart(tester);
-    expect(find.widgetWithText(ChoiceChip, 'M-Pesa Till/Paybill'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Pochi/Buy Goods/Paybill'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'Cash'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, 'M-Pesa Prompt'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'M-Pesa'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Complete Sale'), findsOneWidget);
   });
 

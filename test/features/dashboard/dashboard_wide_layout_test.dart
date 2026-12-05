@@ -136,7 +136,7 @@ void main() {
     expect(find.byKey(const Key('dashboard-new-sale')), findsOneWidget);
     await tester.tap(find.byKey(const Key('dashboard-new-sale')));
     await tester.pump();
-    // no router in this test: the push to /new-sale throws, which shows the button is wired to it
+    // no router in this test: the push to the sale screen throws, which shows the button is wired to it
     expect(tester.takeException().toString(), contains('GoRouter'));
   });
 }

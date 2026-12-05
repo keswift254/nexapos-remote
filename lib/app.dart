@@ -28,7 +28,6 @@ import 'features/users/users_screen.dart';
 import 'features/support/support_screen.dart';
 import 'features/categories/categories_screen.dart';
 import 'features/products/products_screen.dart';
-import 'features/checkout/new_sale_screen.dart';
 import 'features/checkout/cart_notifier.dart';
 import 'features/checkout/held_sales_notifier.dart';
 import 'features/checkout/cart_screen.dart';
@@ -211,9 +210,11 @@ GoRouter router(Ref ref) {
           lowStockOnly: state.uri.queryParameters['lowStockOnly'] == 'true',
         ),
       ),
+      // New Sale opens the sale screen itself (2.1.2: the items and the cart are on one screen). The old address is kept
+      // for anything that still asks for it.
       GoRoute(
         path: '/new-sale',
-        builder: (context, state) => const NewSaleScreen(),
+        redirect: (context, state) => '/checkout/cart',
       ),
       GoRoute(
         path: '/checkout/cart',
@@ -338,6 +339,12 @@ const _lanAccessRecheck = Duration(seconds: 30);
 // survives a manual logout today, so the next person to log in (same
 // cashier or not) picks up where the cart was left, not an empty one.
 const _inactivityCheckInterval = Duration(seconds: 5);
+
+/// F2 (new sale) and F4 (cart) open the sale screen - the items and the cart are one screen since 2.1.2. With it already
+/// open, it is not opened a second time: the open one takes the cursor to its search instead.
+void openSaleScreen(GoRouter router) {
+  if (!CartShortcuts.reopen()) router.push('/checkout/cart');
+}
 
 class NexaPosApp extends ConsumerStatefulWidget {
   const NexaPosApp({super.key});
@@ -629,9 +636,9 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
             const SingleActivator(LogicalKeyboardKey.escape): () =>
                 keyboardBack(router),
             const SingleActivator(LogicalKeyboardKey.f2): () =>
-                router.push('/new-sale'),
+                openSaleScreen(router),
             const SingleActivator(LogicalKeyboardKey.f4): () =>
-                router.push('/checkout/cart'),
+                openSaleScreen(router),
             const SingleActivator(LogicalKeyboardKey.home, alt: true): () =>
                 router.go('/'),
             const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): () {
@@ -647,7 +654,7 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
                 builder: (context) => AlertDialog(
                   title: const Text('Keyboard controls'),
                   content: const Text(
-                    'Tab / Shift+Tab: next / previous control\nEnter or Space: activate a button\nArrow keys: choose menu options\nEsc: close a dialog or go back\nF2: new sale\nF4: cart\nAlt+Home: dashboard\nAlt+Left: back\nIn the cart:\nF8: switch the payment method (Cash, M-Pesa Prompt, M-Pesa Till/Paybill)\nF9 or Ctrl+Enter: complete the sale / send the M-Pesa prompt\nF1: this help',
+                    'Tab / Shift+Tab: next / previous control\nEnter or Space: activate a button\nArrow keys: choose menu options\nEsc: close a dialog or go back\nF2 or F4: new sale (the items and the cart)\nAlt+Home: dashboard\nAlt+Left: back\nIn the cart:\nF8: switch the payment method (Cash, M-Pesa, Pochi/Buy Goods/Paybill)\nF9 or Ctrl+Enter: complete the sale / send the M-Pesa prompt\nF1: this help',
                   ),
                   actions: [
                     TextButton(

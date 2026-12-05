@@ -19,7 +19,7 @@ import 'package:nexapos_mobile/features/checkout/cart_notifier.dart';
 import 'package:nexapos_mobile/features/checkout/cart_screen.dart';
 import 'package:nexapos_mobile/features/products/products_screen.dart';
 
-/// Choosing "M-Pesa Prompt" in the cart asks for the customer's number and sends the prompt to it - no payment page.
+/// Choosing "M-Pesa" in the cart asks for the customer's number and sends the prompt to it - no payment page.
 /// The way to the payment page (for a customer paying by card) is still there, as a smaller choice.
 class _Session extends SessionNotifier {
   @override
@@ -96,7 +96,7 @@ void main() {
   }
 
   Future<void> chooseMpesaPrompt(WidgetTester tester) async {
-    await tester.tap(find.widgetWithText(ChoiceChip, 'M-Pesa Prompt'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'M-Pesa'));
     await tester.pumpAndSettle();
   }
 
@@ -109,7 +109,7 @@ void main() {
     expect(find.text('Send M-Pesa prompt'), findsNothing);
   });
 
-  testWidgets('M-Pesa Prompt: asks for the customer\'s number and the button says what it does', (tester) async {
+  testWidgets('M-Pesa: asks for the customer\'s number and the button says what it does', (tester) async {
     await pumpCart(tester);
     await chooseMpesaPrompt(tester);
 

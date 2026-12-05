@@ -65,7 +65,7 @@ class _NoopProductRepository implements ProductRepository {
 }
 
 void main() {
-  testWidgets('typing a product name in the cart search shows matches, tapping one adds it', (tester) async {
+  testWidgets('the items list shows every item; typing a name narrows it, tapping one adds it', (tester) async {
     tester.view.physicalSize = const Size(1200, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -86,22 +86,28 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('Soda 500ml'), findsNothing);
+    // New Sale opens straight onto the shop's items (2.1.2): nothing needs typing first
+    final items = find.byKey(const Key('sale-items-pane'));
+    expect(find.descendant(of: items, matching: find.text('Soda 500ml')), findsOneWidget);
+    expect(find.descendant(of: items, matching: find.text('Brown Bread')), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, 'sod');
     await tester.pump();
 
-    expect(find.text('Soda 500ml'), findsOneWidget);
+    expect(find.descendant(of: items, matching: find.text('Soda 500ml')), findsOneWidget);
     expect(find.text('Brown Bread'), findsNothing);
     expect(find.text('No products found.'), findsNothing);
 
-    await tester.tap(find.text('Soda 500ml'));
+    await tester.tap(find.descendant(of: items, matching: find.text('Soda 500ml')));
     await tester.pumpAndSettle();
 
     expect(container.read(cartProvider).items, hasLength(1));
     expect(container.read(cartProvider).items.single.name, 'Soda 500ml');
-    // The search box clears once an item is added from the results.
+    // The search box clears once an item is added from the results, and the whole list is back.
     expect(tester.widget<TextField>(find.byType(TextField).first).controller?.text, isEmpty);
+    expect(find.descendant(of: items, matching: find.text('Brown Bread')), findsOneWidget);
+    // ...and the item is in the cart, on the other side
+    expect(find.descendant(of: find.byKey(const Key('sale-cart-pane')), matching: find.text('Soda 500ml')), findsOneWidget);
   });
 
   testWidgets('a name that matches nothing shows "No products found."', (tester) async {

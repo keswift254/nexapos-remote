@@ -403,7 +403,7 @@ void main() {
 
       expect(find.byKey(const Key('payment-locked-paystack')), findsNothing);
       expect(find.byKey(const Key('free-trial-lock-note')), findsNothing);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'M-Pesa Prompt'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'M-Pesa'));
       await tester.pumpAndSettle();
       expect(container.read(cartProvider).paymentMethod, 'paystack');
       await close(tester);

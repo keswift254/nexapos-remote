@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -36,16 +35,32 @@ import 'till_payments_panel.dart';
 // is the one and only place a cashier can newly choose it, so removing
 // the entry here is the whole of "remove the option".
 //
-// 'mpesa_manual' is "M-Pesa Till/Paybill": the customer paid the shop's own till or paybill, the cashier picks their payment
-// (passed on by the shop phone) and the code is checked with the shop's server before the sale is saved (TillSaleService).
-const _paymentMethodLabels = {'cash': 'Cash', 'paystack': 'M-Pesa Prompt', 'mpesa_manual': 'M-Pesa Till/Paybill'};
+// 'paystack' is "M-Pesa": an M-Pesa prompt sent to the customer's phone (it was labelled "M-Pesa Prompt" until 2.1.2).
+// 'mpesa_manual' is "Pochi/Buy Goods/Paybill" ("M-Pesa Till/Paybill" until 2.1.2): the customer paid the shop's own
+// Pochi la Biashara, Buy Goods till or paybill, the cashier picks their payment (passed on by the shop phone) and the code
+// is checked with the shop's server before the sale is saved (TillSaleService).
+const _paymentMethodLabels = {'cash': 'Cash', 'paystack': 'M-Pesa', 'mpesa_manual': 'Pochi/Buy Goods/Paybill'};
 
 /// F8 goes round the payment methods in this order.
 const _paymentCycle = ['cash', 'paystack', 'mpesa_manual'];
 
-/// Cart review + checkout details. Cash completes
-/// immediately through CheckoutService; paystack hands off to its own
-/// PaymentService and, on success, its own waiting screen.
+/// Safaricom's green, for M-Pesa (the owner, 2026-12-05: "make it green consistent with Safaricom colors").
+const safaricomGreen = Color(0xFF43B02A);
+
+/// The same green, darker: white writing on it, and green writing on a light background, stay easy to read.
+const safaricomGreenDeep = Color(0xFF2E7D1D);
+
+/// From this width the sale screen is split in two, side by side: the shop's items (the search and the list) on the left,
+/// the cart, totals, discount and payment on the right. Narrower (a phone), the items are on top and the cart under them.
+const splitSaleScreenWidth = 840.0;
+
+/// The sale screen (New Sale): the shop's items to pick from, and the cart with its checkout, on one screen. Cash completes
+/// immediately through CheckoutService; paystack hands off to its own PaymentService and, on success, its own waiting
+/// screen.
+///
+/// The owner, 2026-12-05: "I just click on new sale, I'm taken directly to cart and in the cart the screen splits into
+/// two" - the search with the items under it on one side, the added items, totals and discounts on the other (until 2.1.2
+/// New Sale was a separate list of items, and the cart a second screen).
 class CartScreen extends ConsumerStatefulWidget {
   const CartScreen({super.key});
 
@@ -65,7 +80,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   // received for cash. Each is drawn for one method only, and the two are never on screen together.
   final _phoneFocus = FocusNode();
   final _cashFocus = FocusNode();
-  // M-Pesa Till/Paybill: the customer's M-Pesa code (tapped in the list, or typed), and the list itself.
+  // Pochi/Buy Goods/Paybill: the customer's M-Pesa code (tapped in the list, or typed), and the list itself.
   final _tillCodeController = TextEditingController();
   final _tillCodeFocus = FocusNode();
   final _tillPanelKey = GlobalKey<TillPaymentsPanelState>();
@@ -97,7 +112,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     _discountController.text = cart.discount.cents == 0 ? '' : cart.discount.toMajorDouble.toStringAsFixed(2);
     _cashReceivedController.text = cart.cashReceived.cents == 0 ? '' : cart.cashReceived.toMajorDouble.toStringAsFixed(2);
     _phoneController.text = cart.customerPhone;
-    CartShortcuts.register(owner: this, switchPayment: _switchPaymentFromKeyboard, complete: _completeFromKeyboard);
+    CartShortcuts.register(
+      owner: this,
+      switchPayment: _switchPaymentFromKeyboard,
+      complete: _completeFromKeyboard,
+      reopen: _reopenFromKeyboard,
+    );
     // A split sale never completes by itself while the cash is still being typed (see the till panel's onAutoPay).
     _cashFocus.addListener(_cashFocusChanged);
   }
@@ -134,7 +154,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     ref.read(cartProvider.notifier).setPaymentMethod(method);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // For M-Pesa Till/Paybill the cashier usually taps the customer's payment in the list, so no keyboard is opened.
+      // For Pochi/Buy Goods/Paybill the cashier usually taps the customer's payment in the list, so no keyboard is opened.
       if (method == 'mpesa_manual') return;
       (method == 'paystack' ? _phoneFocus : _cashFocus).requestFocus();
     });
@@ -143,7 +163,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// Keys act on this cart only while it is the screen being looked at (not while a dialog or another page is on top).
   bool get _isOnTop => ModalRoute.of(context)?.isCurrent ?? false;
 
-  /// F8: Cash -> M-Pesa Prompt -> M-Pesa Till/Paybill -> Cash.
+  /// F2 / F4 (new sale / cart) while this screen is already open: no second sale screen is opened over it. Looked at, the
+  /// cursor goes to the search, ready for the next item; under a dialog or another page nothing happens (Esc gets back).
+  void _reopenFromKeyboard() {
+    if (!mounted || !_isOnTop || _submitting) return;
+    _searchFocus.requestFocus();
+  }
+
+  /// F8: Cash -> M-Pesa -> Pochi/Buy Goods/Paybill -> Cash.
   void _switchPaymentFromKeyboard() {
     if (!mounted || !_isOnTop || _submitting) return;
     // The free trial takes cash only: there is nothing to switch to.
@@ -165,8 +192,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('The cash received is less than the total. Enter enough cash, or take the rest by a prompt to their '
-              'phone or a payment to your till/paybill.'),
+          content: Text('The cash received is less than the total. Enter enough cash, or take the rest by an M-Pesa prompt '
+              'to their phone or a payment to your Pochi/Buy Goods/Paybill.'),
         ),
       );
       return;
@@ -181,11 +208,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     return state.paymentMethod == 'cash' && state.cashReceived.cents > 0 && state.cashReceived < total;
   }
 
+  /// The items shown on the items side: every item on sale, or (something typed in the search) those whose name has it.
   List<Product> _matchesFor(List<Product> products, String query) {
     final needle = query.trim().toLowerCase();
-    if (needle.isEmpty) return const [];
     return products
-        .where((p) => p.isActive && p.name.toLowerCase().contains(needle))
+        .where((p) => p.isActive && (needle.isEmpty || p.name.toLowerCase().contains(needle)))
         .toList();
   }
 
@@ -234,8 +261,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
   }
 
-  /// Sets this sale aside (so the next customer can be served) and goes back to picking
-  /// products for them. The cashier can add a name or note to recognise it by.
+  /// Sets this sale aside (so the next customer can be served) and stays on this screen, cleared, with the cursor in the
+  /// search to pick the next customer's items (2.1.2: the items are on this screen). The cashier can add a name or note to
+  /// recognise it by.
   Future<void> _holdSale() async {
     final chosen = await showDialog<String>(
       context: context,
@@ -250,14 +278,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     _discountController.clear();
     _cashReceivedController.clear();
     _tillCodeController.clear();
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _restBy = 'prompt';
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Sale held as "${held.label}". Find it under Held sales.')),
     );
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go('/');
-    }
+    _searchFocus.requestFocus();
   }
 
   Future<void> _addFromSearch(CartNotifier cart, Product product) async {
@@ -297,9 +326,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     });
   }
 
-  /// The search box, made to stand out, and what it found right under it: both stay at the top of the screen while the
-  /// cart scrolls under them.
-  Widget _searchBar(BuildContext context, CartNotifier cart, CartState cartState, List<Product> matches) {
+  /// The items side: the search box, made to stand out, at the top, and the shop's items under it - every item on sale,
+  /// or those whose name has what is typed. Tapping an item puts it in the cart; one already there is shown in the cart
+  /// instead of being added a second time.
+  Widget _itemsPane(
+    BuildContext context,
+    CartNotifier cart,
+    CartState cartState,
+    AsyncValue<List<Product>> productsAsync,
+  ) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     OutlineInputBorder border(double width) => OutlineInputBorder(
@@ -313,17 +348,59 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       if (id != null) inCart[id] = (inCart[id] ?? 0) + item.units;
     }
     final asksForPack = chemistFeaturesOn(ref);
-    return Material(
-      key: const Key('cart-search-bar'),
-      elevation: 3,
-      color: theme.scaffoldBackgroundColor,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
+    final products = productsAsync.value;
+    final shown = _matchesFor(products ?? const [], _query);
+    final Widget list;
+    if (products == null) {
+      list = productsAsync.hasError
+          ? const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('The items could not be loaded. Close this screen and open it again.'),
+            )
+          : const Center(child: CircularProgressIndicator());
+    } else if (shown.isEmpty) {
+      list = Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          _query.trim().isEmpty
+              ? 'No items yet. Add them under Inventory, or add a manual item (the button next to the search).'
+              : 'No products found.',
+        ),
+      );
+    } else {
+      list = ListView.builder(
+        key: const Key('cart-search-results'),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        itemCount: shown.length,
+        itemBuilder: (context, index) {
+          final product = shown[index];
+          return Card(
+            margin: const EdgeInsets.only(bottom: 4),
+            child: ListTile(
+              key: Key('cart-search-result-${product.id}'),
+              dense: true,
+              title: Text(product.name),
+              subtitle: Text(product.priceFor(cartState.saleType).format()),
+              trailing: _SearchPlace(productId: product.id, inCart: inCart[product.id], stock: product.stockQty),
+              // a medicine sold in packs always asks how it is sold this time (Chemist features)
+              onTap: () => inCart.containsKey(product.id) && !(asksForPack && product.packs.isNotEmpty)
+                  ? _showInCart(product)
+                  : _addFromSearch(cart, product),
+            ),
+          );
+        },
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          key: const Key('cart-search-bar'),
+          elevation: 3,
+          color: theme.scaffoldBackgroundColor,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+            child: Row(
               children: [
                 Expanded(
                   child: TextField(
@@ -369,55 +446,36 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 ),
               ],
             ),
-            if (_query.trim().isNotEmpty) ...[
-              const SizedBox(height: 6),
-              if (matches.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text('No products found.'),
-                )
-              else
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: math.min(360, MediaQuery.sizeOf(context).height * 0.4)),
-                  child: ListView(
-                    key: const Key('cart-search-results'),
-                    shrinkWrap: true,
-                    padding: EdgeInsets.zero,
-                    children: [
-                      for (final product in matches)
-                        Card(
-                          margin: const EdgeInsets.only(bottom: 4),
-                          child: ListTile(
-                            key: Key('cart-search-result-${product.id}'),
-                            dense: true,
-                            title: Text(product.name),
-                            subtitle: Text(product.retailPrice.format()),
-                            trailing: _SearchPlace(productId: product.id, inCart: inCart[product.id], stock: product.stockQty),
-                            // a medicine sold in packs always asks how it is sold this time (Chemist features)
-                            onTap: () => inCart.containsKey(product.id) && !(asksForPack && product.packs.isNotEmpty)
-                                ? _showInCart(product)
-                                : _addFromSearch(cart, product),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-            ],
-          ],
+          ),
         ),
+        Expanded(child: list),
+      ],
+    );
+  }
+
+  /// The top of the cart side: says it is the cart, and how many items are in it.
+  Widget _cartHeader(BuildContext context, CartState cartState) {
+    final theme = Theme.of(context);
+    final count = cartState.itemCount;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Row(
+        children: [
+          Icon(Icons.shopping_cart_outlined, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Text(
+            count == 0 ? 'Cart' : 'Cart · $count ${count == 1 ? 'item' : 'items'}',
+            key: const Key('sale-cart-header'),
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ],
       ),
     );
   }
 
-  /// Same shortcut NewSaleScreen offers, so a cashier mid-checkout who
-  /// realizes one more item is needed doesn't have to leave the cart to
-  /// go find it. Enter first tries an exact barcode match (what a
-  /// keyboard-wedge scanner actually sends); failing that, if typing has
-  /// already turned up name matches below the field, those are left
-  /// showing rather than second-guessed with an error - only truly
-  /// nothing (no barcode, no name matches either) gets its own message,
-  /// since this screen has no product grid to fall back to for feedback
-  /// the way NewSaleScreen's does.
+  /// Enter in the search: first an exact barcode match (what a keyboard-wedge scanner actually sends) goes in the cart;
+  /// failing that, if typing has already turned up name matches in the items list, those are left showing rather than
+  /// second-guessed with an error - only truly nothing (no barcode, no name matches either) gets its own message.
   Future<void> _handleSearchSubmitted(String value) async {
     final added = await handleBarcodeSearchSubmitted(context, ref, value);
     if (!mounted) return;
@@ -718,364 +776,445 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         }
       });
     }
-    final searchMatches = _matchesFor(
-      ref.watch(allProductsProvider).value ?? const [],
-      _query,
-    );
+    final productsAsync = ref.watch(allProductsProvider);
+    final wide = MediaQuery.sizeOf(context).width >= splitSaleScreenWidth;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Cart & Checkout'),
-        actions: const [HeldSalesButton()],
-      ),
-      body: Column(
-        children: [
-          _searchBar(context, cart, cartState, searchMatches),
-          Expanded(
-            child: ListView(
-        controller: _cartScroll,
-        // Every line is built, also out of sight, so a line picked in the search can be scrolled to (a list only builds
-        // what is in sight, and a line that is not built cannot be found). A cart is never so long that this costs.
-        scrollCacheExtent: const ScrollCacheExtent.pixels(1000000),
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (cartState.isEmpty) const Text('Your cart is empty.'),
-          if (cartState.isEmpty && heldCount > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => showHeldSalesSheet(context),
-                  icon: const Icon(Icons.pause_circle_outline),
-                  label: Text('$heldCount held ${heldCount == 1 ? 'sale is' : 'sales are'} waiting'),
-                ),
-              ),
-            ),
-          for (var i = 0; i < cartState.items.length; i++)
-            Card(
-              key: cartState.items[i].productId == null
-                  ? null
-                  : _lineKeys.putIfAbsent(cartState.items[i].lineId, GlobalKey.new),
-              color: cartState.items[i].productId != null && cartState.items[i].productId == _shownProductId
-                  ? Theme.of(context).colorScheme.primaryContainer
-                  : null,
-              shape: cartState.items[i].productId != null && cartState.items[i].productId == _shownProductId
-                  ? RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: Theme.of(context).colorScheme.primary, width: 2),
-                    )
-                  : null,
-              child: ListTile(
-                title: Text(cartState.items[i].displayName),
-                subtitle: cartState.items[i].hasWholesalePrice
-                    ? Wrap(
-                        spacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text('${cartState.items[i].unitPrice.format()} each'),
-                          _LinePriceType(
-                            key: Key('cart-line-type-${cartState.items[i].lineId}'),
-                            wholesale: cartState.items[i].wholesaleIn(cartState.saleType),
-                            onPressed: () =>
-                                cart.setLineWholesale(i, !cartState.items[i].wholesaleIn(cartState.saleType)),
-                          ),
-                        ],
-                      )
-                    : Text('${cartState.items[i].unitPrice.format()} each'),
-                leading: IconButton(
-                  icon: const Icon(Icons.remove_circle_outline),
-                  onPressed: () =>
-                      cart.updateQuantity(i, cartState.items[i].quantity - 1),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('${cartState.items[i].quantity}'),
-                    IconButton(
-                      key: cartState.items[i].productId == null
-                          ? null
-                          : Key(cartState.items[i].packName == null
-                              ? 'cart-line-plus-${cartState.items[i].productId}'
-                              : 'cart-line-plus-${cartState.items[i].productId}-${cartState.items[i].packName}'),
-                      focusNode: cartState.items[i].productId == null
-                          ? null
-                          : _linePlusFocus.putIfAbsent(cartState.items[i].lineId, FocusNode.new),
-                      tooltip: 'One more',
-                      icon: const Icon(Icons.add_circle_outline),
-                      onPressed: () => cart.updateQuantity(
-                        i,
-                        cartState.items[i].quantity + 1,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      tooltip: 'Remove from sale',
-                      onPressed: () => _confirmRemove(
-                        cart,
-                        i,
-                        cartState.items[i].displayName,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          const SizedBox(height: 16),
-          Text('Sale type', style: Theme.of(context).textTheme.labelLarge),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: [
-              ChoiceChip(
-                label: const Text('Retail'),
-                selected: cartState.saleType == 'retail',
-                onSelected: (_) => cart.setSaleType('retail'),
-              ),
-              ChoiceChip(
-                label: const Text('Wholesale'),
-                selected: cartState.saleType == 'wholesale',
-                onSelected: (_) => cart.setSaleType('wholesale'),
-              ),
-            ],
-          ),
-          if (cartState.isMixed)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'This sale has lines at the retail price and lines at the wholesale price. '
-                'Retail or Wholesale above puts every line at that price.',
-                key: const Key('cart-mixed-note'),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          const SizedBox(height: 16),
-          Text('Payment method', style: Theme.of(context).textTheme.labelLarge),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: _paymentMethodLabels.entries
-                .map(
-                  (entry) => cashOnly && entry.key != 'cash'
-                      ? Tooltip(
-                          message: 'Locked during the free trial',
-                          child: ChoiceChip(
-                            key: Key('payment-locked-${entry.key}'),
-                            avatar: const Icon(Icons.lock_outline, size: 16),
-                            label: Text(entry.value),
-                            selected: false,
-                            onSelected: null,
-                          ),
-                        )
-                      : Tooltip(
-                          message: 'Switch the payment method (${CartShortcuts.switchPaymentHint})',
-                          child: ChoiceChip(
-                            label: Text(entry.value),
-                            selected: cartState.paymentMethod == entry.key,
-                            onSelected: (_) => _choosePayment(entry.key),
-                          ),
-                        ),
-                )
-                .toList(),
-          ),
-          if (cashOnly) ...[
-            const SizedBox(height: 8),
-            const FreeTrialLockNote(message: freeTrialCashOnlyMessage),
-          ],
-          if (cartState.paymentMethod == 'paystack' && !cashOnly) ...[
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('mpesa-phone'),
-              controller: _phoneController,
-              focusNode: _phoneFocus,
-              decoration: const InputDecoration(
-                labelText: 'Customer\'s M-Pesa number',
-                hintText: '0712 345 678',
-                helperText: 'An M-Pesa prompt is sent to this phone. The customer enters their M-Pesa PIN and this screen updates by itself.',
-                helperMaxLines: 3,
-                prefixIcon: Icon(Icons.phone_android),
-              ),
-              keyboardType: TextInputType.phone,
-              onChanged: cart.setCustomerPhone,
-            ),
-            Align(
+    final cartList = ListView(
+      controller: _cartScroll,
+      // Every line is built, also out of sight, so a line picked in the search can be scrolled to (a list only builds
+      // what is in sight, and a line that is not built cannot be found). A cart is never so long that this costs.
+      scrollCacheExtent: const ScrollCacheExtent.pixels(1000000),
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (cartState.isEmpty) const Text('Your cart is empty.'),
+        if (cartState.isEmpty && heldCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Align(
               alignment: Alignment.centerLeft,
-              child: TextButton(
-                key: const Key('use-payment-page'),
-                onPressed: (_submitting || cartState.isEmpty || userId == null)
-                    ? null
-                    : () => _submit(cart, 'paystack', userId, usePaymentPage: true),
-                child: const Text('Customer pays by card instead? Open the payment page'),
+              child: TextButton.icon(
+                onPressed: () => showHeldSalesSheet(context),
+                icon: const Icon(Icons.pause_circle_outline),
+                label: Text('$heldCount held ${heldCount == 1 ? 'sale is' : 'sales are'} waiting'),
               ),
-            ),
-          ],
-          const SizedBox(height: 16),
-          TextField(
-            controller: _discountController,
-            decoration: const InputDecoration(labelText: 'Discount'),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (value) => cart.setDiscount(
-              Money.fromMajor(double.tryParse(value.trim()) ?? 0),
             ),
           ),
-          const SizedBox(height: 16),
-          _TotalsRow(label: 'Subtotal', value: cartState.subtotal),
-          _TotalsRow(label: 'Discount', value: discount),
-          _TotalsRow(label: 'Total', value: total, emphasize: true),
-          if (cartState.paymentMethod == 'mpesa_manual' && !cashOnly) ...[
-            const SizedBox(height: 16),
-            TillPaymentsPanel(
-              key: _tillPanelKey,
-              codeController: _tillCodeController,
-              codeFocus: _tillCodeFocus,
-              total: total,
-              // the one new payment of exactly the total completes the sale by itself (never while one is being completed)
-              onAutoPay: (_submitting || cartState.isEmpty || userId == null)
-                  ? null
-                  : (payment) {
-                      _tillCodeController.text = payment.code;
-                      _submitTill(cart, userId);
-                    },
-            ),
-          ],
-          if (cartState.paymentMethod == 'cash') ...[
-            const SizedBox(height: 16),
-            TextField(
-              controller: _cashReceivedController,
-              focusNode: _cashFocus,
-              decoration: const InputDecoration(
-                labelText: 'Cash received (optional)',
+        for (var i = 0; i < cartState.items.length; i++)
+          Card(
+            key: cartState.items[i].productId == null
+                ? null
+                : _lineKeys.putIfAbsent(cartState.items[i].lineId, GlobalKey.new),
+            color: cartState.items[i].productId != null && cartState.items[i].productId == _shownProductId
+                ? Theme.of(context).colorScheme.primaryContainer
+                : null,
+            shape: cartState.items[i].productId != null && cartState.items[i].productId == _shownProductId
+                ? RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: Theme.of(context).colorScheme.primary, width: 2),
+                  )
+                : null,
+            child: ListTile(
+              title: Text(cartState.items[i].displayName),
+              subtitle: cartState.items[i].hasWholesalePrice
+                  ? Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('${cartState.items[i].unitPrice.format()} each'),
+                        _LinePriceType(
+                          key: Key('cart-line-type-${cartState.items[i].lineId}'),
+                          wholesale: cartState.items[i].wholesaleIn(cartState.saleType),
+                          onPressed: () =>
+                              cart.setLineWholesale(i, !cartState.items[i].wholesaleIn(cartState.saleType)),
+                        ),
+                      ],
+                    )
+                  : Text('${cartState.items[i].unitPrice.format()} each'),
+              leading: IconButton(
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: () =>
+                    cart.updateQuantity(i, cartState.items[i].quantity - 1),
               ),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              onChanged: (value) => cart.setCashReceived(
-                Money.fromMajor(double.tryParse(value.trim()) ?? 0),
-              ),
-            ),
-            if (cartState.cashReceived.cents > 0) ...[
-              const SizedBox(height: 4),
-              _ChangeDueRow(cashReceived: cartState.cashReceived, total: total),
-            ],
-            if (cashShortfall && cashOnly) ...[
-              const SizedBox(height: 12),
-              Text(
-                'During the free trial the whole sale is paid in cash: enter at least ${total.format()}.',
-                key: const Key('free-trial-cash-short'),
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-            ],
-            if (cashShortfall && !cashOnly) ...[
-              const SizedBox(height: 12),
-              Text(
-                'How does the customer pay the rest (${(total - cartState.cashReceived).format()})?',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  ChoiceChip(
-                    key: const Key('rest-prompt'),
-                    label: const Text('Prompt to their phone'),
-                    selected: _restBy == 'prompt',
-                    onSelected: _submitting ? null : (_) => setState(() => _restBy = 'prompt'),
-                  ),
-                  ChoiceChip(
-                    key: const Key('rest-till'),
-                    label: const Text('Paid to till/paybill'),
-                    selected: _restBy == 'till',
-                    onSelected: _submitting
+                  Text('${cartState.items[i].quantity}'),
+                  IconButton(
+                    key: cartState.items[i].productId == null
                         ? null
-                        : (_) {
-                            // the cash is typed: leave its box, so the rest can be matched to a payment
-                            _cashFocus.unfocus();
-                            setState(() => _restBy = 'till');
-                          },
+                        : Key(cartState.items[i].packName == null
+                            ? 'cart-line-plus-${cartState.items[i].productId}'
+                            : 'cart-line-plus-${cartState.items[i].productId}-${cartState.items[i].packName}'),
+                    focusNode: cartState.items[i].productId == null
+                        ? null
+                        : _linePlusFocus.putIfAbsent(cartState.items[i].lineId, FocusNode.new),
+                    tooltip: 'One more',
+                    icon: const Icon(Icons.add_circle_outline),
+                    onPressed: () => cart.updateQuantity(
+                      i,
+                      cartState.items[i].quantity + 1,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    tooltip: 'Remove from sale',
+                    onPressed: () => _confirmRemove(
+                      cart,
+                      i,
+                      cartState.items[i].displayName,
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              if (_restBy == 'till')
-                TillPaymentsPanel(
-                  key: _tillPanelKey,
-                  codeController: _tillCodeController,
-                  codeFocus: _tillCodeFocus,
-                  total: total - cartState.cashReceived,
-                  // the one new payment of exactly the rest completes the sale - never while the cash is still being typed
-                  onAutoPay: (_submitting || userId == null || _cashFocus.hasFocus)
-                      ? null
-                      : (payment) {
-                          _tillCodeController.text = payment.code;
-                          _submitTill(cart, userId, cashReceived: ref.read(cartProvider).cashReceived);
-                        },
-                )
-              else ...[
-                TextField(
-                  key: const Key('mpesa-phone-split'),
-                  controller: _phoneController,
-                  decoration: const InputDecoration(
-                    labelText: 'Customer\'s M-Pesa number (for the rest)',
-                    hintText: '0712 345 678',
-                    prefixIcon: Icon(Icons.phone_android),
-                  ),
-                  keyboardType: TextInputType.phone,
-                  onChanged: cart.setCustomerPhone,
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: _submitting || userId == null
-                      ? null
-                      : () => _submitSplitPaystack(
-                            cart,
-                            userId,
-                            cartState.cashReceived,
-                          ),
-                  icon: const Icon(Icons.phone_android),
-                  label: Text(
-                    'Send M-Pesa prompt for ${(total - cartState.cashReceived).format()}',
-                  ),
-                ),
-              ],
-            ],
+            ),
+          ),
+        const SizedBox(height: 16),
+        Text('Sale type', style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            ChoiceChip(
+              label: const Text('Retail'),
+              selected: cartState.saleType == 'retail',
+              onSelected: (_) => cart.setSaleType('retail'),
+            ),
+            ChoiceChip(
+              label: const Text('Wholesale'),
+              selected: cartState.saleType == 'wholesale',
+              onSelected: (_) => cart.setSaleType('wholesale'),
+            ),
           ],
+        ),
+        if (cartState.isMixed)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'This sale has lines at the retail price and lines at the wholesale price. '
+              'Retail or Wholesale above puts every line at that price.',
+              key: const Key('cart-mixed-note'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        const SizedBox(height: 16),
+        Text('Payment method', style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: _paymentMethodLabels.entries
+              .map(
+                (entry) => cashOnly && entry.key != 'cash'
+                    ? Tooltip(
+                        message: 'Locked during the free trial',
+                        child: ChoiceChip(
+                          key: Key('payment-locked-${entry.key}'),
+                          avatar: const Icon(Icons.lock_outline, size: 16),
+                          label: Text(entry.value),
+                          selected: false,
+                          onSelected: null,
+                        ),
+                      )
+                    : Tooltip(
+                        message: 'Switch the payment method (${CartShortcuts.switchPaymentHint})',
+                        child: entry.key == 'paystack'
+                            ? _MpesaChip(
+                                label: entry.value,
+                                selected: cartState.paymentMethod == entry.key,
+                                onSelected: () => _choosePayment(entry.key),
+                              )
+                            : ChoiceChip(
+                                label: Text(entry.value),
+                                selected: cartState.paymentMethod == entry.key,
+                                onSelected: (_) => _choosePayment(entry.key),
+                              ),
+                      ),
+              )
+              .toList(),
+        ),
+        if (cashOnly) ...[
+          const SizedBox(height: 8),
+          const FreeTrialLockNote(message: freeTrialCashOnlyMessage),
         ],
+        if (cartState.paymentMethod == 'paystack' && !cashOnly) ...[
+          const SizedBox(height: 16),
+          TextField(
+            key: const Key('mpesa-phone'),
+            controller: _phoneController,
+            focusNode: _phoneFocus,
+            decoration: const InputDecoration(
+              labelText: 'Customer\'s M-Pesa number',
+              hintText: '0712 345 678',
+              helperText: 'An M-Pesa prompt is sent to this phone. The customer enters their M-Pesa PIN and this screen updates by itself.',
+              helperMaxLines: 3,
+              prefixIcon: Icon(Icons.phone_android),
+            ),
+            keyboardType: TextInputType.phone,
+            onChanged: cart.setCustomerPhone,
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const Key('use-payment-page'),
+              onPressed: (_submitting || cartState.isEmpty || userId == null)
+                  ? null
+                  : () => _submit(cart, 'paystack', userId, usePaymentPage: true),
+              child: const Text('Customer pays by card instead? Open the payment page'),
             ),
           ),
         ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              OutlinedButton.icon(
-                onPressed: (_submitting || cartState.isEmpty) ? null : _holdSale,
-                icon: const Icon(Icons.pause_circle_outline),
-                label: const Text('Hold'),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Tooltip(
-                  message: '${cartState.paymentMethod == 'paystack' ? 'Send the M-Pesa prompt' : 'Complete the sale'} (${CartShortcuts.completeHint})',
-                  child: FilledButton(
-                  onPressed: (_submitting || cartState.isEmpty || userId == null || (cashShortfall && (_restBy != 'till' || cashOnly)))
+        const SizedBox(height: 16),
+        TextField(
+          controller: _discountController,
+          decoration: const InputDecoration(labelText: 'Discount'),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (value) => cart.setDiscount(
+            Money.fromMajor(double.tryParse(value.trim()) ?? 0),
+          ),
+        ),
+        const SizedBox(height: 16),
+        _TotalsRow(label: 'Subtotal', value: cartState.subtotal),
+        _TotalsRow(label: 'Discount', value: discount),
+        _TotalsRow(label: 'Total', value: total, emphasize: true),
+        if (cartState.paymentMethod == 'mpesa_manual' && !cashOnly) ...[
+          const SizedBox(height: 16),
+          TillPaymentsPanel(
+            key: _tillPanelKey,
+            codeController: _tillCodeController,
+            codeFocus: _tillCodeFocus,
+            total: total,
+            // the one new payment of exactly the total completes the sale by itself (never while one is being completed)
+            onAutoPay: (_submitting || cartState.isEmpty || userId == null)
+                ? null
+                : (payment) {
+                    _tillCodeController.text = payment.code;
+                    _submitTill(cart, userId);
+                  },
+          ),
+        ],
+        if (cartState.paymentMethod == 'cash') ...[
+          const SizedBox(height: 16),
+          TextField(
+            controller: _cashReceivedController,
+            focusNode: _cashFocus,
+            decoration: const InputDecoration(
+              labelText: 'Cash received (optional)',
+            ),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (value) => cart.setCashReceived(
+              Money.fromMajor(double.tryParse(value.trim()) ?? 0),
+            ),
+          ),
+          if (cartState.cashReceived.cents > 0) ...[
+            const SizedBox(height: 4),
+            _ChangeDueRow(cashReceived: cartState.cashReceived, total: total),
+          ],
+          if (cashShortfall && cashOnly) ...[
+            const SizedBox(height: 12),
+            Text(
+              'During the free trial the whole sale is paid in cash: enter at least ${total.format()}.',
+              key: const Key('free-trial-cash-short'),
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ],
+          if (cashShortfall && !cashOnly) ...[
+            const SizedBox(height: 12),
+            Text(
+              'How does the customer pay the rest (${(total - cartState.cashReceived).format()})?',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  key: const Key('rest-prompt'),
+                  label: const Text('Prompt to their phone'),
+                  selected: _restBy == 'prompt',
+                  onSelected: _submitting ? null : (_) => setState(() => _restBy = 'prompt'),
+                ),
+                ChoiceChip(
+                  key: const Key('rest-till'),
+                  label: const Text('Paid to Pochi/Buy Goods/Paybill'),
+                  selected: _restBy == 'till',
+                  onSelected: _submitting
                       ? null
-                      : cashShortfall
-                          ? () => _submitTill(cart, userId, cashReceived: cartState.cashReceived)
-                          : () => _submit(cart, cartState.paymentMethod, userId),
-                  child: _submitting
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(cartState.paymentMethod == 'paystack' ? 'Send M-Pesa prompt' : 'Complete Sale'),
-                  ),
+                      : (_) {
+                          // the cash is typed: leave its box, so the rest can be matched to a payment
+                          _cashFocus.unfocus();
+                          setState(() => _restBy = 'till');
+                        },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_restBy == 'till')
+              TillPaymentsPanel(
+                key: _tillPanelKey,
+                codeController: _tillCodeController,
+                codeFocus: _tillCodeFocus,
+                total: total - cartState.cashReceived,
+                // the one new payment of exactly the rest completes the sale - never while the cash is still being typed
+                onAutoPay: (_submitting || userId == null || _cashFocus.hasFocus)
+                    ? null
+                    : (payment) {
+                        _tillCodeController.text = payment.code;
+                        _submitTill(cart, userId, cashReceived: ref.read(cartProvider).cashReceived);
+                      },
+              )
+            else ...[
+              TextField(
+                key: const Key('mpesa-phone-split'),
+                controller: _phoneController,
+                decoration: const InputDecoration(
+                  labelText: 'Customer\'s M-Pesa number (for the rest)',
+                  hintText: '0712 345 678',
+                  prefixIcon: Icon(Icons.phone_android),
+                ),
+                keyboardType: TextInputType.phone,
+                onChanged: cart.setCustomerPhone,
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _submitting || userId == null
+                    ? null
+                    : () => _submitSplitPaystack(
+                          cart,
+                          userId,
+                          cartState.cashReceived,
+                        ),
+                icon: const Icon(Icons.phone_android),
+                label: Text(
+                  'Send M-Pesa prompt for ${(total - cartState.cashReceived).format()}',
                 ),
               ),
             ],
-          ),
+          ],
+        ],
+      ],
+    );
+
+    final checkoutBar = SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            OutlinedButton.icon(
+              onPressed: (_submitting || cartState.isEmpty) ? null : _holdSale,
+              icon: const Icon(Icons.pause_circle_outline),
+              label: const Text('Hold'),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Tooltip(
+                message: '${cartState.paymentMethod == 'paystack' ? 'Send the M-Pesa prompt' : 'Complete the sale'} (${CartShortcuts.completeHint})',
+                child: FilledButton(
+                // M-Pesa is in Safaricom's green, here as on its choice above
+                style: cartState.paymentMethod == 'paystack'
+                    ? FilledButton.styleFrom(backgroundColor: safaricomGreenDeep, foregroundColor: Colors.white)
+                    : null,
+                onPressed: (_submitting || cartState.isEmpty || userId == null || (cashShortfall && (_restBy != 'till' || cashOnly)))
+                    ? null
+                    : cashShortfall
+                        ? () => _submitTill(cart, userId, cashReceived: cartState.cashReceived)
+                        : () => _submit(cart, cartState.paymentMethod, userId),
+                child: _submitting
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(cartState.paymentMethod == 'paystack' ? 'Send M-Pesa prompt' : 'Complete Sale'),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
+    );
+
+    final itemsPane = KeyedSubtree(
+      key: const Key('sale-items-pane'),
+      child: _itemsPane(context, cart, cartState, productsAsync),
+    );
+    final cartPane = KeyedSubtree(
+      key: const Key('sale-cart-pane'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _cartHeader(context, cartState),
+          const Divider(height: 1),
+          Expanded(child: cartList),
+          // side by side, the buttons are under the cart they complete; on a phone they are at the foot of the screen
+          if (wide) ...[
+            const Divider(height: 1),
+            checkoutBar,
+          ],
+        ],
+      ),
+    );
+
+    // Side by side, the buttons are at the foot of the cart, inside the screen (not the screen's own bottom bar, which a
+    // message is always shown above): a message such as 'Added "Soda".' floats just above them instead of covering them.
+    final theme = Theme.of(context);
+    return Theme(
+      data: wide
+          ? theme.copyWith(
+              snackBarTheme: theme.snackBarTheme.copyWith(
+                behavior: SnackBarBehavior.floating,
+                insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 80),
+              ),
+            )
+          : theme,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('New Sale'),
+          actions: const [HeldSalesButton()],
+        ),
+        body: wide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: itemsPane),
+                  const VerticalDivider(width: 1, thickness: 1),
+                  Expanded(child: cartPane),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // more room for the items while the cart is empty, more for the cart once it has some
+                  Expanded(flex: cartState.isEmpty ? 3 : 2, child: itemsPane),
+                  const Divider(height: 1, thickness: 1),
+                  Expanded(flex: cartState.isEmpty ? 2 : 3, child: cartPane),
+                ],
+              ),
+        bottomNavigationBar: wide ? null : checkoutBar,
+      ),
+    );
+  }
+}
+
+/// The M-Pesa payment choice, in Safaricom's green: outlined in green until chosen, then filled green with white writing.
+class _MpesaChip extends StatelessWidget {
+  const _MpesaChip({required this.label, required this.selected, required this.onSelected});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    // green writing on the screen's own background: the darker green on a light one, Safaricom's own on a dark one
+    final ink = Theme.of(context).brightness == Brightness.dark ? safaricomGreen : safaricomGreenDeep;
+    return ChoiceChip(
+      key: const Key('payment-mpesa'),
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onSelected(),
+      selectedColor: safaricomGreenDeep,
+      checkmarkColor: Colors.white,
+      side: BorderSide(color: selected ? safaricomGreenDeep : safaricomGreen, width: 1.5),
+      labelStyle: TextStyle(color: selected ? Colors.white : ink, fontWeight: FontWeight.w700),
     );
   }
 }
@@ -1132,8 +1271,8 @@ class _ChangeDueRow extends StatelessWidget {
   }
 }
 
-/// The small label on a search result: the product is already in the cart (how many), or only in the inventory (how many
-/// in stock).
+/// The small label on an item in the items list: the product is already in the cart (how many), or how many are in
+/// stock.
 class _SearchPlace extends StatelessWidget {
   const _SearchPlace({required this.productId, required this.inCart, required this.stock});
   final String productId;
@@ -1152,7 +1291,7 @@ class _SearchPlace extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
-        there ? 'In cart × $inCart' : 'In inventory · ${stock > 0 ? '$stock in stock' : 'none in stock'}',
+        there ? 'In cart × $inCart' : (stock > 0 ? '$stock in stock' : 'None in stock'),
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: there ? scheme.onPrimary : (stock > 0 ? scheme.onSurfaceVariant : scheme.error),
               fontWeight: FontWeight.w600,

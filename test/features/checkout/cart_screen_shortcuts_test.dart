@@ -25,8 +25,8 @@ import 'package:nexapos_mobile/features/checkout/cart_notifier.dart';
 import 'package:nexapos_mobile/features/checkout/cart_screen.dart';
 import 'package:nexapos_mobile/features/products/products_screen.dart';
 
-/// The cashier's keyboard in the cart: F8 goes round the payment methods (Cash, M-Pesa Prompt, M-Pesa Till/Paybill), F9 (or Ctrl+Enter) does what the big button does,
-/// choosing M-Pesa Prompt puts the cursor in the customer's number, and the hover hints name the keys.
+/// The cashier's keyboard in the cart: F8 goes round the payment methods (Cash, M-Pesa, Pochi/Buy Goods/Paybill), F9 (or Ctrl+Enter) does what the big button does,
+/// choosing M-Pesa puts the cursor in the customer's number, and the hover hints name the keys.
 class _Session extends SessionNotifier {
   @override
   User? build() => const User(
@@ -177,7 +177,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('F8 goes round Cash -> M-Pesa Prompt -> M-Pesa Till/Paybill -> Cash, and round again', (tester) async {
+  testWidgets('F8 goes round Cash -> M-Pesa -> Pochi/Buy Goods/Paybill -> Cash, and round again', (tester) async {
     await pumpCart(tester);
     expect(methodOf(), 'cash');
 
@@ -198,7 +198,7 @@ void main() {
     expect(methodOf(), 'paystack');
   });
 
-  testWidgets('choosing M-Pesa Prompt (by F8) puts the cursor in the customer\'s number field, ready to type', (tester) async {
+  testWidgets('choosing M-Pesa (by F8) puts the cursor in the customer\'s number field, ready to type', (tester) async {
     await pumpCart(tester);
     await pressKey(tester, LogicalKeyboardKey.f8);
 
@@ -207,9 +207,9 @@ void main() {
     expect(container.read(cartProvider).customerPhone, '0712 345 678');
   });
 
-  testWidgets('choosing M-Pesa Prompt with the mouse puts the cursor there too', (tester) async {
+  testWidgets('choosing M-Pesa with the mouse puts the cursor there too', (tester) async {
     await pumpCart(tester);
-    await tester.tap(find.widgetWithText(ChoiceChip, 'M-Pesa Prompt'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'M-Pesa'));
     await tester.pumpAndSettle();
 
     expect(methodOf(), 'paystack');
@@ -218,8 +218,8 @@ void main() {
 
   testWidgets('going back to Cash puts the cursor in the cash received field', (tester) async {
     await pumpCart(tester);
-    await pressKey(tester, LogicalKeyboardKey.f8); // M-Pesa Prompt
-    await pressKey(tester, LogicalKeyboardKey.f8); // M-Pesa Till/Paybill
+    await pressKey(tester, LogicalKeyboardKey.f8); // M-Pesa
+    await pressKey(tester, LogicalKeyboardKey.f8); // Pochi/Buy Goods/Paybill
     await pressKey(tester, LogicalKeyboardKey.f8); // Cash
 
     final cash = tester.widget<TextField>(find.widgetWithText(TextField, 'Cash received (optional)'));
@@ -260,7 +260,7 @@ void main() {
     expect(checkout.sales, hasLength(1));
   });
 
-  testWidgets('F9 with M-Pesa Prompt chosen sends the prompt to the number typed', (tester) async {
+  testWidgets('F9 with M-Pesa chosen sends the prompt to the number typed', (tester) async {
     await pumpCart(tester);
     await pressKey(tester, LogicalKeyboardKey.f8);
     await tester.enterText(find.byKey(const Key('mpesa-phone')), '0712 345 678');
@@ -271,7 +271,7 @@ void main() {
     expect(checkout.sales, isEmpty, reason: 'no cash sale was made');
   });
 
-  testWidgets('F9 with M-Pesa Prompt chosen and no number: nothing is sent, and the cashier is told', (tester) async {
+  testWidgets('F9 with M-Pesa chosen and no number: nothing is sent, and the cashier is told', (tester) async {
     await pumpCart(tester);
     await pressKey(tester, LogicalKeyboardKey.f8);
 
@@ -369,7 +369,7 @@ void main() {
 
     final chipTips = tester.widgetList<Tooltip>(find.ancestor(of: find.byType(ChoiceChip), matching: find.byType(Tooltip)));
     expect(chipTips.map((t) => t.message), contains('Switch the payment method (F8)'));
-    expect(chipTips, hasLength(3), reason: 'Cash, M-Pesa Prompt and M-Pesa Till/Paybill');
+    expect(chipTips, hasLength(3), reason: 'Cash, M-Pesa and Pochi/Buy Goods/Paybill');
 
     final bottom = tester.widget<Tooltip>(find.ancestor(of: find.widgetWithText(FilledButton, 'Complete Sale'), matching: find.byType(Tooltip)).first);
     expect(bottom.message, 'Complete the sale (F9 or Ctrl+Enter)');

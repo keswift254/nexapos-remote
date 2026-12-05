@@ -8,9 +8,9 @@ import '../products/products_screen.dart' show allProductsProvider;
 
 /// Quick add-to-cart search reachable straight from the dashboard,
 /// without navigating into the full New Sale screen first. Mirrors
-/// NewSaleScreen's own search+tap-to-add behavior (same provider, same
-/// active-only/in-stock rules) so the cart stays consistent no matter
-/// which entry point was used.
+/// the sale screen's own search+tap-to-add behavior (same provider, same
+/// active-only rules) so the cart stays consistent no matter which entry
+/// point was used.
 class ProductSearchDialog extends ConsumerStatefulWidget {
   const ProductSearchDialog({super.key});
 
