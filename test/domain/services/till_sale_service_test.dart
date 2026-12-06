@@ -445,11 +445,13 @@ void main() {
   group('over the shop\'s Wi-Fi (a device of the shop receives the till phone\'s messages itself)', () {
     late WifiTillInbox wifiInbox;
     late TillSaleService withWifi;
+    late List<Duration> waited;
     var reachable = true;
     const message = 'SJK2TILL9X Confirmed. You have received Ksh120.00 from JOHN DOE 0712345678 on 6/12/26 at 10:15 AM';
 
     setUp(() async {
       reachable = true;
+      waited = [];
       wifiInbox = WifiTillInbox(storage: MemoryWifiTillInboxStorage());
       withWifi = TillSaleService(
         loadCredentials: () async => const PaystackCredentials(
@@ -467,6 +469,7 @@ void main() {
           ask: (request) async => reachable ? wifiInbox.handle(request) : null,
           peerKnown: () => true,
         ),
+        wait: (duration) async => waited.add(duration),
       );
     });
 
@@ -545,6 +548,91 @@ void main() {
       reachable = false;
       final done = await sellHere() as TillSaleDone;
       expect(done.payments.single.viaWifi, isFalse);
+    });
+
+    group('while the shop server gets the till phone\'s messages (it confirmed one)', () {
+      const notReceived = TillClaimRefused('not_received', 'No M-Pesa message with this code has arrived yet.');
+
+      setUp(() async {
+        await wifiInbox.ingest('SJK2TILL0A Confirmed. You have received Ksh5.00 from A B 0700000000 on 6/12/26 at 9:00 AM',
+            sender: 'MPESA');
+        await wifiInbox.compareWithServer(
+            [(code: 'SJK2TILL0A', messageReceived: true, amountCents: 500, at: DateTime.now().toUtc())]);
+        await wifiInbox.ingest(message, sender: 'MPESA');
+      });
+
+      test('a payment only the Wi-Fi has is not sold to a till that can reach the server: asked again, then refused',
+          () async {
+        inbox.answer = (_) => notReceived;
+        final refused = await sellHere() as TillSaleRefused;
+        expect(refused.message, TillSaleService.notOnServerMessage);
+        expect(refused.refreshList, isTrue);
+        expect(inbox.claims, hasLength(1 + TillSaleService.serverRetries));
+        expect(waited, List.filled(TillSaleService.serverRetries, TillSaleService.serverRetryDelay));
+        expect(await salesCount(), 0);
+        expect(wifiRow(await wifiInbox.list())['used'], isNull, reason: 'not used over the Wi-Fi either');
+        expect(await wifiInbox.waitingToReport(), 0);
+      });
+
+      test('the server gets it a moment later: sold on the server, and recorded over the Wi-Fi', () async {
+        var asked = 0;
+        inbox.answer = (claim) => ++asked < 3
+            ? notReceived
+            : TillPayment(code: claim.code, messageReceived: true, amount: Money(claim.amountCents), payerName: 'JOHN DOE');
+        final done = await sellHere() as TillSaleDone;
+        expect(done.payments.single.viaWifi, isFalse);
+        expect(waited, hasLength(2));
+        final used = wifiRow(await wifiInbox.list())['used'] as Map;
+        expect(used['sale_id'], done.sale.id);
+        expect(await wifiInbox.waitingToReport(), 0, reason: 'the server has it already');
+      });
+
+      test('the server says another sale used it meanwhile: refused as used, nothing more asked', () async {
+        var asked = 0;
+        inbox.answer = (_) => ++asked < 2
+            ? notReceived
+            : const TillClaimRefused('used', 'This M-Pesa code was already used on sale S-0042.', usedOnSale: 'S-0042');
+        final refused = await sellHere() as TillSaleRefused;
+        expect(refused.message, 'This M-Pesa code was already used on sale S-0042.');
+        expect(waited, hasLength(1));
+        expect(await salesCount(), 0);
+      });
+
+      test('no internet: the Wi-Fi decides, as before', () async {
+        inbox.answer = (_) => const PaystackOfflineException();
+        final done = await sellHere() as TillSaleDone;
+        expect(done.payments.single.viaWifi, isTrue);
+        expect(waited, isEmpty);
+        expect(await wifiInbox.waitingToReport(), 1);
+      });
+
+      test('one the server confirmed is sold over the Wi-Fi when the server says not yet (it had it)', () async {
+        await wifiInbox.compareWithServer(
+            [(code: 'SJK2TILL9X', messageReceived: true, amountCents: 12000, at: DateTime.now().toUtc())]);
+        inbox.answer = (_) => notReceived;
+        final done = await sellHere() as TillSaleDone;
+        expect(done.payments.single.viaWifi, isTrue);
+        expect(waited, isEmpty);
+      });
+
+      test('two payments: the one only the Wi-Fi has is named, and the other is given back', () async {
+        await wifiInbox.ingest('SJK2TILL9Y Confirmed. You have received Ksh20.00 from JOHN DOE 0712345678 on 6/12/26 at 10:16 AM',
+            sender: 'MPESA');
+        inbox.answer = (claim) => claim.code == 'SJK2TILL9Y'
+            ? notReceived
+            : TillPayment(code: claim.code, messageReceived: true, amount: Money(claim.amountCents));
+        final refused = await withWifi.complete(
+          cart: sodas(2),
+          discount: const Money.zero(),
+          saleType: 'retail',
+          userId: cashierId,
+          typedCode: 'SJK2TILL9X, SJK2TILL9Y',
+          knownAmounts: const {'SJK2TILL9X': Money(10000), 'SJK2TILL9Y': Money(2000)},
+        ) as TillSaleRefused;
+        expect(refused.message, startsWith('The payment SJK2TILL9Y reached the shop\'s PC over the Wi-Fi, but the shop server'));
+        expect(inbox.releases.map((r) => r.code), ['SJK2TILL9X']);
+        expect(await salesCount(), 0);
+      });
     });
 
     test('the sale could not be saved after the Wi-Fi took the code: given back there, usable again', () async {

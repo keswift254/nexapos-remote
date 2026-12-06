@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import '../../data/payments/payment_inbox_gateway.dart' show normalizeMpesaCode;
 import 'mpesa_sms.dart';
 
@@ -14,6 +16,13 @@ import 'mpesa_sms.dart';
 /// A code used here while the internet is down is reported to the shop server later (see [pendingReports]): that is how a
 /// till that checks online learns it is used. The server answering that another sale already used it is a CONFLICT, shown
 /// to the owner - the one case two inboxes cannot rule out by themselves.
+///
+/// Made-up messages. Whoever has this device's key could send it a payment message nobody paid. The till phone passes
+/// every message to the shop server too, with ANOTHER key, so the server is the witness: once online, each message that
+/// came here is looked for on the server (see [compareWithServer]). One the server never gets, or has with another amount,
+/// is FLAGGED for the owner (see [checks]), as is a message that came from another device or program than the till phone's
+/// usual one, and a second message with the same code but another amount. While the shop server is getting the till
+/// phone's messages, a till that can reach the server is refused a code only this device has (see [claim]).
 class WifiTillInbox {
   WifiTillInbox({required this.storage, DateTime Function()? now}) : _now = now ?? DateTime.now;
 
@@ -29,8 +38,34 @@ class WifiTillInbox {
   /// How long a payment is remembered. The tills list at most the last 72 hours; a payment's code stays "used" for this long.
   static const keepFor = Duration(days: 14);
 
+  /// A message the shop server was first asked about within this long after it came here came while this device could
+  /// reach the server (the reporter asks every 20 seconds) - so the till phone could too.
+  static const cameOnlineWithin = Duration(minutes: 3);
+
+  /// How long the till phone has to pass such a message on to the shop server as well, before its absence there is flagged.
+  /// (The Android app tries again after 30 seconds, 1, 2, 4, 8 and 16 minutes.)
+  static const serverGrace = Duration(minutes: 30);
+
+  /// The longest a message that came while the internet was down is waited for on the shop server. The Android app keeps
+  /// trying with ever longer waits (up to 5 hours apart); an iPhone Shortcut does not try again.
+  static const longestWait = Duration(hours: 6);
+
+  /// The shop server counts as getting the till phone's messages for this long after it last confirmed one; only then is a
+  /// message it never got flagged, or refused at checkout. (A shop whose till phone passes messages to this device only has
+  /// no witness, and nothing is flagged for it.)
+  static const witnessFor = Duration(hours: 72);
+
+  /// The way a message came is learnt as the till phone's own only when it reached this device and the shop server within
+  /// this long of each other (a copy of a real message sent later teaches nothing).
+  static const learnWithin = Duration(minutes: 15);
+
+  /// The ways of the till phone kept (the newest).
+  static const maxUsualSources = 8;
+
   final Map<String, _Row> _rows = {};
   final List<({String code, String saleId})> _onlineReleases = [];
+  final List<({WifiTillSource source, DateTime at})> _usual = [];
+  DateTime? _serverConfirmedAt;
   var _nextOrder = 1;
   var _senderSeen = false;
   var _loaded = false;
@@ -45,6 +80,10 @@ class WifiTillInbox {
   /// the app started.
   DateTime? lastMessageAt;
   String? lastMessageReason;
+
+  /// How many payments the owner should check (see [checks]); kept up to date with every change, 0 until the inbox is first
+  /// used.
+  final ValueNotifier<int> toCheck = ValueNotifier(0);
 
   /// True once the till phone passes on who each SMS came from: a message a person typed and sent is then refused.
   bool get senderCheck => _senderSeen;
@@ -64,11 +103,12 @@ class WifiTillInbox {
 
   /// Keeps [text] when it is a payment RECEIVED (see [MpesaSms]); drops anything else unread. [sender]: who the SMS came
   /// from, as the phone saw it. As on the server, the first message that comes with a sender switches the sender check on
-  /// for good, and from then on a message without one is refused too.
+  /// for good, and from then on a message without one is refused too. [source]: how it came (see [WifiTillSource]).
   ///
   /// reason: recorded | already_have_it | not_a_payment | from_a_person | no_sender. Throws [WifiTillRefusal] (`too_many`)
-  /// past [hourlyLimit] messages in an hour, (`too_long`) for a text longer than an SMS can be.
-  Future<({bool recorded, String reason})> ingest(String text, {String? sender}) => _locked(() async {
+  /// past [hourlyLimit] messages in an hour, (`too_long`) for a text longer than an SMS can be. A second message with a
+  /// code already here changes nothing either, but one for ANOTHER amount is flagged for the owner.
+  Future<({bool recorded, String reason})> ingest(String text, {String? sender, WifiTillSource? source}) => _locked(() async {
         final now = _now().toUtc();
         final start = _windowStart;
         if (start == null || start.isBefore(now.subtract(const Duration(hours: 1)))) {
@@ -105,7 +145,18 @@ class WifiTillInbox {
         if (payment == null) return _answer(false, 'not_a_payment');
 
         final row = _rows[payment.code];
-        if (row != null && row.receivedAt != null) return _answer(false, 'already_have_it');
+        if (row != null && row.receivedAt != null) {
+          // The same message twice (a Shortcut that ran twice), or another message about the same payment (an M-Pesa
+          // alert and a bank's): the same amount. Another amount is no message about this payment - the first is kept, as
+          // on the server, and the owner is told.
+          final first = row.amountCents;
+          final again = payment.amountCents;
+          if (first != null && again != null && first != again && row.second == null) {
+            row.second = (amountCents: again, receivedAt: _seconds(now), source: source);
+            await _save();
+          }
+          return _answer(false, 'already_have_it');
+        }
         // A new code, or a code a till used before its message arrived: the message's details are taken.
         final target = row ?? (_rows[payment.code] = _Row(payment.code, _nextOrder++));
         target
@@ -115,7 +166,8 @@ class WifiTillInbox {
           ..accountRef = payment.accountRef
           ..paidAtText = payment.paidAtText
           ..message = payment.message
-          ..receivedAt = _seconds(now);
+          ..receivedAt = _seconds(now)
+          ..source = source;
         await _save();
         return _answer(true, 'recorded');
       });
@@ -140,7 +192,7 @@ class WifiTillInbox {
             final byTime = (b.receivedAt ?? b.claimedAt)!.compareTo((a.receivedAt ?? a.claimedAt)!);
             return byTime != 0 ? byTime : b.order.compareTo(a.order);
           });
-        return [for (final row in rows.take(200)) row.view()];
+        return [for (final row in rows.take(200)) row.view(_openFlagsOf(row))];
       });
 
   /// Uses [code] on one sale - the server's rules: the same sale asking again is told yes again, any other sale is refused
@@ -148,6 +200,10 @@ class WifiTillInbox {
   /// is taken on the till's word. [acceptAmount]: the cashier was told the amount differs and goes ahead anyway.
   /// [alreadyOnline]: the till already used the code on the shop server for this sale; this only records it here, so a till
   /// checking over the Wi-Fi sees it used too (and it is never reported to the server again).
+  ///
+  /// [serverNotReceived]: the till asked the shop server first, and the server has no message for the code. While the
+  /// server is getting the till phone's messages (it confirmed one in the last [witnessFor]), a message only this device has
+  /// may be made up: refused (`not_on_server`) - the till asks the server again, and the server decides.
   ///
   /// Returns `{confirmed, payment}`; throws [WifiTillRefusal].
   Future<Map<String, dynamic>> claim({
@@ -158,6 +214,7 @@ class WifiTillInbox {
     bool requireMessage = true,
     bool acceptAmount = false,
     bool alreadyOnline = false,
+    bool serverNotReceived = false,
   }) =>
       _locked(() async {
         final normalized = _code(code);
@@ -185,6 +242,10 @@ class WifiTillInbox {
           // has it too.
           if (alreadyOnline && row.online == 'pending') row.online = 'reported';
         } else {
+          if (serverNotReceived && row.receivedAt != null && row.check != 'confirmed' && _serverIsWitness(now)) {
+            throw const WifiTillRefusal(409, 'not_on_server',
+                'The till phone\'s message for this code reached this device over the Wi-Fi, but not the shop server.');
+          }
           final seen = row.amountCents;
           if (seen == null && !acceptAmount) {
             throw const WifiTillRefusal(
@@ -197,7 +258,7 @@ class WifiTillInbox {
           row.claim(saleId, number, amountCents, now, online: alreadyOnline ? 'reported' : 'pending');
         }
         await _save();
-        return {'confirmed': row.receivedAt != null, 'payment': row.view()};
+        return {'confirmed': row.receivedAt != null, 'payment': row.view(_openFlagsOf(row))};
       });
 
   /// Frees a code a sale had used (the sale was not saved after all). False when that sale does not hold the code.
@@ -227,7 +288,7 @@ class WifiTillInbox {
           row.archivedAt = null;
         }
         await _save();
-        return row.view();
+        return row.view(_openFlagsOf(row));
       });
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -289,6 +350,201 @@ class WifiTillInbox {
   Future<int> waitingToReport() async => (await pendingReports()).length;
 
   // ---------------------------------------------------------------------------------------------------------------
+  // Made-up messages: the shop server as the witness
+
+  /// Whether the shop server should be asked about the messages that came here (see [compareWithServer]): null when there
+  /// is nothing to ask about; else how many hours back its list must go, and whether a message came lately ([soon]: worth
+  /// asking within seconds, so a message that came while the server could be reached is known as one).
+  Future<({int hours, bool soon})?> serverCheckNeeded() => _locked(() async {
+        final now = _now().toUtc();
+        final since = now.subtract(witnessFor);
+        DateTime? oldest;
+        var soon = false;
+        for (final row in _rows.values) {
+          final received = row.receivedAt;
+          if (received == null || !row.awaitsServer || !received.isAfter(since)) continue;
+          if (oldest == null || received.isBefore(oldest)) oldest = received;
+          if (row.serverLookAt == null && now.difference(received) < const Duration(minutes: 10)) soon = true;
+        }
+        if (oldest == null) return null;
+        final hours = (now.difference(oldest).inMinutes / 60).ceil() + 1;
+        return (hours: hours.clamp(1, 72), soon: soon);
+      });
+
+  /// What the shop server says about the messages that came here. [payments]: the server's payments - its list (newest
+  /// first, at most 200: [full] when it sent that many, so older ones may be missing from it), or with [partial] just one
+  /// the server sent back (then a code not in [payments] is not taken as missing).
+  ///
+  /// A message the server has too, for the same amount, is confirmed; for another amount it is flagged
+  /// ([WifiTillFlag.differsOnServer]). One the server does not have is flagged ([WifiTillFlag.notOnServer]) once the till
+  /// phone has had time enough to pass it on there: [serverGrace] when it came while the server could be reached, else as
+  /// long again as the server could not be reached (between [serverGrace] and [longestWait]) - and only while the server
+  /// is getting the till phone's messages at all. A flagged message the server gets after all is confirmed then.
+  Future<void> compareWithServer(List<WifiTillServerPayment> payments, {bool full = false, bool partial = false}) =>
+      _locked(() async {
+        final now = _now().toUtc();
+        final byCode = {for (final payment in payments) payment.code: payment};
+        var changed = false;
+        final waiting = [
+          for (final row in _rows.values)
+            if (row.receivedAt != null && row.awaitsServer) row,
+        ];
+        for (final row in waiting) {
+          final server = byCode[row.code];
+          if (server == null || !server.messageReceived) continue;
+          final here = row.amountCents;
+          final there = server.amountCents;
+          if (here != null && there != null && here != there) {
+            row
+              ..check = 'differs'
+              ..serverAmountCents = there;
+          } else {
+            row.check = 'confirmed';
+            _serverConfirmedAt = now;
+            final serverAt = server.at;
+            if (serverAt != null && serverAt.difference(row.receivedAt!).abs() <= learnWithin) _learn(row.source, now);
+          }
+          changed = true;
+        }
+        if (!partial) {
+          DateTime? oldest;
+          if (full) {
+            for (final payment in payments) {
+              final at = payment.at;
+              if (at != null && (oldest == null || at.isBefore(oldest))) oldest = at;
+            }
+          }
+          final witness = _serverIsWitness(now);
+          for (final row in waiting) {
+            if (!row.awaitsServer) continue;
+            final server = byCode[row.code];
+            if (server != null && server.messageReceived) continue;
+            // Older than what a full list reaches: it may be there all the same.
+            if (full && (oldest == null || row.receivedAt!.isBefore(oldest.add(const Duration(hours: 1))))) continue;
+            if (row.serverLookAt == null) {
+              row.serverLookAt = _seconds(now);
+              changed = true;
+            }
+            if (row.check == 'unchecked' && witness && !now.isBefore(_missingAfter(row))) {
+              row.check = 'missing';
+              changed = true;
+            }
+          }
+        }
+        if (changed) await _save();
+      });
+
+  /// Whether the shop server is getting the till phone's messages (it confirmed one in the last [witnessFor]).
+  bool _serverIsWitness(DateTime now) {
+    final confirmed = _serverConfirmedAt;
+    return confirmed != null && now.difference(confirmed) <= witnessFor;
+  }
+
+  /// When a message the shop server does not have is flagged (see [compareWithServer]).
+  DateTime _missingAfter(_Row row) {
+    final received = row.receivedAt!;
+    final late = row.serverLookAt!.difference(received);
+    if (late <= cameOnlineWithin) return received.add(serverGrace);
+    var wait = late + const Duration(minutes: 10);
+    if (wait < serverGrace) wait = serverGrace;
+    if (wait > longestWait) wait = longestWait;
+    return row.serverLookAt!.add(wait);
+  }
+
+  /// The way [source] came is the till phone's own (a message that came that way, the shop server got too).
+  void _learn(WifiTillSource? source, DateTime now) {
+    if (source == null) return;
+    _usual
+      ..removeWhere((usual) => usual.source.same(source))
+      ..insert(0, (source: source, at: _seconds(now)));
+    if (_usual.length > maxUsualSources) _usual.removeRange(maxUsualSources, _usual.length);
+  }
+
+  /// What is wrong with [row], newest kind first; empty when nothing is.
+  List<String> _flagsOf(_Row row) {
+    if (row.receivedAt == null) return const [];
+    final source = row.source;
+    return [
+      if (row.check == 'differs') WifiTillFlag.differsOnServer,
+      if (row.second != null) WifiTillFlag.secondMessage,
+      if (row.check == 'missing') WifiTillFlag.notOnServer,
+      if (row.check != 'confirmed' && source != null && _usual.isNotEmpty && !_usual.any((usual) => usual.source.same(source)))
+        WifiTillFlag.otherDevice,
+    ];
+  }
+
+  /// [row]'s flags the owner has not marked as checked.
+  List<String> _openFlagsOf(_Row row) => [
+        for (final flag in _flagsOf(row))
+          if (!row.checkedFlags.contains(flag)) flag,
+      ];
+
+  /// The payments the owner should check, newest first, and how far the shop server can be a witness.
+  Future<WifiTillChecks> checks() => _locked(() async {
+        final now = _now().toUtc();
+        final rows = _rows.values.where((row) => _openFlagsOf(row).isNotEmpty).toList()
+          ..sort((a, b) => b.receivedAt!.compareTo(a.receivedAt!));
+        final judged = _rows.values
+            .where((row) => row.receivedAt != null && const ['confirmed', 'differs', 'missing'].contains(row.check))
+            .toList()
+          ..sort((a, b) => b.receivedAt!.compareTo(a.receivedAt!));
+        var missingInARow = 0;
+        for (final row in judged) {
+          if (row.check != 'missing') break;
+          missingInARow++;
+        }
+        return WifiTillChecks(
+          toCheck: [
+            for (final row in rows)
+              WifiTillCheck(
+                code: row.code,
+                flags: _openFlagsOf(row),
+                amountCents: row.amountCents,
+                payerName: row.payerName ?? '',
+                receivedAt: row.receivedAt!,
+                usedOnSale: row.saleNumber,
+                source: row.source,
+                usualSources: [for (final usual in _usual) usual.source],
+                serverAmountCents: row.serverAmountCents,
+                secondAmountCents: row.second?.amountCents,
+                secondSource: row.second?.source,
+                cameWhileOnline: row.serverLookAt != null && row.serverLookAt!.difference(row.receivedAt!) <= cameOnlineWithin,
+              ),
+          ],
+          serverConfirmedAt: _serverConfirmedAt,
+          notOnServerInARow: missingInARow,
+          serverNeverConfirmed: _serverConfirmedAt == null &&
+              _rows.values.any((row) =>
+                  row.receivedAt != null && row.serverLookAt != null && now.difference(row.receivedAt!) >= serverGrace),
+        );
+      });
+
+  /// The owner looked at the payments [codes] (found them in the till phone's messages, say): their flags no longer show.
+  /// A NEW flag for one of them shows again.
+  Future<void> markChecked(List<String> codes) => _locked(() async {
+        var changed = false;
+        for (final code in codes) {
+          final row = _rows[code];
+          if (row == null) continue;
+          for (final flag in _flagsOf(row)) {
+            if (!row.checkedFlags.contains(flag)) {
+              row.checkedFlags.add(flag);
+              changed = true;
+            }
+          }
+        }
+        if (changed) await _save();
+      });
+
+  /// Reads what is kept (once) and brings [toCheck] up to date.
+  Future<void> refreshToCheck() => _locked(() async => _countToCheck());
+
+  void _countToCheck() {
+    final count = _rows.values.where((row) => _openFlagsOf(row).isNotEmpty).length;
+    if (toCheck.value != count) toCheck.value = count;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
   // One request from a till (this device's own, or another device of the shop over the LAN)
 
   /// [request]: `{op: list|claim|release|archive, ...}`. Answers `{ok: true, ...}`, or `{ok: false, reason, message, ...}`
@@ -315,6 +571,7 @@ class WifiTillInbox {
               requireMessage: request['require_message'] != false,
               acceptAmount: request['accept_amount'] == true,
               alreadyOnline: request['already_online'] == true,
+              serverNotReceived: request['server_not_received'] == true,
             ),
           };
         case 'release':
@@ -375,14 +632,24 @@ class WifiTillInbox {
       for (final row in _rows.values) {
         if (row.order >= _nextOrder) _nextOrder = row.order + 1;
       }
+      _serverConfirmedAt = _time(json['server_confirmed_at']);
+      for (final item in (json['usual_sources'] as List? ?? const [])) {
+        if (item is! Map) continue;
+        final source = WifiTillSource.fromJson(item['source']);
+        final at = _time(item['at']);
+        if (source != null && at != null && _usual.length < maxUsualSources) _usual.add((source: source, at: at));
+      }
     } catch (_) {
       // A file that cannot be read is kept aside by the storage when it is next written over; the inbox starts empty.
       _rows.clear();
       _onlineReleases.clear();
+      _usual.clear();
+      _serverConfirmedAt = null;
       try {
         await storage.keepUnreadable();
       } catch (_) {}
     }
+    _countToCheck();
   }
 
   Future<void> _save() async {
@@ -395,6 +662,7 @@ class WifiTillInbox {
           );
       return last == null || last.isBefore(cutoff);
     });
+    final confirmed = _serverConfirmedAt;
     await storage.write(jsonEncode({
       'version': 1,
       'sender_seen': _senderSeen,
@@ -403,8 +671,160 @@ class WifiTillInbox {
       'online_releases': [
         for (final release in _onlineReleases) {'code': release.code, 'sale_id': release.saleId},
       ],
+      // Since 2.1.4; an older app reading the file leaves them out.
+      if (confirmed != null) 'server_confirmed_at': _iso(confirmed),
+      if (_usual.isNotEmpty)
+        'usual_sources': [
+          for (final usual in _usual) {'source': usual.source.toJson(), 'at': _iso(usual.at)},
+        ],
     }));
+    _countToCheck();
   }
+}
+
+/// What is wrong with a payment that came over the Wi-Fi (see WifiTillInbox): the owner should look for it in the till
+/// phone's own M-Pesa messages.
+abstract final class WifiTillFlag {
+  /// The shop server has the till phone's message for this code with ANOTHER amount.
+  static const differsOnServer = 'differs_on_server';
+
+  /// A second message with this code came, for another amount.
+  static const secondMessage = 'second_message';
+
+  /// The till phone never passed this message on to the shop server, although it had time to.
+  static const notOnServer = 'not_on_server';
+
+  /// It came from another device or program than the till phone's messages the shop server confirmed.
+  static const otherDevice = 'other_device';
+}
+
+/// A [WifiTillFlag] in a few words, for a list of payments.
+String wifiTillFlagInShort(String flag) => switch (flag) {
+      WifiTillFlag.differsOnServer => 'the shop server has it for another amount',
+      WifiTillFlag.secondMessage => 'a second message gave another amount',
+      WifiTillFlag.notOnServer => 'the shop server never got it',
+      WifiTillFlag.otherDevice => "not sent the till phone's usual way",
+      _ => flag,
+    };
+
+/// How a message reached this device - what the till phone's own messages are told apart by.
+class WifiTillSource {
+  const WifiTillSource({required this.kind, this.agent = '', this.address = ''});
+
+  /// `app`: signed with the key (the NexaPOS app on an Android phone); `key`: the key itself sent along (an iPhone
+  /// Shortcut, or any other program that has the key).
+  final String kind;
+
+  /// The kind of program that sent it, from its User-Agent (see wifiTillAgent): '' when it gave none (the Android app).
+  final String agent;
+
+  /// Its address on the shop's network.
+  final String address;
+
+  bool sameProgram(WifiTillSource other) => kind == other.kind && agent == other.agent;
+
+  bool same(WifiTillSource other) => sameProgram(other) && address == other.address;
+
+  /// The program, in words: "an iPhone Shortcut", "the NexaPOS app".
+  String get programInWords {
+    if (kind == 'app') return agent.isEmpty ? 'the NexaPOS app' : 'a program ($agent) that signs with the key';
+    if (agent == 'iPhone') return 'an iPhone Shortcut';
+    return agent.isEmpty ? 'a program that sends the key' : '$agent, sending the key';
+  }
+
+  /// "an iPhone Shortcut at 192.168.1.23".
+  String get inWords => address.isEmpty ? programInWords : '$programInWords at $address';
+
+  Map<String, dynamic> toJson() => {'kind': kind, 'agent': agent, 'address': address};
+
+  static WifiTillSource? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final kind = json['kind'];
+    final agent = json['agent'];
+    final address = json['address'];
+    if (kind is! String || kind.isEmpty) return null;
+    return WifiTillSource(kind: kind, agent: agent is String ? agent : '', address: address is String ? address : '');
+  }
+
+  @override
+  bool operator ==(Object other) => other is WifiTillSource && same(other);
+
+  @override
+  int get hashCode => Object.hash(kind, agent, address);
+
+  @override
+  String toString() => inWords;
+}
+
+/// One of the shop server's payments, as the witness check reads it: [at] is when the server got its message (or, with no
+/// message, when a sale used the code there) - what its list is ordered by.
+typedef WifiTillServerPayment = ({String code, bool messageReceived, int? amountCents, DateTime? at});
+
+/// A payment that came over the Wi-Fi which the owner should check (see WifiTillInbox.checks).
+class WifiTillCheck {
+  const WifiTillCheck({
+    required this.code,
+    required this.flags,
+    required this.amountCents,
+    required this.payerName,
+    required this.receivedAt,
+    this.usedOnSale,
+    this.source,
+    this.usualSources = const [],
+    this.serverAmountCents,
+    this.secondAmountCents,
+    this.secondSource,
+    this.cameWhileOnline = false,
+  });
+
+  final String code;
+
+  /// [WifiTillFlag]s, not yet marked as checked.
+  final List<String> flags;
+  final int? amountCents;
+  final String payerName;
+  final DateTime receivedAt;
+
+  /// The sale it was used on, if it was.
+  final String? usedOnSale;
+
+  /// How it came; null for a message kept before 2.1.4.
+  final WifiTillSource? source;
+
+  /// How the till phone's messages the shop server confirmed came.
+  final List<WifiTillSource> usualSources;
+
+  /// For [WifiTillFlag.differsOnServer]: the amount in the shop server's message.
+  final int? serverAmountCents;
+
+  /// For [WifiTillFlag.secondMessage]: the amount the second message said, and how it came.
+  final int? secondAmountCents;
+  final WifiTillSource? secondSource;
+
+  /// For [WifiTillFlag.notOnServer]: it came while this device could reach the shop server (so the till phone could too).
+  final bool cameWhileOnline;
+}
+
+class WifiTillChecks {
+  const WifiTillChecks({
+    required this.toCheck,
+    this.serverConfirmedAt,
+    this.notOnServerInARow = 0,
+    this.serverNeverConfirmed = false,
+  });
+
+  final List<WifiTillCheck> toCheck;
+
+  /// When the shop server last confirmed a message that came here; null when it never has.
+  final DateTime? serverConfirmedAt;
+
+  /// How many of the newest messages the shop server was asked about it never got, one after the other: from 3 on, the till
+  /// phone has likely stopped passing its messages on to the server (or the shop was offline a while).
+  final int notOnServerInARow;
+
+  /// The shop server has never had a message that came here: it cannot be the witness (the till phone does not pass its
+  /// messages on to it), so nothing that came over the Wi-Fi can be checked.
+  final bool serverNeverConfirmed;
 }
 
 /// Where the inbox is kept: a file next to the app's database on a PC or phone (see wifi_till_inbox_storage_io.dart).
@@ -494,6 +914,26 @@ class _Row {
   String online = 'none';
   String? conflictSaleNumber;
 
+  /// How its message came (null before 2.1.4, and for a code only used, with no message).
+  WifiTillSource? source;
+
+  /// What the shop server says of its message: unchecked (not asked yet, or it does not have it yet) | confirmed (it has
+  /// it, for the same amount) | differs (it has it for another amount: [serverAmountCents]) | missing (it never got it).
+  String check = 'unchecked';
+
+  /// When the shop server was first asked and did not have its message.
+  DateTime? serverLookAt;
+  int? serverAmountCents;
+
+  /// A second message with this code, for another amount.
+  ({int amountCents, DateTime receivedAt, WifiTillSource? source})? second;
+
+  /// The flags the owner marked as checked.
+  final List<String> checkedFlags = [];
+
+  /// Its message is still to be looked for on the shop server (confirmed and differs are for good).
+  bool get awaitsServer => check == 'unchecked' || check == 'missing';
+
   void claim(String saleId, String saleNumber, int amountCents, DateTime at, {required String online}) {
     this.saleId = saleId;
     this.saleNumber = saleNumber;
@@ -512,8 +952,9 @@ class _Row {
     conflictSaleNumber = null;
   }
 
-  /// The server's payment shape (PaymentInbox::view), so a till reads both the same way; `via` says where it came from.
-  Map<String, dynamic> view() {
+  /// The server's payment shape (PaymentInbox::view), so a till reads both the same way; `via` says where it came from, and
+  /// `flags` ([WifiTillFlag]s the owner has not checked yet) what is wrong with it, when anything is.
+  Map<String, dynamic> view([List<String> flags = const []]) {
     final received = receivedAt != null;
     return {
       'code': code,
@@ -536,27 +977,43 @@ class _Row {
               'at': _iso(claimedAt),
             },
       'via': 'wifi',
+      if (flags.isNotEmpty) 'flags': flags,
     };
   }
 
-  Map<String, dynamic> toJson() => {
-        'code': code,
-        'order': order,
-        'amount_cents': amountCents,
-        'payer_name': payerName,
-        'payer_phone': payerPhone,
-        'account_ref': accountRef,
-        'paid_at_text': paidAtText,
-        'message': message,
-        'received_at': _iso(receivedAt),
-        'archived_at': _iso(archivedAt),
-        'sale_id': saleId,
-        'sale_number': saleNumber,
-        'claimed_amount_cents': claimedAmountCents,
-        'claimed_at': _iso(claimedAt),
-        'online': online,
-        'conflict_sale_number': conflictSaleNumber,
-      };
+  Map<String, dynamic> toJson() {
+    final second = this.second;
+    return {
+      'code': code,
+      'order': order,
+      'amount_cents': amountCents,
+      'payer_name': payerName,
+      'payer_phone': payerPhone,
+      'account_ref': accountRef,
+      'paid_at_text': paidAtText,
+      'message': message,
+      'received_at': _iso(receivedAt),
+      'archived_at': _iso(archivedAt),
+      'sale_id': saleId,
+      'sale_number': saleNumber,
+      'claimed_amount_cents': claimedAmountCents,
+      'claimed_at': _iso(claimedAt),
+      'online': online,
+      'conflict_sale_number': conflictSaleNumber,
+      // Since 2.1.4, only when there is something to keep; an older app reading the file leaves them out.
+      if (source != null) 'source': source!.toJson(),
+      if (check != 'unchecked') 'check': check,
+      if (serverLookAt != null) 'server_look_at': _iso(serverLookAt),
+      if (serverAmountCents != null) 'server_amount_cents': serverAmountCents,
+      if (second != null)
+        'second': {
+          'amount_cents': second.amountCents,
+          'received_at': _iso(second.receivedAt),
+          if (second.source != null) 'source': second.source!.toJson(),
+        },
+      if (checkedFlags.isNotEmpty) 'checked_flags': checkedFlags,
+    };
+  }
 
   static _Row? fromJson(Map<String, dynamic> json) {
     final code = json['code'];
@@ -584,6 +1041,25 @@ class _Row {
     }
     // A row with neither a message nor a sale means nothing (a code typed and then freed).
     if (row.receivedAt == null && row.saleId == null) return null;
+
+    row.source = WifiTillSource.fromJson(json['source']);
+    final check = json['check'];
+    if (const ['confirmed', 'differs', 'missing'].contains(check)) row.check = check as String;
+    row.serverLookAt = _time(json['server_look_at']);
+    final serverAmount = json['server_amount_cents'];
+    row.serverAmountCents = serverAmount is int ? serverAmount : null;
+    final second = json['second'];
+    if (second is Map) {
+      final amount = second['amount_cents'];
+      final at = _time(second['received_at']);
+      if (amount is int && at != null) {
+        row.second = (amountCents: amount, receivedAt: at, source: WifiTillSource.fromJson(second['source']));
+      }
+    }
+    final checked = json['checked_flags'];
+    if (checked is List) row.checkedFlags.addAll(checked.whereType<String>());
+    // A 'missing' kept without the time it was first looked for cannot be timed again: looked for again from now.
+    if (row.check == 'missing' && row.serverLookAt == null) row.check = 'unchecked';
     return row;
   }
 }

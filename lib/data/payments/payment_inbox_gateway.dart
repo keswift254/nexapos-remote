@@ -35,8 +35,10 @@ class TillPayment {
     this.phoneLabel = '',
     this.usedOnSaleNumber,
     this.usedAmount,
+    this.usedAt,
     this.archivedAt,
     this.viaWifi = false,
+    this.wifiFlags = const [],
   });
 
   final String code;
@@ -61,6 +63,9 @@ class TillPayment {
   final String? usedOnSaleNumber;
   final Money? usedAmount;
 
+  /// When the code was used on that sale (UTC).
+  final DateTime? usedAt;
+
   /// When the payment was archived: it is then no longer suggested at checkout (it stays in the shop's list, and its
   /// code can still be typed). Null when it never was.
   final DateTime? archivedAt;
@@ -68,6 +73,10 @@ class TillPayment {
   /// It came from the shop's Wi-Fi payment inbox (a device of the shop that receives the till phone's messages on the
   /// shop's network), not from the shop server.
   final bool viaWifi;
+
+  /// For a payment that came over the Wi-Fi: what may be wrong with it (WifiTillFlag: the shop server never got it, has it
+  /// for another amount, ...), unless the owner checked it. Empty when nothing is.
+  final List<String> wifiFlags;
 
   bool get isUsed => usedOnSaleNumber != null;
 
@@ -87,8 +96,14 @@ class TillPayment {
       phoneLabel: _text(json['phone_label']),
       usedOnSaleNumber: used is Map ? _text(used['sale_number']) : null,
       usedAmount: used is Map ? _money(used['amount_cents']) : null,
+      usedAt: used is Map ? _instant(used['at']) : null,
       archivedAt: _instant(json['archived_at']),
       viaWifi: json['via'] == 'wifi',
+      wifiFlags: [
+        if (json['flags'] case final List flags)
+          for (final flag in flags)
+            if (flag is String && flag.isNotEmpty) flag,
+      ],
     );
   }
 }
@@ -177,6 +192,9 @@ class TillClaimRefused implements Exception {
 class PaymentInboxGateway {
   PaymentInboxGateway([http.Client? client]) : _client = client ?? http.Client();
   final http.Client _client;
+
+  /// The most payments the shop server lists at once (the newest).
+  static const listLimit = 200;
 
   /// What arrived (and what was used) in the last [hours] hours, newest first, and how many phones pass messages on.
   Future<({List<TillPayment> payments, int phones})> list({

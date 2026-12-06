@@ -79,6 +79,8 @@ class WifiTillGateway {
 
   /// Uses [code] on the sale - the shop server's rules (see WifiTillInbox.claim). Throws [TillClaimRefused] when the inbox
   /// says no, [WifiTillUnreachable] when no inbox answered (the code may then be held for this sale or not: [release] it).
+  /// [serverNotReceived]: the shop server was asked first and has no message for the code - a device that receives over the
+  /// Wi-Fi since 2.1.4 then refuses one only it has (`not_on_server`) while the server gets the till phone's messages.
   Future<TillPayment> claim({
     required String code,
     required String saleId,
@@ -87,6 +89,7 @@ class WifiTillGateway {
     bool requireMessage = true,
     bool acceptAmount = false,
     bool alreadyOnline = false,
+    bool serverNotReceived = false,
   }) async {
     final answer = await _send({
       'op': 'claim',
@@ -97,6 +100,7 @@ class WifiTillGateway {
       'require_message': requireMessage,
       'accept_amount': acceptAmount,
       'already_online': alreadyOnline,
+      if (serverNotReceived) 'server_not_received': true,
     });
     if (answer['ok'] != true) throw _refused(answer);
     final payment = answer['payment'];

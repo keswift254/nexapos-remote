@@ -104,6 +104,51 @@ void main() {
       expect(inbox.senderCheck, isFalse);
     });
 
+    test('how each message came is kept with it: key or signature, the kind of program, the address', () async {
+      final storage = MemoryWifiTillInboxStorage();
+      final kept = WifiTillInbox(storage: storage, now: () => now);
+      const paid2 = 'UKJ1ABC2DF Confirmed. You have received Ksh250.00 from JANE ROE 0722000111 on 6/12/26 at 10:20 AM';
+      await answerTillPhone(
+        key: key,
+        inbox: kept,
+        method: 'POST',
+        path: '/payment',
+        body: utf8.encode(jsonEncode({'key': key, 'text': paid, 'sender': 'MPESA'})),
+        now: now,
+        remoteAddress: '192.168.1.23',
+        userAgent: 'BackgroundShortcutRunner/3607.0.2 CFNetwork/1568.100.1 Darwin/24.0.0',
+      );
+      await answerTillPhone(
+        key: key,
+        inbox: kept,
+        method: 'POST',
+        path: '/payment',
+        body: utf8.encode(jsonEncode({'text': paid2, 'sender': 'MPESA', 'sig': wifiTillSignature(key, 'MPESA', paid2)})),
+        now: now,
+        remoteAddress: '192.168.1.24',
+      );
+      final rows = (jsonDecode(storage.data!)['rows'] as List).cast<Map<String, dynamic>>();
+      expect({for (final row in rows) row['code']: row['source']}, {
+        'UKJ1ABC2DE': {'kind': 'key', 'agent': 'iPhone', 'address': '192.168.1.23'},
+        'UKJ1ABC2DF': {'kind': 'app', 'agent': '', 'address': '192.168.1.24'},
+      });
+    });
+
+    test('the kind of program, from its User-Agent: what does not change with every update', () {
+      expect(wifiTillAgent(null), '');
+      expect(wifiTillAgent('  '), '');
+      expect(wifiTillAgent('BackgroundShortcutRunner/3607.0.2 CFNetwork/1568.100.1 Darwin/24.0.0'), 'iPhone');
+      expect(wifiTillAgent('Shortcuts/3607.0.2 CFNetwork/1568.100.1 Darwin/24.0.0'), 'iPhone');
+      expect(wifiTillAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15'), 'a web browser');
+      expect(wifiTillAgent('Dalvik/2.1.0 (Linux; U; Android 14)'), 'Android');
+      expect(wifiTillAgent('okhttp/4.12.0'), 'Android');
+      expect(wifiTillAgent('curl/8.4.0'), 'curl');
+      expect(wifiTillAgent('python-requests/2.31.0'), 'Python');
+      expect(wifiTillAgent('PowerShell/7.4'), 'PowerShell');
+      expect(wifiTillAgent('Dart/3.9 (dart:io)'), 'Dart');
+      expect(wifiTillAgent('<script>'), 'another program');
+    });
+
     test('the inbox\'s refusals carry its status and words', () async {
       final answer = await send({'key': key, 'text': 'x' * 1601, 'sender': 'MPESA'});
       expect(answer.status, 422);
@@ -178,7 +223,11 @@ void main() {
       expect(answer.toLowerCase(), contains('content-length: '), reason: 'never sent in chunks');
       expect(answer, endsWith('{"success":true,"recorded":true,"reason":"recorded"}'));
       expect(listener.recentMessages.single.answer, 'recorded');
-      expect(File('${directory.path}${Platform.pathSeparator}wifi_till_inbox.json').readAsStringSync(), contains('UKJ1ABC2DE'));
+      final file = File('${directory.path}${Platform.pathSeparator}wifi_till_inbox.json');
+      expect(file.readAsStringSync(), contains('UKJ1ABC2DE'));
+      // Where it came from, as the socket saw it (the Android app sends no User-Agent).
+      expect((jsonDecode(file.readAsStringSync())['rows'] as List).single['source'],
+          {'kind': 'app', 'agent': '', 'address': '127.0.0.1'});
 
       // A second write moves the new file over the old one.
       await listener.inbox.archive(code: 'UKJ1ABC2DE');

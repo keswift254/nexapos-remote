@@ -54,13 +54,21 @@ void main() {
   late _Listener listener;
   late List<Map<String, dynamic>> sent;
   late http.Response Function(Map<String, dynamic> body) answer;
+  // The shop server's list of payments (payment_inbox_list): by default it has both messages, for the same amounts.
+  late List<Map<String, dynamic>> Function() listed;
   var connected = true;
 
-  WifiTillReporter reporter() => WifiTillReporter(
+  WifiTillReporter reporter({DateTime Function()? now}) => WifiTillReporter(
         listener: listener,
         gateway: PaymentInboxGateway(MockClient((request) async {
+          final action = request.url.queryParameters['action'];
+          if (request.method == 'GET') {
+            sent.add({'action': action, 'hours': request.url.queryParameters['hours']});
+            return http.Response(jsonEncode({'success': true, 'payments': listed(), 'phones': 1}), 200,
+                headers: {'content-type': 'application/json'});
+          }
           final body = jsonDecode(request.body) as Map<String, dynamic>;
-          sent.add({'action': request.url.queryParameters['action'], ...body});
+          sent.add({'action': action, ...body});
           return answer(body);
         })),
         loadCredentials: () async => PaystackCredentials(
@@ -69,7 +77,19 @@ void main() {
           currency: 'KES',
           defaultEmail: 'x@y.z',
         ),
+        now: now,
       );
+
+  /// What was sent apart from asking for the list.
+  List<Map<String, dynamic>> posts() => [for (final s in sent) if (s['action'] != 'payment_inbox_list') s];
+
+  Map<String, dynamic> listedPayment(String code, int cents) => {
+        'code': code,
+        'message_received': true,
+        'amount_cents': cents,
+        'received_at': '${DateTime.now().toUtc().toIso8601String().substring(0, 19)}Z',
+        'used': null,
+      };
 
   Map<String, dynamic> serverPayment(Map<String, dynamic> body) => {
         'code': body['code'],
@@ -88,6 +108,7 @@ void main() {
           200,
           headers: {'content-type': 'application/json'},
         );
+    listed = () => [listedPayment('UKJ1ABC2DE', 150000), listedPayment('UKJ1ABC2DF', 25000)];
     await inbox.ingest(paid, sender: 'MPESA');
     await inbox.ingest(paid2, sender: 'MPESA');
   });
@@ -95,7 +116,7 @@ void main() {
   test('a code used here is told to the server as used on that sale, whatever its message says, then no more', () async {
     await inbox.claim(code: 'UKJ1ABC2DE', saleId: saleA, saleNumber: 'S-0001', amountCents: 150000);
     await reporter().run();
-    expect(sent.single, {
+    expect(posts().single, {
       'action': 'payment_inbox_claim',
       'code': 'UKJ1ABC2DE',
       'sale_id': saleA,
@@ -106,7 +127,7 @@ void main() {
     });
     expect(await inbox.waitingToReport(), 0);
     await reporter().run();
-    expect(sent, hasLength(1), reason: 'told once');
+    expect(posts(), hasLength(1), reason: 'told once');
   });
 
   test('the server saying another sale used it: a conflict for the owner', () async {
@@ -138,7 +159,7 @@ void main() {
     await offline.run();
     expect(await inbox.waitingToReport(), 2);
     await reporter().run();
-    expect(sent.map((s) => s['code']), ['UKJ1ABC2DE', 'UKJ1ABC2DF'], reason: 'oldest first');
+    expect(posts().map((s) => s['code']), ['UKJ1ABC2DE', 'UKJ1ABC2DF'], reason: 'oldest first');
     expect(await inbox.waitingToReport(), 0);
   });
 
@@ -149,7 +170,7 @@ void main() {
     await inbox.claim(code: 'UKJ1ABC2DE', saleId: saleB, saleNumber: 'S-0002', amountCents: 150000);
     sent.clear();
     await reporter().run();
-    expect([for (final s in sent) (s['action'], s['sale_id'])], [
+    expect([for (final s in posts()) (s['action'], s['sale_id'])], [
       ('payment_inbox_release', saleA),
       ('payment_inbox_claim', saleB),
     ]);
@@ -161,6 +182,88 @@ void main() {
     await inbox.claim(code: 'UKJ1ABC2DE', saleId: saleA, saleNumber: 'S-0001', amountCents: 150000);
     await reporter().run();
     expect(sent, isEmpty);
+  });
+
+  group('looking for every message that came over the Wi-Fi on the shop server', () {
+    late DateTime now;
+    late WifiTillInbox timed;
+
+    setUp(() async {
+      now = DateTime.utc(2026, 12, 6, 10);
+      timed = WifiTillInbox(storage: MemoryWifiTillInboxStorage(), now: () => now);
+      listener = _Listener(timed);
+      await timed.ingest(paid, sender: 'MPESA');
+      await timed.ingest(paid2, sender: 'MPESA');
+    });
+
+    test('a new message is looked for at once; one the server has for the same amount is confirmed, and then left be',
+        () async {
+      final run = reporter(now: () => now);
+      await run.run();
+      expect(sent, [
+        {'action': 'payment_inbox_list', 'hours': '1'},
+      ]);
+      final checks = await timed.checks();
+      expect(checks.toCheck, isEmpty);
+      expect(checks.serverConfirmedAt, now);
+      now = now.add(const Duration(minutes: 10));
+      await run.run();
+      expect(sent, hasLength(1), reason: 'nothing left to look for');
+    });
+
+    test('one the server never gets is flagged; one no longer new is looked for every 5 minutes', () async {
+      listed = () => [listedPayment('UKJ1ABC2DF', 25000)];
+      final run = reporter(now: () => now);
+      await run.run();
+      expect(sent, hasLength(1));
+      now = now.add(const Duration(seconds: 20));
+      await run.run();
+      expect(sent, hasLength(1), reason: 'already looked for once: again in 5 minutes');
+      now = now.add(const Duration(minutes: 5));
+      await run.run();
+      expect(sent, hasLength(2));
+      expect((await timed.checks()).toCheck, isEmpty, reason: 'the till phone still has time');
+      now = DateTime.utc(2026, 12, 6, 10, 30);
+      await run.run();
+      final check = (await timed.checks()).toCheck.single;
+      expect((check.code, check.flags.join()), ('UKJ1ABC2DE', WifiTillFlag.notOnServer));
+      expect(check.cameWhileOnline, isTrue);
+      expect(timed.toCheck.value, 1);
+    });
+
+    test('the server\'s answer to a code reported as used says whether its message got there too', () async {
+      listed = () => [];
+      await timed.claim(code: 'UKJ1ABC2DE', saleId: saleA, saleNumber: 'S-0001', amountCents: 150000);
+      answer = (body) => http.Response(
+            jsonEncode({
+              'success': true,
+              'confirmed': true,
+              'payment': {...serverPayment(body), 'message_received': true, 'amount_cents': 150000},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+      await reporter(now: () => now).run();
+      final checks = await timed.checks();
+      expect(checks.serverConfirmedAt, now, reason: 'confirmed by the answer, though the list did not have it');
+      expect(checks.toCheck, isEmpty);
+      expect((await timed.serverCheckNeeded())?.hours, 1, reason: 'paid2 is still to be found');
+    });
+
+    test('no internet: nothing is looked for, nothing flagged', () async {
+      final offline = WifiTillReporter(
+        listener: listener,
+        gateway: PaymentInboxGateway(MockClient((_) async => throw http.ClientException('down'))),
+        loadCredentials: () async => const PaystackCredentials(
+            baseUrl: 'https://sync.test/index.php', apiKey: 'device-key', currency: 'KES', defaultEmail: 'x@y.z'),
+        now: () => now,
+      );
+      await offline.run();
+      now = now.add(const Duration(hours: 3));
+      await offline.run();
+      expect((await timed.checks()).toCheck, isEmpty);
+      expect((await timed.serverCheckNeeded())?.soon, isFalse);
+    });
   });
 
   group('the cart\'s list: the shop server\'s and the Wi-Fi\'s as one', () {

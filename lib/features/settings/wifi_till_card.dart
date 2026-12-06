@@ -10,11 +10,13 @@ import '../../core/utils/money.dart';
 import '../../domain/services/lan_sync_service.dart';
 import '../../domain/services/sensitive_action_service.dart';
 import '../../domain/services/session_service.dart';
+import '../../domain/services/wifi_till_inbox.dart';
 import '../../domain/services/wifi_till_listener.dart';
 
 /// Settings > M-Pesa Till Phone, "Over the shop's Wi-Fi" (administrators, PC and phone app): THIS device receives the till
 /// phone's M-Pesa messages itself, on the shop's network, so the tills can check payments with no internet. Turning it on,
-/// showing the setup code (it holds the key) and making a new key need the administrator's password.
+/// showing the setup code (it holds the key) and making a new key need the administrator's password. "Payments to check"
+/// lists the messages that may be made up (see WifiTillInbox.checks), for the owner to look for on the till phone.
 class WifiTillCard extends ConsumerStatefulWidget {
   const WifiTillCard({super.key, this.refreshEvery = const Duration(seconds: 5)});
 
@@ -33,6 +35,7 @@ class _WifiTillCardState extends ConsumerState<WifiTillCard> {
   bool _busy = false;
   int _waiting = 0;
   List<({String code, String saleNumber, String otherSaleNumber, int? amountCents, DateTime? usedAt})> _conflicts = const [];
+  WifiTillChecks? _checks;
   Timer? _timer;
 
   /// Kept from initState: dispose must not use ref.
@@ -63,9 +66,11 @@ class _WifiTillCardState extends ConsumerState<WifiTillCard> {
       final addresses = await _listener.addresses();
       var waiting = 0;
       var conflicts = _conflicts;
+      var checks = _checks;
       if (_listener.enabled || await _listener.inboxInUse()) {
         waiting = await _listener.inbox.waitingToReport();
         conflicts = await _listener.inbox.conflicts();
+        checks = await _listener.inbox.checks();
       }
       if (!mounted) return;
       setState(() {
@@ -75,6 +80,7 @@ class _WifiTillCardState extends ConsumerState<WifiTillCard> {
         }
         _waiting = waiting;
         _conflicts = conflicts;
+        _checks = checks;
       });
     } catch (_) {
       // Shown again on the next refresh.
@@ -188,6 +194,157 @@ class _WifiTillCardState extends ConsumerState<WifiTillCard> {
     if (mounted) setState(() => _showSetup = true);
   }
 
+  /// The owner found [items] in the till phone's M-Pesa messages: they no longer show (asked first).
+  Future<void> _markChecked(List<WifiTillCheck> items) async {
+    final one = items.length == 1;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(one ? 'Checked ${items.single.code}?' : 'Mark all ${items.length} as checked?'),
+        content: Text(
+          'Only if you found ${one ? 'this payment' : 'each of these payments'} in the till phone\'s M-Pesa messages, for '
+          'the same amount. ${one ? 'It' : 'They'} will no longer show here.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            key: const Key('wifi-till-checked-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Checked'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    try {
+      await _listener.inbox.markChecked([for (final item in items) item.code]);
+    } catch (_) {
+      _say('It could not be saved. Try again.');
+    }
+    await _refresh();
+  }
+
+  static String _money(int? cents) => cents == null ? 'an amount that could not be read' : Money(cents).format();
+
+  /// Why [check] may be made up, one sentence per flag.
+  static String _flagInWords(WifiTillCheck check, String flag) {
+    switch (flag) {
+      case WifiTillFlag.differsOnServer:
+        return 'The shop server\'s message for this code says ${_money(check.serverAmountCents)}, not '
+            '${_money(check.amountCents)}.';
+      case WifiTillFlag.secondMessage:
+        final second = check.secondSource;
+        final from = second != null && second != check.source ? ' from ${second.inWords}' : '';
+        return 'A second message with this code came$from, saying ${_money(check.secondAmountCents)}.';
+      case WifiTillFlag.notOnServer:
+        return check.cameWhileOnline
+            ? 'The till phone never passed this message on to the shop server, although the internet was working when it '
+                'came.'
+            : 'The till phone has not passed this message on to the shop server. The internet was down when it came: an '
+                'iPhone\'s Shortcut does not try again, so this can happen to a real payment too.';
+      case WifiTillFlag.otherDevice:
+        final source = check.source;
+        final usual = check.usualSources;
+        if (source == null || usual.isEmpty) return 'It did not come the way the till phone sends its messages.';
+        if (!usual.any(source.sameProgram)) {
+          return 'It was sent by ${source.programInWords}, not the way the till phone sends its messages '
+              '(${usual.first.programInWords}).';
+        }
+        final addresses = {for (final u in usual) if (u.sameProgram(source)) u.address}.join(' or ');
+        return 'It came from another address on the network (${source.address}) than the till phone\'s ($addresses).';
+      default:
+        return flag;
+    }
+  }
+
+  List<Widget> _checksSection(ThemeData theme, WifiTillChecks checks) {
+    final items = checks.toCheck;
+    final small = theme.textTheme.bodySmall;
+    return [
+      if (checks.serverNeverConfirmed)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            'The shop server has not got any of the till phone\'s messages that came here, so they cannot be checked '
+            'against it. Set the till phone up to pass its messages on to the shop server too.',
+            key: const Key('wifi-till-no-witness'),
+            style: small,
+          ),
+        ),
+      if (checks.notOnServerInARow >= 3)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            'The shop server has not got the till phone\'s last ${checks.notOnServerInARow} messages. If the till phone no '
+            'longer passes its messages on to the shop server, set that up again: until then every payment that comes over '
+            'the Wi-Fi shows below.',
+            key: const Key('wifi-till-witness-gone'),
+            style: small,
+          ),
+        ),
+      if (items.isNotEmpty)
+        Container(
+          key: const Key('wifi-till-checks'),
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: theme.colorScheme.errorContainer, borderRadius: BorderRadius.circular(12)),
+          child: DefaultTextStyle.merge(
+            style: TextStyle(color: theme.colorScheme.onErrorContainer),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Payments to check (${items.length})',
+                  style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.onErrorContainer),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'These came over the shop\'s Wi-Fi and may be made up: anyone who has this device\'s key can send it a '
+                  'payment message. Look for each one in the till phone\'s M-Pesa messages.',
+                ),
+                for (final item in items) ...[
+                  const Divider(),
+                  Text(
+                    '${item.payerName.isEmpty ? 'M-Pesa payment' : item.payerName} · ${_money(item.amountCents)} · '
+                    '${item.code}',
+                    key: Key('wifi-till-check-${item.code}'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    'Came ${_time.format(item.receivedAt.toLocal())}'
+                    '${item.usedOnSale == null ? ', not used on a sale yet' : ', used on sale ${item.usedOnSale}'}',
+                  ),
+                  for (final flag in item.flags) Text('• ${_flagInWords(item, flag)}'),
+                  Text(
+                    'Found in the till phone\'s messages, for ${_money(item.amountCents)}? Tap Checked. Not there? The '
+                    'payment was made up${item.usedOnSale == null ? ': do not use it.' : ', and sale ${item.usedOnSale} was not paid.'}',
+                    style: const TextStyle(fontStyle: FontStyle.italic),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      key: Key('wifi-till-checked-${item.code}'),
+                      onPressed: () => _markChecked([item]),
+                      child: const Text('Checked'),
+                    ),
+                  ),
+                ],
+                if (items.length > 1)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton(
+                      key: const Key('wifi-till-checked-all'),
+                      onPressed: () => _markChecked(items),
+                      child: Text('All ${items.length} checked'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
+
   Future<void> _copy(String what, String value) async {
     await Clipboard.setData(ClipboardData(text: value));
     _say('$what copied.');
@@ -231,6 +388,8 @@ class _WifiTillCardState extends ConsumerState<WifiTillCard> {
               'on to the shop server too. The till phone and this device must be on the same Wi-Fi or router, and this '
               'device must be on, with NexaPOS open.',
             ),
+            const SizedBox(height: 8),
+            if (_checks != null) ..._checksSection(theme, _checks!),
             SwitchListTile(
               key: const Key('wifi-till-switch'),
               contentPadding: EdgeInsets.zero,
@@ -383,7 +542,10 @@ class _SetupPanel extends StatelessWidget {
           Text('Key', style: theme.textTheme.labelLarge),
           copyRow('Key', wifiKey, const Key('wifi-till-copy-key')),
           Text(
-            'Whoever has this key can send this device made-up payment messages: give it to the till phone only.',
+            'Give this key to the till phone only. Every message sent with it is checked against the shop server, and one '
+            'that may be made up is listed under Payments to check; but while the internet is down a made-up message can '
+            'still be used at checkout before it is found.',
+            key: const Key('wifi-till-key-warning'),
             style: TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w600),
           ),
         ],

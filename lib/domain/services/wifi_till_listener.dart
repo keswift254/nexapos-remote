@@ -120,6 +120,9 @@ const wifiTillMaxBody = 16384;
 /// and key without passing a message on. GET / answers with a line saying this is where payments go (to check the address
 /// from the phone's browser).
 ///
+/// [remoteAddress] and [userAgent]: where the request came from and the program that sent it, kept with the message (see
+/// WifiTillSource) - a message that comes another way than the till phone's own is flagged for the owner.
+///
 /// Returns the HTTP status, the content type and the body.
 Future<({int status, String contentType, String body, WifiTillPhoneMessage? message})> answerTillPhone({
   required String key,
@@ -128,6 +131,8 @@ Future<({int status, String contentType, String body, WifiTillPhoneMessage? mess
   required String path,
   required List<int> body,
   required DateTime now,
+  String? remoteAddress,
+  String? userAgent,
 }) async {
   if (method == 'GET' && (path == '/' || path == '')) {
     return (
@@ -159,13 +164,15 @@ Future<({int status, String contentType, String body, WifiTillPhoneMessage? mess
   final givenKey = fields['key'];
   final signature = fields['sig'];
 
-  var allowed = false;
+  String? kind;
   if (givenKey is String && _same(givenKey.trim(), key)) {
-    allowed = true;
-  } else if (signature is String && text is String) {
-    allowed = _same(signature.trim().toLowerCase(), wifiTillSignature(key, senderText ?? '', text));
+    kind = 'key';
+  } else if (signature is String &&
+      text is String &&
+      _same(signature.trim().toLowerCase(), wifiTillSignature(key, senderText ?? '', text))) {
+    kind = 'app';
   }
-  if (!allowed) {
+  if (kind == null) {
     return (
       status: 401,
       contentType: 'application/json',
@@ -190,7 +197,11 @@ Future<({int status, String contentType, String body, WifiTillPhoneMessage? mess
     );
   }
   try {
-    final result = await inbox.ingest(text, sender: senderText);
+    final result = await inbox.ingest(
+      text,
+      sender: senderText,
+      source: WifiTillSource(kind: kind, agent: wifiTillAgent(userAgent), address: (remoteAddress ?? '').trim()),
+    );
     return (
       status: 200,
       contentType: 'application/json',
@@ -208,6 +219,22 @@ Future<({int status, String contentType, String body, WifiTillPhoneMessage? mess
 }
 
 String? _codeOf(String text) => MpesaSms.parse(text)?.code;
+
+/// The kind of program a User-Agent names, in a word a shop owner can read - what WifiTillSource compares (a version
+/// changes with every update, the program does not): '' when there is none (the Android app sends none), "iPhone" for an
+/// iPhone Shortcut (whether it runs in the background or in the Shortcuts app), "a web browser", "curl", ...
+String wifiTillAgent(String? userAgent) {
+  final agent = (userAgent ?? '').trim();
+  if (agent.isEmpty) return '';
+  final lower = agent.toLowerCase();
+  if (lower.contains('shortcut') || lower.contains('cfnetwork') || lower.contains('darwin')) return 'iPhone';
+  if (lower.startsWith('mozilla') || lower.startsWith('opera')) return 'a web browser';
+  if (lower.startsWith('dalvik') || lower.startsWith('okhttp')) return 'Android';
+  if (lower.startsWith('curl')) return 'curl';
+  if (lower.contains('python')) return 'Python';
+  if (lower.contains('powershell')) return 'PowerShell';
+  return RegExp(r'^[A-Za-z][A-Za-z0-9._-]{0,29}').firstMatch(agent)?.group(0) ?? 'another program';
+}
 
 String _json(bool success, String reason, String message) =>
     jsonEncode({'success': success, 'reason': reason, 'message': message});

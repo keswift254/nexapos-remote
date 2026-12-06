@@ -158,6 +158,10 @@ void main() {
     expect(find.text('http://192.168.1.10:47825/payment'), findsOneWidget);
     expect(find.text(_key), findsOneWidget);
     expect(find.textContaining('Payment received (UKJ1ABC2DE)'), findsOneWidget);
+    // What the key can do, and that messages sent with it are checked.
+    expect(find.byKey(const Key('wifi-till-key-warning')), findsOneWidget);
+    expect(find.textContaining('Give this key to the till phone only.'), findsOneWidget);
+    expect(find.textContaining('listed under Payments to check'), findsOneWidget);
   });
 
   testWidgets('the setup code is hidden again, and showing it once more asks for the password', (tester) async {
@@ -259,6 +263,109 @@ void main() {
     expect(find.textContaining('the shop server says sale S-0042 had already used it'), findsOneWidget);
   });
 
+  group('payments to check', () {
+    const phone = WifiTillSource(kind: 'key', agent: 'iPhone', address: '192.168.1.23');
+    const laptop = WifiTillSource(kind: 'key', agent: 'curl', address: '192.168.1.40');
+    late DateTime now;
+    late WifiTillInbox timed;
+
+    String sms(String code, String amount, String who) =>
+        '$code Confirmed. You have received Ksh$amount from $who 0712345678 on 6/12/26 at 10:15 AM';
+
+    WifiTillServerPayment server(String code, int cents) =>
+        (code: code, messageReceived: true, amountCents: cents, at: now);
+
+    setUp(() async {
+      now = DateTime.utc(2026, 12, 6, 7);
+      timed = WifiTillInbox(storage: MemoryWifiTillInboxStorage(), now: () => now);
+      listener = _TimedListener(timed)
+        ..on = true
+        ..currentKey = _key;
+    });
+
+    testWidgets('each one with why it may be made up; the owner marks them checked, one or all', (tester) async {
+      // The shop server confirms the till phone's messages: it is the witness, and the iPhone's way is learnt.
+      await timed.ingest(sms('UKJ1ABC2DA', '10.00', 'A B'), sender: 'MPESA', source: phone);
+      await timed.compareWithServer([server('UKJ1ABC2DA', 1000)]);
+      // Never reached the server, and used on a sale.
+      await timed.ingest(sms('UKJ1ABC2DC', '300.00', 'E F'), sender: 'MPESA', source: phone);
+      now = now.add(const Duration(seconds: 20));
+      await timed.compareWithServer([]);
+      now = now.add(const Duration(minutes: 31));
+      await timed.compareWithServer([]);
+      await timed.claim(
+          code: 'UKJ1ABC2DC', saleId: '33333333-3333-4333-8333-333333333333', saleNumber: 'S-0007', amountCents: 30000);
+      // From a laptop.
+      await timed.ingest(sms('UKJ1ABC2DB', '2,000.00', 'C D'), sender: 'MPESA', source: laptop);
+      // A second message for another amount.
+      await timed.ingest(sms('UKJ1ABC2DD', '40.00', 'G H'), sender: 'MPESA', source: phone);
+      await timed.ingest(sms('UKJ1ABC2DD', '4,000.00', 'G H'), sender: 'MPESA', source: laptop);
+      await timed.compareWithServer([server('UKJ1ABC2DD', 4000)]);
+      // The server has it for another amount.
+      await timed.ingest(sms('UKJ1ABC2DE', '5,000.00', 'I J'), sender: 'MPESA', source: phone);
+      await timed.compareWithServer([server('UKJ1ABC2DE', 500)]);
+      await pump(tester);
+
+      expect(find.byKey(const Key('wifi-till-checks')), findsOneWidget);
+      expect(find.text('Payments to check (4)'), findsOneWidget);
+      expect(find.textContaining('It was sent by curl, sending the key, not the way the till phone sends its messages '
+          '(an iPhone Shortcut).'), findsOneWidget);
+      expect(find.textContaining('The till phone never passed this message on to the shop server, although the internet '
+          'was working when it came.'), findsOneWidget);
+      expect(find.textContaining('used on sale S-0007'), findsOneWidget);
+      expect(find.textContaining('and sale S-0007 was not paid.'), findsOneWidget);
+      expect(find.textContaining('A second message with this code came from curl, sending the key at 192.168.1.40, saying'),
+          findsOneWidget);
+      expect(find.textContaining('The shop server\'s message for this code says'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('wifi-till-checked-UKJ1ABC2DB')));
+      await tester.pumpAndSettle();
+      expect(find.text('Checked UKJ1ABC2DB?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('wifi-till-checked-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('wifi-till-check-UKJ1ABC2DB')), findsNothing);
+      expect(find.text('Payments to check (3)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('wifi-till-checked-all')));
+      await tester.pumpAndSettle();
+      expect(find.text('Mark all 3 as checked?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Payments to check (3)'), findsOneWidget, reason: 'nothing marked');
+      await tester.tap(find.byKey(const Key('wifi-till-checked-all')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('wifi-till-checked-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('wifi-till-checks')), findsNothing);
+      expect(timed.toCheck.value, 0);
+    });
+
+    testWidgets('a shop server that never got any of the messages cannot check them: said so', (tester) async {
+      await timed.ingest(sms('UKJ1ABC2DA', '10.00', 'A B'), sender: 'MPESA', source: phone);
+      await timed.compareWithServer([]);
+      now = now.add(const Duration(hours: 1));
+      await pump(tester);
+      expect(find.byKey(const Key('wifi-till-no-witness')), findsOneWidget);
+      expect(find.byKey(const Key('wifi-till-checks')), findsNothing);
+    });
+
+    testWidgets('the server missed the last three messages: the till phone may no longer pass them on', (tester) async {
+      await timed.ingest(sms('UKJ1ABC2DA', '10.00', 'A B'), sender: 'MPESA', source: phone);
+      await timed.compareWithServer([server('UKJ1ABC2DA', 1000)]);
+      now = now.add(const Duration(minutes: 1));
+      for (final code in ['UKJ1ABC2DB', 'UKJ1ABC2DC', 'UKJ1ABC2DD']) {
+        await timed.ingest(sms(code, '10.00', 'A B'), sender: 'MPESA', source: phone);
+      }
+      await timed.compareWithServer([]);
+      now = now.add(const Duration(minutes: 31));
+      await timed.compareWithServer([]);
+      await pump(tester);
+      expect(find.byKey(const Key('wifi-till-witness-gone')), findsOneWidget);
+      expect(find.textContaining('last 3 messages'), findsOneWidget);
+      expect(find.text('Payments to check (3)'), findsOneWidget);
+    });
+  });
+
   testWidgets('where a device cannot listen (the web), nothing is shown', (tester) async {
     listener = _NoListener();
     await pump(tester);
@@ -269,4 +376,12 @@ void main() {
 class _NoListener extends _Listener {
   @override
   bool get supported => false;
+}
+
+class _TimedListener extends _Listener {
+  _TimedListener(this.timed);
+  final WifiTillInbox timed;
+
+  @override
+  WifiTillInbox get inbox => timed;
 }

@@ -11,6 +11,7 @@ import '../../data/payments/wifi_till_gateway.dart';
 import '../../domain/services/paystack_credentials_service.dart';
 import '../../domain/services/till_matches.dart';
 import '../../domain/services/till_sale_service.dart' show maxTillPaymentsPerSale, mpesaCodesIn;
+import '../../domain/services/wifi_till_inbox.dart' show wifiTillFlagInShort;
 
 /// "M-Pesa Till/Paybill" in the cart: the payments the shop phone passed on that no sale has used yet, refreshed by itself
 /// every few seconds while it is on screen. Only the ones of exactly the sale total are shown (newest first); the ONLY one
@@ -154,7 +155,8 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
     if (!mounted || onAutoPay == null || payments == null) return;
     if (widget.codeController.text.trim().isNotEmpty) return;
     final auto = tillMatches(payments, widget.total, DateTime.now()).auto;
-    if (auto == null || !_tried.add(auto.code)) return;
+    // One that may be made up is never used by itself: the cashier sees why and decides.
+    if (auto == null || auto.wifiFlags.isNotEmpty || !_tried.add(auto.code)) return;
     onAutoPay(auto);
   }
 
@@ -353,6 +355,12 @@ class TillPaymentsPanelState extends ConsumerState<TillPaymentsPanel> {
                     style: TextStyle(color: Colors.green.shade800, fontWeight: FontWeight.w600),
                   ),
                 if (payment.viaWifi) const TextSpan(text: ' · via Wi-Fi'),
+                // May be made up (the Wi-Fi device compared it with the shop server): the cashier sees it before using it.
+                if (payment.wifiFlags.isNotEmpty)
+                  TextSpan(
+                    text: ' · Check it: ${payment.wifiFlags.map(wifiTillFlagInShort).join(', ')}',
+                    style: TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w700),
+                  ),
               ],
             ),
           ),
@@ -523,6 +531,7 @@ List<TillPayment> mergeTillPayments(List<TillPayment> online, List<TillPayment> 
         phoneLabel: payment.phoneLabel,
         usedOnSaleNumber: payment.usedOnSaleNumber ?? local.usedOnSaleNumber,
         usedAmount: payment.usedAmount ?? local.usedAmount,
+        usedAt: payment.usedAt ?? local.usedAt,
         archivedAt: payment.archivedAt ?? local.archivedAt,
       ));
     }

@@ -641,6 +641,35 @@ void main() {
     expect(till.calls.single.code, 'UKJ7WIFI0A');
   });
 
+  testWidgets('a payment the Wi-Fi device flagged (it may be made up) is marked, and never completes a sale by itself',
+      (tester) async {
+    const phone = WifiTillSource(kind: 'key', agent: 'iPhone', address: '192.168.1.23');
+    const laptop = WifiTillSource(kind: 'key', agent: 'curl', address: '192.168.1.40');
+    final wifiInbox = WifiTillInbox(storage: MemoryWifiTillInboxStorage());
+    // The shop server confirmed one of the till phone's messages: the iPhone's way is learnt.
+    await wifiInbox.ingest('UKJ7WIFI0B Confirmed. You have received Ksh5.00 from A B 0712345678 on 6/12/26 at 10:00 AM',
+        sender: 'MPESA', source: phone);
+    await wifiInbox.compareWithServer(
+        [(code: 'UKJ7WIFI0B', messageReceived: true, amountCents: 500, at: DateTime.now().toUtc())]);
+    await wifiInbox.ingest('UKJ7WIFI0A Confirmed. You have received Ksh100.00 from WIFI PAYER 0712345678 on 6/12/26 at 10:15 AM',
+        sender: 'MPESA', source: laptop);
+    await pumpCart(
+      tester,
+      offline: true,
+      wifi: WifiTillGateway(ownInbox: () => wifiInbox, ask: (_) async => null, peerKnown: () => false),
+    );
+    final tile = find.byKey(const Key('till-payment-UKJ7WIFI0A'));
+    expect(tile, findsOneWidget);
+    expect(
+      find.descendant(
+        of: tile,
+        matching: find.textContaining("Check it: not sent the till phone's usual way", findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(till.calls, isEmpty, reason: 'the cashier sees why and decides');
+  });
+
   testWidgets('online, a payment that only reached the Wi-Fi is listed too; one the Wi-Fi says is used is not', (tester) async {
     final wifiInbox = WifiTillInbox(storage: MemoryWifiTillInboxStorage());
     await wifiInbox.ingest('UKJ7WIFI0A Confirmed. You have received Ksh70.00 from WIFI ONLY 0712345678 on 6/12/26 at 10:15 AM',

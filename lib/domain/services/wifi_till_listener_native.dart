@@ -187,6 +187,9 @@ class NativeWifiTillListener extends WifiTillListener {
         // Over the limit: one byte more than allowed is enough for the answer to say so.
         body: tooLong ? Uint8List(wifiTillMaxBody + 1) : body.takeBytes(),
         now: _now().toUtc(),
+        remoteAddress: request.connectionInfo?.remoteAddress.address,
+        // [] not value(): value() throws when a header comes twice.
+        userAgent: request.headers[HttpHeaders.userAgentHeader]?.first,
       );
       // With its length given (not sent in chunks): the Android app reads the answer off a plain socket.
       final bytes = utf8.encode(answer.body);
