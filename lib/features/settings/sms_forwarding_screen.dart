@@ -73,6 +73,9 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
     }
   }
 
+  static const _movedToWifi = 'That is the PC\'s Wi-Fi link. It goes in the box below, Over the shop\'s Wi-Fi, so it '
+      'was moved there: tap Turn on under it.';
+
   Future<void> _turnOn() async {
     final key = tillPhoneKeyFrom(_key.text);
     setState(() {
@@ -80,6 +83,24 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
       _note = null;
     });
     if (key == null) {
+      // The PC shows two keys: the owner pasted the Wi-Fi one (nwk_) here, 2026-12-06.
+      final wifiLink = wifiTillSetupFrom(_key.text);
+      if (wifiLink != null || _key.text.contains('nwk_')) {
+        setState(() {
+          if (_status?.wifiEnabled == true) {
+            _problem = 'That is the PC\'s Wi-Fi key, and sending over the shop\'s Wi-Fi is already on (below). This box '
+                'takes the shop server key: it starts with npk_.';
+          } else if (wifiLink != null) {
+            _wifiLink.text = _key.text.trim();
+            _key.clear();
+            _problem = _movedToWifi;
+          } else {
+            _problem = 'That is the PC\'s Wi-Fi key. It goes in the box below, Over the shop\'s Wi-Fi: paste the Link '
+                'from the PC there (not the Key).';
+          }
+        });
+        return;
+      }
       setState(() => _problem = 'Paste the till phone key (it starts with npk_) or the set-up link the PC shows.');
       return;
     }
@@ -299,8 +320,21 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
       _wifiNote = null;
     });
     if (wifiTillSetupFrom(_wifiLink.text) == null) {
-      setState(() => _wifiProblem = 'Paste the link the PC shows (Settings > M-Pesa Till Phone > Over the shop\'s Wi-Fi > '
-          'Set up the till phone). It starts with https://nexapos.cc/lite/phone.html#w=');
+      final text = _wifiLink.text;
+      setState(() {
+        if (text.contains('npk_')) {
+          _wifiProblem = _status?.enabled == true
+              ? 'That is the shop server key, and passing on to the shop server is already on (above). This box takes '
+                  'the Link from the PC.'
+              : 'That is the shop server key: it goes in the box above.';
+        } else if (text.contains('nwk_') && !text.contains('a=')) {
+          _wifiProblem = 'That is only the key. On the PC, copy the Link (the first row, for the Android app): it also '
+              'carries the PC\'s address.';
+        } else {
+          _wifiProblem = 'Paste the link the PC shows (Settings > M-Pesa Till Phone > Over the shop\'s Wi-Fi > '
+              'Set up the till phone). It starts with https://nexapos.cc/lite/phone.html#w=';
+        }
+      });
       return;
     }
     setState(() => _wifiBusy = true);
@@ -319,6 +353,7 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
       }
       _wifiLink.clear();
       _permissionHelp = false;
+      if (_problem == _movedToWifi) _problem = null;
       await _refresh();
       await _testWifi();
     } on Object catch (e) {

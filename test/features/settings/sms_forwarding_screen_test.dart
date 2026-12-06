@@ -294,6 +294,103 @@ void main() {
       expect(find.byKey(const Key('sms-wifi-problem')), findsOneWidget);
     });
 
+    group('a key in the wrong box (the PC shows two)', () {
+      Future<void> tryTop(WidgetTester tester, String text) async {
+        await tester.enterText(find.byKey(const Key('sms-key-field')), text);
+        await tapTurnOn(tester);
+      }
+
+      Future<void> tryWifi(WidgetTester tester, String text) async {
+        await tester.enterText(find.byKey(const Key('sms-wifi-link')), text);
+        await tapWifi(tester, 'sms-wifi-turn-on');
+      }
+
+      void nothingDone() {
+        expect(checks, isEmpty, reason: 'nothing sent to the shop');
+        expect(forwarding.calls.where((c) => c != 'status'), isEmpty, reason: 'nothing asked or switched on');
+      }
+
+      testWidgets("the PC's Wi-Fi key in the shop server box: told where it goes", (tester) async {
+        await pump(tester);
+        await tryTop(tester, wifiKey);
+        expect(
+          find.text("That is the PC's Wi-Fi key. It goes in the box below, Over the shop's Wi-Fi: paste the Link from the "
+              'PC there (not the Key).'),
+          findsOneWidget,
+        );
+        nothingDone();
+      });
+
+      testWidgets("the PC's Wi-Fi link in the shop server box: moved to the Wi-Fi box, and it works from there",
+          (tester) async {
+        await pump(tester);
+        await tryTop(tester, link);
+        expect(find.textContaining("That is the PC's Wi-Fi link. It goes in the box below"), findsOneWidget);
+        nothingDone();
+        final top = tester.widget<TextField>(find.byKey(const Key('sms-key-field')));
+        final wifi = tester.widget<TextField>(find.byKey(const Key('sms-wifi-link')));
+        expect(top.controller!.text, isEmpty);
+        expect(wifi.controller!.text, link);
+        await tapWifi(tester, 'sms-wifi-turn-on');
+        expect(forwarding.calls.where((c) => c != 'status'), ['requestPermission', 'enableWifi', 'testWifi']);
+        expect(forwarding.enabled, isFalse);
+        expect(find.textContaining("That is the PC's Wi-Fi link"), findsNothing, reason: 'done: the hint goes');
+      });
+
+      testWidgets("the PC's Wi-Fi key in the shop server box while the Wi-Fi is already on: no box below to point at",
+          (tester) async {
+        forwarding
+          ..wifiEnabled = true
+          ..permission = true
+          ..wifiAddress = '192.168.1.10:47825';
+        await pump(tester);
+        await tryTop(tester, link);
+        expect(find.textContaining("sending over the shop's Wi-Fi is already on (below). This box takes the shop server "
+            'key: it starts with npk_.'), findsOneWidget);
+        nothingDone();
+      });
+
+      testWidgets('only the Wi-Fi key, without the address: told to copy the Link', (tester) async {
+        await pump(tester);
+        await tryWifi(tester, wifiKey);
+        expect(
+          find.text("That is only the key. On the PC, copy the Link (the first row, for the Android app): it also carries "
+              "the PC's address."),
+          findsOneWidget,
+        );
+        nothingDone();
+      });
+
+      testWidgets('the shop server key in the Wi-Fi box: told it goes in the box above', (tester) async {
+        await pump(tester);
+        await tryWifi(tester, _key);
+        expect(find.text('That is the shop server key: it goes in the box above.'), findsOneWidget);
+        nothingDone();
+        await tryWifi(tester, 'https://nexapos.cc/lite/phone.html#k=$_key');
+        expect(find.text('That is the shop server key: it goes in the box above.'), findsOneWidget);
+      });
+
+      testWidgets('the shop server key in the Wi-Fi box while passing on to the server is on: no box above',
+          (tester) async {
+        forwarding
+          ..enabled = true
+          ..permission = true
+          ..key = _key;
+        await pump(tester);
+        await tryWifi(tester, _key);
+        expect(find.textContaining('passing on to the shop server is already on (above). This box takes the Link from '
+            'the PC.'), findsOneWidget);
+        expect(forwarding.calls, isNot(contains('enableWifi')));
+      });
+
+      testWidgets('anything else in the Wi-Fi box: where to find the link, as before', (tester) async {
+        await pump(tester);
+        await tryWifi(tester, 'my password');
+        expect(find.textContaining('Paste the link the PC shows'), findsOneWidget);
+        nothingDone();
+      });
+    });
+
     testWidgets('the PC cannot be reached, or refuses the key: said plainly', (tester) async {
       forwarding
         ..wifiEnabled = true

@@ -158,6 +158,9 @@ void main() {
     expect(find.text('http://192.168.1.10:47825/payment'), findsOneWidget);
     expect(find.text(_key), findsOneWidget);
     expect(find.textContaining('Payment received (UKJ1ABC2DE)'), findsOneWidget);
+    // The key is for the iPhone Shortcuts: an Android phone takes the Link (the owner pasted the key, 2026-12-06).
+    expect(find.text('Key (for the iPhone Shortcuts only)'), findsOneWidget);
+    expect(find.text('Link (for the Android app)'), findsOneWidget);
     // What the key can do, and that messages sent with it are checked.
     expect(find.byKey(const Key('wifi-till-key-warning')), findsOneWidget);
     expect(find.textContaining('Give this key to the till phone only.'), findsOneWidget);

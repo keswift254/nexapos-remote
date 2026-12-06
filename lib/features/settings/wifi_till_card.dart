@@ -539,7 +539,7 @@ class _SetupPanel extends StatelessWidget {
           copyRow('Link', link, const Key('wifi-till-copy-link')),
           Text('Address (for the iPhone Shortcuts)', style: theme.textTheme.labelLarge),
           copyRow('Address', 'http://$address/payment', const Key('wifi-till-copy-address')),
-          Text('Key', style: theme.textTheme.labelLarge),
+          Text('Key (for the iPhone Shortcuts only)', style: theme.textTheme.labelLarge),
           copyRow('Key', wifiKey, const Key('wifi-till-copy-key')),
           Text(
             'Give this key to the till phone only. Every message sent with it is checked against the shop server, and one '
