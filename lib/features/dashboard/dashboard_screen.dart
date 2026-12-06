@@ -30,6 +30,7 @@ import '../checkout/cart_notifier.dart';
 import '../licensing/free_trial.dart';
 import '../settings/biometric_setup_banner.dart';
 import '../settings/clock_health_banner.dart';
+import '../settings/wifi_till_checks_banner.dart';
 import 'ios_add_to_home_screen_dialog.dart';
 import 'product_search_dialog.dart';
 
@@ -626,6 +627,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     ),
                   ],
                   const ClockHealthBanner(),
+                  // On the PC that receives the till phone's messages over the Wi-Fi: payments that may be made up.
+                  const WifiTillChecksBanner(),
                   const BiometricSetupBanner(),
                   if (homeScreenInstall.shouldOffer) ...[
                     const SizedBox(height: 12),

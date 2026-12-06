@@ -39,6 +39,12 @@ class _CountingLan implements LanSyncService {
   Future<void> refreshCredentials() async {}
 
   @override
+  WifiTillPeer? get tillPeer => null;
+
+  @override
+  Future<Map<String, dynamic>?> askTillInbox(Map<String, dynamic> request) async => null;
+
+  @override
   Future<void> dispose() async {}
 }
 

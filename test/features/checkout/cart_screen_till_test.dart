@@ -10,6 +10,7 @@ import 'package:nexapos_mobile/core/utils/money.dart';
 import 'package:nexapos_mobile/data/local/database.dart' hide Product, Sale, User;
 import 'package:nexapos_mobile/data/payments/payment_inbox_gateway.dart';
 import 'package:nexapos_mobile/data/payments/platform_http_client.dart';
+import 'package:nexapos_mobile/data/payments/wifi_till_gateway.dart';
 import 'package:nexapos_mobile/data/repositories/product_repository_impl.dart';
 import 'package:nexapos_mobile/domain/entities/cart_item.dart';
 import 'package:nexapos_mobile/domain/entities/paystack_credentials.dart';
@@ -22,6 +23,7 @@ import 'package:nexapos_mobile/domain/repositories/product_repository.dart';
 import 'package:nexapos_mobile/domain/services/paystack_credentials_service.dart';
 import 'package:nexapos_mobile/domain/services/session_service.dart';
 import 'package:nexapos_mobile/domain/services/till_sale_service.dart';
+import 'package:nexapos_mobile/domain/services/wifi_till_inbox.dart';
 import 'package:nexapos_mobile/features/checkout/cart_notifier.dart';
 import 'package:nexapos_mobile/features/checkout/cart_screen.dart';
 import 'package:nexapos_mobile/features/products/products_screen.dart';
@@ -160,6 +162,7 @@ void main() {
     bool offline = false,
     bool connected = true,
     List<TillSaleOutcome> answers = const [],
+    WifiTillGateway? wifi,
   }) async {
     tester.view.physicalSize = const Size(1200, 2600);
     tester.view.devicePixelRatio = 1;
@@ -184,6 +187,8 @@ void main() {
         paystackCredentialsServiceProvider.overrideWithValue(_Credentials(connected)),
         paymentInboxGatewayProvider.overrideWithValue(inbox),
         tillSaleServiceProvider.overrideWithValue(till),
+        // No device of the shop receives over the Wi-Fi unless the test says so.
+        wifiTillGatewayProvider.overrideWithValue(wifi ?? WifiTillGateway.none()),
       ],
     );
     addTearDown(container.dispose);
@@ -615,6 +620,70 @@ void main() {
   testWidgets('no internet is said plainly', (tester) async {
     await pumpCart(tester, offline: true);
     expect(find.textContaining('No internet'), findsOneWidget);
+    expect(find.byKey(const Key('till-problem')), findsOneWidget);
+  });
+
+  testWidgets("no internet, but the till phone's messages reach the shop over the Wi-Fi: listed, and the sale completes", (tester) async {
+    final wifiInbox = WifiTillInbox(storage: MemoryWifiTillInboxStorage());
+    await wifiInbox.ingest('UKJ7WIFI0A Confirmed. You have received Ksh100.00 from WIFI PAYER 0712345678 on 6/12/26 at 10:15 AM',
+        sender: 'MPESA');
+    await pumpCart(
+      tester,
+      offline: true,
+      wifi: WifiTillGateway(ownInbox: () => wifiInbox, ask: (_) async => null, peerKnown: () => false),
+      answers: [const TillSaleRefused('stop here')],
+    );
+    expect(find.byKey(const Key('till-problem')), findsNothing);
+    expect(find.byKey(const Key('till-wifi-only')), findsOneWidget);
+    expect(find.textContaining('WIFI PAYER'), findsOneWidget);
+    expect(find.textContaining('via Wi-Fi'), findsOneWidget);
+    // The one new payment of the sale total completes the sale by itself, as one from the shop server does.
+    expect(till.calls.single.code, 'UKJ7WIFI0A');
+  });
+
+  testWidgets('a payment the Wi-Fi device flagged (it may be made up) is marked, and never completes a sale by itself',
+      (tester) async {
+    const phone = WifiTillSource(kind: 'key', agent: 'iPhone', address: '192.168.1.23');
+    const laptop = WifiTillSource(kind: 'key', agent: 'curl', address: '192.168.1.40');
+    final wifiInbox = WifiTillInbox(storage: MemoryWifiTillInboxStorage());
+    // The shop server confirmed one of the till phone's messages: the iPhone's way is learnt.
+    await wifiInbox.ingest('UKJ7WIFI0B Confirmed. You have received Ksh5.00 from A B 0712345678 on 6/12/26 at 10:00 AM',
+        sender: 'MPESA', source: phone);
+    await wifiInbox.compareWithServer(
+        [(code: 'UKJ7WIFI0B', messageReceived: true, amountCents: 500, at: DateTime.now().toUtc())]);
+    await wifiInbox.ingest('UKJ7WIFI0A Confirmed. You have received Ksh100.00 from WIFI PAYER 0712345678 on 6/12/26 at 10:15 AM',
+        sender: 'MPESA', source: laptop);
+    await pumpCart(
+      tester,
+      offline: true,
+      wifi: WifiTillGateway(ownInbox: () => wifiInbox, ask: (_) async => null, peerKnown: () => false),
+    );
+    final tile = find.byKey(const Key('till-payment-UKJ7WIFI0A'));
+    expect(tile, findsOneWidget);
+    expect(
+      find.descendant(
+        of: tile,
+        matching: find.textContaining("Check it: not sent the till phone's usual way", findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(till.calls, isEmpty, reason: 'the cashier sees why and decides');
+  });
+
+  testWidgets('online, a payment that only reached the Wi-Fi is listed too; one the Wi-Fi says is used is not', (tester) async {
+    final wifiInbox = WifiTillInbox(storage: MemoryWifiTillInboxStorage());
+    await wifiInbox.ingest('UKJ7WIFI0A Confirmed. You have received Ksh70.00 from WIFI ONLY 0712345678 on 6/12/26 at 10:15 AM',
+        sender: 'MPESA');
+    await wifiInbox.ingest('NEW1PAYM3N Confirmed. You have received Ksh610.00 from JACINTA OMWENGA 0712345678 on 6/12/26 at 10:16 AM',
+        sender: 'MPESA');
+    await wifiInbox.claim(
+        code: 'NEW1PAYM3N', saleId: '11111111-1111-4111-8111-111111111111', saleNumber: 'W-1', amountCents: 61000);
+    await pumpCart(tester, wifi: WifiTillGateway(ownInbox: () => wifiInbox, ask: (_) async => null, peerKnown: () => false));
+    expect(find.byKey(const Key('till-wifi-only')), findsNothing);
+    await tester.tap(find.byKey(const Key('till-others')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('WIFI ONLY'), findsOneWidget);
+    expect(find.textContaining('JACINTA OMWENGA'), findsNothing, reason: 'used over the Wi-Fi while the server did not know yet');
   });
 
   group('the customer paid in two or more payments (60.00, then 40.00 for the 100.00 sale)', () {

@@ -20,3 +20,32 @@ jobs:
       - name: Web update script and offline worker (Node)
         run: node --test --test-timeout=20000 test/web_update_test.cjs
       - run: git diff --check
+
+  # The phone's own Kotlin code (passing the till's M-Pesa messages on, to the shop server and over the Wi-Fi):
+  # android/app/src/test.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.1"
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: flutter pub get
+      - name: Android unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build apk --debug --config-only --no-pub
+          cd android
+          if [ ! -f ./gradlew ]; then
+            echo "::error::flutter build apk --config-only made no gradlew"
+            exit 1
+          fi
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest

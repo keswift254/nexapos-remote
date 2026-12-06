@@ -115,14 +115,15 @@ class MainActivity : FlutterFragmentActivity() {
                     snapshot["permission"] = smsPermissionGranted()
                     snapshot["sdk"] = Build.VERSION.SDK_INT
                     Thread {
-                        val waiting = try {
+                        fun waitingFor(tag: String) = try {
                             WorkManager.getInstance(applicationContext)
-                                .getWorkInfosByTag(SmsForwardingStore.WORK_TAG).get()
+                                .getWorkInfosByTag(tag).get()
                                 .count { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED }
                         } catch (e: Exception) {
                             0
                         }
-                        snapshot["waiting"] = waiting
+                        snapshot["waiting"] = waitingFor(SmsForwardingStore.WORK_TAG)
+                        snapshot["wifiWaiting"] = waitingFor(SmsForwardingStore.WIFI_WORK_TAG)
                         runOnUiThread { result.success(snapshot) }
                     }.start()
                 }
@@ -139,6 +140,43 @@ class MainActivity : FlutterFragmentActivity() {
                 "disable" -> {
                     SmsForwardingStore.disable(this)
                     result.success(true)
+                }
+                // Over the shop's Wi-Fi, to the PC (WifiTillForwarding.kt).
+                "enableWifi" -> {
+                    val setup = WifiTillSender.setupFrom(call.argument<String>("link"))
+                    if (setup == null) {
+                        result.success(false)
+                    } else {
+                        SmsForwardingStore.enableWifi(this, setup.first, setup.second)
+                        result.success(true)
+                    }
+                }
+                "disableWifi" -> {
+                    SmsForwardingStore.disableWifi(this)
+                    result.success(true)
+                }
+                "testWifi" -> {
+                    val key = SmsForwardingStore.wifiKey(this)
+                    val address = SmsForwardingStore.wifiAddress(this)
+                    if (key == null || address == null) {
+                        result.success(mapOf("status" to null, "reason" to "not_set_up", "address" to address))
+                    } else {
+                        val context = applicationContext
+                        Thread {
+                            var at: String = address
+                            var answer = WifiTillSender.send(at, key, "", "test", test = true)
+                            if (answer.status == null) {
+                                val found = WifiTillSender.discover(WifiTillSender.keyId(key))
+                                if (found != null && found != at) {
+                                    SmsForwardingStore.setWifiAddress(context, found)
+                                    at = found
+                                    answer = WifiTillSender.send(at, key, "", "test", test = true)
+                                }
+                            }
+                            val reply = mapOf("status" to answer.status, "reason" to answer.reason, "address" to at)
+                            runOnUiThread { result.success(reply) }
+                        }.start()
+                    }
                 }
                 "requestPermission" -> {
                     if (smsPermissionGranted()) {

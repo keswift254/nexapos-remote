@@ -36,6 +36,11 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
   String? _note;
   bool _permissionHelp = false;
   Timer? _timer;
+  final TextEditingController _wifiLink = TextEditingController();
+  bool _wifiBusy = false;
+  bool _wifiTesting = false;
+  String? _wifiProblem;
+  String? _wifiNote;
 
   bool get _supported => widget.supported ?? smsForwardingSupported;
   String get _address => widget.address ?? paymentIngestAddress();
@@ -54,6 +59,7 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
   void dispose() {
     _timer?.cancel();
     _key.dispose();
+    _wifiLink.dispose();
     if (widget.httpClient == null) _client.close();
     super.dispose();
   }
@@ -67,6 +73,9 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
     }
   }
 
+  static const _movedToWifi = 'That is the PC\'s Wi-Fi link. It goes in the box below, Over the shop\'s Wi-Fi, so it '
+      'was moved there: tap Turn on under it.';
+
   Future<void> _turnOn() async {
     final key = tillPhoneKeyFrom(_key.text);
     setState(() {
@@ -74,6 +83,24 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
       _note = null;
     });
     if (key == null) {
+      // The PC shows two keys: the owner pasted the Wi-Fi one (nwk_) here, 2026-12-06.
+      final wifiLink = wifiTillSetupFrom(_key.text);
+      if (wifiLink != null || _key.text.contains('nwk_')) {
+        setState(() {
+          if (_status?.wifiEnabled == true) {
+            _problem = 'That is the PC\'s Wi-Fi key, and sending over the shop\'s Wi-Fi is already on (below). This box '
+                'takes the shop server key: it starts with npk_.';
+          } else if (wifiLink != null) {
+            _wifiLink.text = _key.text.trim();
+            _key.clear();
+            _problem = _movedToWifi;
+          } else {
+            _problem = 'That is the PC\'s Wi-Fi key. It goes in the box below, Over the shop\'s Wi-Fi: paste the Link '
+                'from the PC there (not the Key).';
+          }
+        });
+        return;
+      }
       setState(() => _problem = 'Paste the till phone key (it starts with npk_) or the set-up link the PC shows.');
       return;
     }
@@ -157,7 +184,11 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
             // What to do first, then what went wrong right under it (on a phone the bottom of the page is out of
             // sight), and how it works last.
             _statusCard(theme),
-            if (_permissionHelp || (_status?.enabled == true && _status?.permission == false)) _permissionHelpCard(theme),
+            if (_permissionHelp ||
+                ((_status?.enabled == true || _status?.wifiEnabled == true) && _status?.permission == false))
+              _permissionHelpCard(theme),
+            const SizedBox(height: 8),
+            _wifiCard(theme),
             const SizedBox(height: 8),
             Card(
               child: Padding(
@@ -275,6 +306,199 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
               child: Text(_busy ? 'Switching on...' : 'Turn on'),
             ),
             ..._messages(theme),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---- over the shop's Wi-Fi, to the PC -----------------------------------------------------------------------------
+
+  Future<void> _turnOnWifi() async {
+    setState(() {
+      _wifiProblem = null;
+      _wifiNote = null;
+    });
+    if (wifiTillSetupFrom(_wifiLink.text) == null) {
+      final text = _wifiLink.text;
+      setState(() {
+        if (text.contains('npk_')) {
+          _wifiProblem = _status?.enabled == true
+              ? 'That is the shop server key, and passing on to the shop server is already on (above). This box takes '
+                  'the Link from the PC.'
+              : 'That is the shop server key: it goes in the box above.';
+        } else if (text.contains('nwk_') && !text.contains('a=')) {
+          _wifiProblem = 'That is only the key. On the PC, copy the Link (the first row, for the Android app): it also '
+              'carries the PC\'s address.';
+        } else {
+          _wifiProblem = 'Paste the link the PC shows (Settings > M-Pesa Till Phone > Over the shop\'s Wi-Fi > '
+              'Set up the till phone). It starts with https://nexapos.cc/lite/phone.html#w=';
+        }
+      });
+      return;
+    }
+    setState(() => _wifiBusy = true);
+    try {
+      final allowed = await _forwarding.requestPermission();
+      if (!allowed) {
+        setState(() {
+          _permissionHelp = true;
+          _wifiProblem = 'Android has not let NexaPOS receive text messages yet, so nothing was switched on.';
+        });
+        return;
+      }
+      if (!await _forwarding.enableWifi(_wifiLink.text.trim())) {
+        setState(() => _wifiProblem = 'That is not the link the PC shows.');
+        return;
+      }
+      _wifiLink.clear();
+      _permissionHelp = false;
+      if (_problem == _movedToWifi) _problem = null;
+      await _refresh();
+      await _testWifi();
+    } on Object catch (e) {
+      setState(() => _wifiProblem = 'Could not switch it on: $e');
+    } finally {
+      if (mounted) setState(() => _wifiBusy = false);
+    }
+  }
+
+  Future<void> _testWifi() async {
+    setState(() {
+      _wifiTesting = true;
+      _wifiProblem = null;
+      _wifiNote = null;
+    });
+    try {
+      final answer = await _forwarding.testWifi();
+      if (!mounted) return;
+      final status = answer.status;
+      setState(() {
+        if (status != null && status >= 200 && status < 300) {
+          _wifiNote = 'The PC answered: it takes this phone\'s messages (${answer.address}).';
+        } else if (status == 401 || status == 403) {
+          _wifiProblem = 'The PC refused this phone\'s key. On the PC, show the setup code again (or make a new key), '
+              'turn this off and paste the new link.';
+        } else if (status == null) {
+          _wifiProblem = 'The PC could not be reached. Check that this phone is on the shop\'s Wi-Fi, that the PC is on '
+              'with NexaPOS open, and that the PC shows "Receiving at ...". Messages wait here and are tried again.';
+        } else {
+          _wifiProblem = 'The PC answered $status. Set this phone up again from the PC.';
+        }
+      });
+      await _refresh();
+    } on Object catch (e) {
+      if (mounted) setState(() => _wifiProblem = 'The PC could not be asked: $e');
+    } finally {
+      if (mounted) setState(() => _wifiTesting = false);
+    }
+  }
+
+  Future<void> _turnOffWifi() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Stop sending to the PC?'),
+        content: const Text('Payments will no longer reach the shop\'s PC over the Wi-Fi from this phone. Passing them on to '
+            'the shop server is not changed.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep it on')),
+          FilledButton(key: const Key('sms-wifi-off-confirm'), onPressed: () => Navigator.pop(context, true), child: const Text('Stop')),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    await _forwarding.disableWifi();
+    setState(() {
+      _wifiProblem = null;
+      _wifiNote = null;
+    });
+    await _refresh();
+  }
+
+  Widget _wifiCard(ThemeData theme) {
+    final status = _status;
+    if (status == null) return const SizedBox.shrink();
+    final messages = [
+      if (_wifiProblem != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(_wifiProblem!, key: const Key('sms-wifi-problem'), style: TextStyle(color: theme.colorScheme.error)),
+        ),
+      if (_wifiNote != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(_wifiNote!, key: const Key('sms-wifi-note'), style: TextStyle(color: Colors.green.shade800)),
+        ),
+    ];
+    return Card(
+      key: Key(status.wifiEnabled ? 'sms-wifi-on' : 'sms-wifi-off'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Over the shop\'s Wi-Fi, to the PC', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              'Also sends each payment message straight to the shop\'s PC on your own network, so the tills can check '
+              'payments when the internet is down. This phone must be on the shop\'s Wi-Fi.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            if (status.wifiEnabled) ...[
+              Text('On: sending to the PC at ${status.wifiAddress ?? '?'}', key: const Key('sms-wifi-address')),
+              if (status.wifiLastAt != null)
+                Text('Last message: ${DateFormat('d MMM, HH:mm').format(status.wifiLastAt!)}', style: theme.textTheme.bodySmall),
+              Text(smsForwardingWifiResultWords(status.wifiLastResult), key: const Key('sms-wifi-last-result')),
+              if (status.wifiWaiting > 0)
+                Text(
+                  status.wifiWaiting == 1
+                      ? '1 message is waiting for the PC.'
+                      : '${status.wifiWaiting} messages are waiting for the PC.',
+                  key: const Key('sms-wifi-waiting'),
+                ),
+              Text('Payments sent to the PC: ${status.wifiPassedOn}', style: theme.textTheme.bodySmall),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonal(
+                    key: const Key('sms-wifi-test'),
+                    onPressed: _wifiTesting ? null : _testWifi,
+                    child: Text(_wifiTesting ? 'Checking...' : 'Test'),
+                  ),
+                  OutlinedButton(key: const Key('sms-wifi-turn-off'), onPressed: _turnOffWifi, child: const Text('Turn off')),
+                ],
+              ),
+            ] else ...[
+              TextField(
+                key: const Key('sms-wifi-link'),
+                controller: _wifiLink,
+                decoration: const InputDecoration(
+                  labelText: 'Set-up link from the PC',
+                  hintText: 'https://nexapos.cc/lite/phone.html#w=...',
+                  border: OutlineInputBorder(),
+                ),
+                minLines: 1,
+                maxLines: 3,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'On the PC: Settings > M-Pesa Till Phone > Over the shop\'s Wi-Fi > Set up the till phone. Scan its code with '
+                'this phone\'s camera and tap Copy link on the page that opens, or copy the link on the PC and send it to this '
+                'phone. Then paste it here.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              FilledButton(
+                key: const Key('sms-wifi-turn-on'),
+                onPressed: _wifiBusy ? null : _turnOnWifi,
+                child: Text(_wifiBusy ? 'Switching on...' : 'Turn on'),
+              ),
+            ],
+            ...messages,
           ],
         ),
       ),
