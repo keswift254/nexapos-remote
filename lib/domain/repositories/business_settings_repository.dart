@@ -11,4 +11,7 @@ abstract class BusinessSettingsRepository {
 
   /// Settings > Chemist features: the shop-wide switch and how far ahead "Expiring soon" looks.
   Future<void> updateChemistFeatures({required bool enabled, required int expiryWarningDays});
+
+  /// Settings > Chemist features: whether the product form fills the cost and wholesale prices in, and the factors.
+  Future<void> updateChemistPricing({required bool autoPrices, required int costFactor, required int wholesaleFactor});
 }

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/utils/money.dart';
 import '../../domain/services/business_settings_service.dart';
+import '../../domain/services/chemist_pricing.dart';
 import '../../domain/services/chemist_settings.dart';
 
 /// Settings > Chemist features (administrators): one switch for the whole shop. On, every till of the shop gets expiry
@@ -17,14 +19,30 @@ class ChemistSettingsScreen extends ConsumerStatefulWidget {
 
 class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
   final _days = TextEditingController();
+  final _costFactor = TextEditingController();
+  final _wholesaleFactor = TextEditingController();
   bool? _enabled;
+  bool _autoPrices = true;
   bool _saving = false;
   String? _error;
 
   @override
   void dispose() {
     _days.dispose();
+    _costFactor.dispose();
+    _wholesaleFactor.dispose();
     super.dispose();
+  }
+
+  /// What the factors give for a retail price of 100, so the owner sees what they set.
+  String _example() {
+    final cost = parsePriceFactor(_costFactor.text);
+    final wholesale = parsePriceFactor(_wholesaleFactor.text);
+    if (cost == null || wholesale == null) return 'Enter both factors as numbers between 0.01 and 10.';
+    final costPrice = autoCostPrice(Money.fromMajor(100), cost);
+    final wholesalePrice = autoWholesalePrice(costPrice, wholesale);
+    return 'Example: retail 100.00 gives cost ${costPrice.toMajorDouble.toStringAsFixed(2)} and wholesale '
+        '${wholesalePrice.toMajorDouble.toStringAsFixed(2)}.';
   }
 
   Future<void> _save() async {
@@ -42,6 +60,9 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
       ref.read(businessSettingsServiceProvider),
       enabled: _enabled ?? false,
       expiryWarningDays: days,
+      autoPrices: _autoPrices,
+      costFactor: parsePriceFactor(_costFactor.text),
+      wholesaleFactor: parsePriceFactor(_wholesaleFactor.text),
     );
     if (!mounted) return;
     result.when(
@@ -65,6 +86,9 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
     if (settings != null && _enabled == null) {
       _enabled = settings.enabled;
       _days.text = '${settings.expiryWarningDays}';
+      _autoPrices = settings.autoPrices;
+      _costFactor.text = priceFactorLabel(settings.costFactor);
+      _wholesaleFactor.text = priceFactorLabel(settings.wholesaleFactor);
     }
     final theme = Theme.of(context);
     return Scaffold(
@@ -110,6 +134,57 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
                         border: OutlineInputBorder(),
                       ),
                     ),
+                    const SizedBox(height: 24),
+                    Text('Prices of a new product', style: theme.textTheme.titleSmall),
+                    SwitchListTile(
+                      key: const Key('chemist-auto-prices'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Fill in the cost and wholesale prices'),
+                      subtitle: const Text('Typing the retail price on the product form fills in the cost price '
+                          '(retail x cost factor) and the wholesale price (cost x wholesale factor, rounded to the '
+                          'nearest 5). Either can still be changed by hand.'),
+                      value: _autoPrices,
+                      onChanged: _saving ? null : (value) => setState(() => _autoPrices = value),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const Key('chemist-cost-factor'),
+                            controller: _costFactor,
+                            enabled: !_saving && _autoPrices,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            onChanged: (_) => setState(() {}),
+                            decoration: const InputDecoration(
+                              labelText: 'Cost factor',
+                              helperText: 'cost = retail x this (0.75)',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            key: const Key('chemist-wholesale-factor'),
+                            controller: _wholesaleFactor,
+                            enabled: !_saving && _autoPrices,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            onChanged: (_) => setState(() {}),
+                            decoration: const InputDecoration(
+                              labelText: 'Wholesale factor',
+                              helperText: 'wholesale = cost x this (1.111)',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_autoPrices) ...[
+                      const SizedBox(height: 8),
+                      Text(_example(), key: const Key('chemist-pricing-example'), style: theme.textTheme.bodySmall),
+                    ],
                     if (_error != null) ...[
                       const SizedBox(height: 12),
                       Text(_error!, style: TextStyle(color: theme.colorScheme.error)),

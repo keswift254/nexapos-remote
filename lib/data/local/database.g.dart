@@ -7818,6 +7818,93 @@ class $BusinessSettingsTable extends BusinessSettings
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _poBoxMeta = const VerificationMeta('poBox');
+  @override
+  late final GeneratedColumn<String> poBox = GeneratedColumn<String>(
+    'po_box',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _emailMeta = const VerificationMeta('email');
+  @override
+  late final GeneratedColumn<String> email = GeneratedColumn<String>(
+    'email',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _receiptPaymentTypeMeta =
+      const VerificationMeta('receiptPaymentType');
+  @override
+  late final GeneratedColumn<String> receiptPaymentType =
+      GeneratedColumn<String>(
+        'receipt_payment_type',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _receiptPaymentNumberMeta =
+      const VerificationMeta('receiptPaymentNumber');
+  @override
+  late final GeneratedColumn<String> receiptPaymentNumber =
+      GeneratedColumn<String>(
+        'receipt_payment_number',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _receiptPaymentAccountMeta =
+      const VerificationMeta('receiptPaymentAccount');
+  @override
+  late final GeneratedColumn<String> receiptPaymentAccount =
+      GeneratedColumn<String>(
+        'receipt_payment_account',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _autoPricesMeta = const VerificationMeta(
+    'autoPrices',
+  );
+  @override
+  late final GeneratedColumn<bool> autoPrices = GeneratedColumn<bool>(
+    'auto_prices',
+    aliasedName,
+    true,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("auto_prices" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _costFactorMeta = const VerificationMeta(
+    'costFactor',
+  );
+  @override
+  late final GeneratedColumn<int> costFactor = GeneratedColumn<int>(
+    'cost_factor',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _wholesaleFactorMeta = const VerificationMeta(
+    'wholesaleFactor',
+  );
+  @override
+  late final GeneratedColumn<int> wholesaleFactor = GeneratedColumn<int>(
+    'wholesale_factor',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -7835,6 +7922,14 @@ class $BusinessSettingsTable extends BusinessSettings
     paperWidthMm,
     chemistFeatures,
     expiryWarningDays,
+    poBox,
+    email,
+    receiptPaymentType,
+    receiptPaymentNumber,
+    receiptPaymentAccount,
+    autoPrices,
+    costFactor,
+    wholesaleFactor,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -7965,6 +8060,66 @@ class $BusinessSettingsTable extends BusinessSettings
         ),
       );
     }
+    if (data.containsKey('po_box')) {
+      context.handle(
+        _poBoxMeta,
+        poBox.isAcceptableOrUnknown(data['po_box']!, _poBoxMeta),
+      );
+    }
+    if (data.containsKey('email')) {
+      context.handle(
+        _emailMeta,
+        email.isAcceptableOrUnknown(data['email']!, _emailMeta),
+      );
+    }
+    if (data.containsKey('receipt_payment_type')) {
+      context.handle(
+        _receiptPaymentTypeMeta,
+        receiptPaymentType.isAcceptableOrUnknown(
+          data['receipt_payment_type']!,
+          _receiptPaymentTypeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('receipt_payment_number')) {
+      context.handle(
+        _receiptPaymentNumberMeta,
+        receiptPaymentNumber.isAcceptableOrUnknown(
+          data['receipt_payment_number']!,
+          _receiptPaymentNumberMeta,
+        ),
+      );
+    }
+    if (data.containsKey('receipt_payment_account')) {
+      context.handle(
+        _receiptPaymentAccountMeta,
+        receiptPaymentAccount.isAcceptableOrUnknown(
+          data['receipt_payment_account']!,
+          _receiptPaymentAccountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('auto_prices')) {
+      context.handle(
+        _autoPricesMeta,
+        autoPrices.isAcceptableOrUnknown(data['auto_prices']!, _autoPricesMeta),
+      );
+    }
+    if (data.containsKey('cost_factor')) {
+      context.handle(
+        _costFactorMeta,
+        costFactor.isAcceptableOrUnknown(data['cost_factor']!, _costFactorMeta),
+      );
+    }
+    if (data.containsKey('wholesale_factor')) {
+      context.handle(
+        _wholesaleFactorMeta,
+        wholesaleFactor.isAcceptableOrUnknown(
+          data['wholesale_factor']!,
+          _wholesaleFactorMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -8034,6 +8189,38 @@ class $BusinessSettingsTable extends BusinessSettings
         DriftSqlType.int,
         data['${effectivePrefix}expiry_warning_days'],
       ),
+      poBox: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}po_box'],
+      ),
+      email: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}email'],
+      ),
+      receiptPaymentType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}receipt_payment_type'],
+      ),
+      receiptPaymentNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}receipt_payment_number'],
+      ),
+      receiptPaymentAccount: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}receipt_payment_account'],
+      ),
+      autoPrices: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}auto_prices'],
+      ),
+      costFactor: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}cost_factor'],
+      ),
+      wholesaleFactor: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}wholesale_factor'],
+      ),
     );
   }
 
@@ -8059,6 +8246,14 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
   final int paperWidthMm;
   final bool? chemistFeatures;
   final int? expiryWarningDays;
+  final String? poBox;
+  final String? email;
+  final String? receiptPaymentType;
+  final String? receiptPaymentNumber;
+  final String? receiptPaymentAccount;
+  final bool? autoPrices;
+  final int? costFactor;
+  final int? wholesaleFactor;
   const BusinessSetting({
     required this.id,
     required this.createdAt,
@@ -8075,6 +8270,14 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
     required this.paperWidthMm,
     this.chemistFeatures,
     this.expiryWarningDays,
+    this.poBox,
+    this.email,
+    this.receiptPaymentType,
+    this.receiptPaymentNumber,
+    this.receiptPaymentAccount,
+    this.autoPrices,
+    this.costFactor,
+    this.wholesaleFactor,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -8105,6 +8308,30 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
     }
     if (!nullToAbsent || expiryWarningDays != null) {
       map['expiry_warning_days'] = Variable<int>(expiryWarningDays);
+    }
+    if (!nullToAbsent || poBox != null) {
+      map['po_box'] = Variable<String>(poBox);
+    }
+    if (!nullToAbsent || email != null) {
+      map['email'] = Variable<String>(email);
+    }
+    if (!nullToAbsent || receiptPaymentType != null) {
+      map['receipt_payment_type'] = Variable<String>(receiptPaymentType);
+    }
+    if (!nullToAbsent || receiptPaymentNumber != null) {
+      map['receipt_payment_number'] = Variable<String>(receiptPaymentNumber);
+    }
+    if (!nullToAbsent || receiptPaymentAccount != null) {
+      map['receipt_payment_account'] = Variable<String>(receiptPaymentAccount);
+    }
+    if (!nullToAbsent || autoPrices != null) {
+      map['auto_prices'] = Variable<bool>(autoPrices);
+    }
+    if (!nullToAbsent || costFactor != null) {
+      map['cost_factor'] = Variable<int>(costFactor);
+    }
+    if (!nullToAbsent || wholesaleFactor != null) {
+      map['wholesale_factor'] = Variable<int>(wholesaleFactor);
     }
     return map;
   }
@@ -8138,6 +8365,30 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
       expiryWarningDays: expiryWarningDays == null && nullToAbsent
           ? const Value.absent()
           : Value(expiryWarningDays),
+      poBox: poBox == null && nullToAbsent
+          ? const Value.absent()
+          : Value(poBox),
+      email: email == null && nullToAbsent
+          ? const Value.absent()
+          : Value(email),
+      receiptPaymentType: receiptPaymentType == null && nullToAbsent
+          ? const Value.absent()
+          : Value(receiptPaymentType),
+      receiptPaymentNumber: receiptPaymentNumber == null && nullToAbsent
+          ? const Value.absent()
+          : Value(receiptPaymentNumber),
+      receiptPaymentAccount: receiptPaymentAccount == null && nullToAbsent
+          ? const Value.absent()
+          : Value(receiptPaymentAccount),
+      autoPrices: autoPrices == null && nullToAbsent
+          ? const Value.absent()
+          : Value(autoPrices),
+      costFactor: costFactor == null && nullToAbsent
+          ? const Value.absent()
+          : Value(costFactor),
+      wholesaleFactor: wholesaleFactor == null && nullToAbsent
+          ? const Value.absent()
+          : Value(wholesaleFactor),
     );
   }
 
@@ -8162,6 +8413,20 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
       paperWidthMm: serializer.fromJson<int>(json['paperWidthMm']),
       chemistFeatures: serializer.fromJson<bool?>(json['chemistFeatures']),
       expiryWarningDays: serializer.fromJson<int?>(json['expiryWarningDays']),
+      poBox: serializer.fromJson<String?>(json['poBox']),
+      email: serializer.fromJson<String?>(json['email']),
+      receiptPaymentType: serializer.fromJson<String?>(
+        json['receiptPaymentType'],
+      ),
+      receiptPaymentNumber: serializer.fromJson<String?>(
+        json['receiptPaymentNumber'],
+      ),
+      receiptPaymentAccount: serializer.fromJson<String?>(
+        json['receiptPaymentAccount'],
+      ),
+      autoPrices: serializer.fromJson<bool?>(json['autoPrices']),
+      costFactor: serializer.fromJson<int?>(json['costFactor']),
+      wholesaleFactor: serializer.fromJson<int?>(json['wholesaleFactor']),
     );
   }
   @override
@@ -8183,6 +8448,16 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
       'paperWidthMm': serializer.toJson<int>(paperWidthMm),
       'chemistFeatures': serializer.toJson<bool?>(chemistFeatures),
       'expiryWarningDays': serializer.toJson<int?>(expiryWarningDays),
+      'poBox': serializer.toJson<String?>(poBox),
+      'email': serializer.toJson<String?>(email),
+      'receiptPaymentType': serializer.toJson<String?>(receiptPaymentType),
+      'receiptPaymentNumber': serializer.toJson<String?>(receiptPaymentNumber),
+      'receiptPaymentAccount': serializer.toJson<String?>(
+        receiptPaymentAccount,
+      ),
+      'autoPrices': serializer.toJson<bool?>(autoPrices),
+      'costFactor': serializer.toJson<int?>(costFactor),
+      'wholesaleFactor': serializer.toJson<int?>(wholesaleFactor),
     };
   }
 
@@ -8202,6 +8477,14 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
     int? paperWidthMm,
     Value<bool?> chemistFeatures = const Value.absent(),
     Value<int?> expiryWarningDays = const Value.absent(),
+    Value<String?> poBox = const Value.absent(),
+    Value<String?> email = const Value.absent(),
+    Value<String?> receiptPaymentType = const Value.absent(),
+    Value<String?> receiptPaymentNumber = const Value.absent(),
+    Value<String?> receiptPaymentAccount = const Value.absent(),
+    Value<bool?> autoPrices = const Value.absent(),
+    Value<int?> costFactor = const Value.absent(),
+    Value<int?> wholesaleFactor = const Value.absent(),
   }) => BusinessSetting(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -8224,6 +8507,22 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
     expiryWarningDays: expiryWarningDays.present
         ? expiryWarningDays.value
         : this.expiryWarningDays,
+    poBox: poBox.present ? poBox.value : this.poBox,
+    email: email.present ? email.value : this.email,
+    receiptPaymentType: receiptPaymentType.present
+        ? receiptPaymentType.value
+        : this.receiptPaymentType,
+    receiptPaymentNumber: receiptPaymentNumber.present
+        ? receiptPaymentNumber.value
+        : this.receiptPaymentNumber,
+    receiptPaymentAccount: receiptPaymentAccount.present
+        ? receiptPaymentAccount.value
+        : this.receiptPaymentAccount,
+    autoPrices: autoPrices.present ? autoPrices.value : this.autoPrices,
+    costFactor: costFactor.present ? costFactor.value : this.costFactor,
+    wholesaleFactor: wholesaleFactor.present
+        ? wholesaleFactor.value
+        : this.wholesaleFactor,
   );
   BusinessSetting copyWithCompanion(BusinessSettingsCompanion data) {
     return BusinessSetting(
@@ -8254,6 +8553,26 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
       expiryWarningDays: data.expiryWarningDays.present
           ? data.expiryWarningDays.value
           : this.expiryWarningDays,
+      poBox: data.poBox.present ? data.poBox.value : this.poBox,
+      email: data.email.present ? data.email.value : this.email,
+      receiptPaymentType: data.receiptPaymentType.present
+          ? data.receiptPaymentType.value
+          : this.receiptPaymentType,
+      receiptPaymentNumber: data.receiptPaymentNumber.present
+          ? data.receiptPaymentNumber.value
+          : this.receiptPaymentNumber,
+      receiptPaymentAccount: data.receiptPaymentAccount.present
+          ? data.receiptPaymentAccount.value
+          : this.receiptPaymentAccount,
+      autoPrices: data.autoPrices.present
+          ? data.autoPrices.value
+          : this.autoPrices,
+      costFactor: data.costFactor.present
+          ? data.costFactor.value
+          : this.costFactor,
+      wholesaleFactor: data.wholesaleFactor.present
+          ? data.wholesaleFactor.value
+          : this.wholesaleFactor,
     );
   }
 
@@ -8274,13 +8593,21 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
           ..write('currency: $currency, ')
           ..write('paperWidthMm: $paperWidthMm, ')
           ..write('chemistFeatures: $chemistFeatures, ')
-          ..write('expiryWarningDays: $expiryWarningDays')
+          ..write('expiryWarningDays: $expiryWarningDays, ')
+          ..write('poBox: $poBox, ')
+          ..write('email: $email, ')
+          ..write('receiptPaymentType: $receiptPaymentType, ')
+          ..write('receiptPaymentNumber: $receiptPaymentNumber, ')
+          ..write('receiptPaymentAccount: $receiptPaymentAccount, ')
+          ..write('autoPrices: $autoPrices, ')
+          ..write('costFactor: $costFactor, ')
+          ..write('wholesaleFactor: $wholesaleFactor')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     createdAt,
     updatedAt,
@@ -8296,7 +8623,15 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
     paperWidthMm,
     chemistFeatures,
     expiryWarningDays,
-  );
+    poBox,
+    email,
+    receiptPaymentType,
+    receiptPaymentNumber,
+    receiptPaymentAccount,
+    autoPrices,
+    costFactor,
+    wholesaleFactor,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -8315,7 +8650,15 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
           other.currency == this.currency &&
           other.paperWidthMm == this.paperWidthMm &&
           other.chemistFeatures == this.chemistFeatures &&
-          other.expiryWarningDays == this.expiryWarningDays);
+          other.expiryWarningDays == this.expiryWarningDays &&
+          other.poBox == this.poBox &&
+          other.email == this.email &&
+          other.receiptPaymentType == this.receiptPaymentType &&
+          other.receiptPaymentNumber == this.receiptPaymentNumber &&
+          other.receiptPaymentAccount == this.receiptPaymentAccount &&
+          other.autoPrices == this.autoPrices &&
+          other.costFactor == this.costFactor &&
+          other.wholesaleFactor == this.wholesaleFactor);
 }
 
 class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
@@ -8334,6 +8677,14 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
   final Value<int> paperWidthMm;
   final Value<bool?> chemistFeatures;
   final Value<int?> expiryWarningDays;
+  final Value<String?> poBox;
+  final Value<String?> email;
+  final Value<String?> receiptPaymentType;
+  final Value<String?> receiptPaymentNumber;
+  final Value<String?> receiptPaymentAccount;
+  final Value<bool?> autoPrices;
+  final Value<int?> costFactor;
+  final Value<int?> wholesaleFactor;
   final Value<int> rowid;
   const BusinessSettingsCompanion({
     this.id = const Value.absent(),
@@ -8351,6 +8702,14 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
     this.paperWidthMm = const Value.absent(),
     this.chemistFeatures = const Value.absent(),
     this.expiryWarningDays = const Value.absent(),
+    this.poBox = const Value.absent(),
+    this.email = const Value.absent(),
+    this.receiptPaymentType = const Value.absent(),
+    this.receiptPaymentNumber = const Value.absent(),
+    this.receiptPaymentAccount = const Value.absent(),
+    this.autoPrices = const Value.absent(),
+    this.costFactor = const Value.absent(),
+    this.wholesaleFactor = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BusinessSettingsCompanion.insert({
@@ -8369,6 +8728,14 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
     this.paperWidthMm = const Value.absent(),
     this.chemistFeatures = const Value.absent(),
     this.expiryWarningDays = const Value.absent(),
+    this.poBox = const Value.absent(),
+    this.email = const Value.absent(),
+    this.receiptPaymentType = const Value.absent(),
+    this.receiptPaymentNumber = const Value.absent(),
+    this.receiptPaymentAccount = const Value.absent(),
+    this.autoPrices = const Value.absent(),
+    this.costFactor = const Value.absent(),
+    this.wholesaleFactor = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -8392,6 +8759,14 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
     Expression<int>? paperWidthMm,
     Expression<bool>? chemistFeatures,
     Expression<int>? expiryWarningDays,
+    Expression<String>? poBox,
+    Expression<String>? email,
+    Expression<String>? receiptPaymentType,
+    Expression<String>? receiptPaymentNumber,
+    Expression<String>? receiptPaymentAccount,
+    Expression<bool>? autoPrices,
+    Expression<int>? costFactor,
+    Expression<int>? wholesaleFactor,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -8410,6 +8785,17 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
       if (paperWidthMm != null) 'paper_width_mm': paperWidthMm,
       if (chemistFeatures != null) 'chemist_features': chemistFeatures,
       if (expiryWarningDays != null) 'expiry_warning_days': expiryWarningDays,
+      if (poBox != null) 'po_box': poBox,
+      if (email != null) 'email': email,
+      if (receiptPaymentType != null)
+        'receipt_payment_type': receiptPaymentType,
+      if (receiptPaymentNumber != null)
+        'receipt_payment_number': receiptPaymentNumber,
+      if (receiptPaymentAccount != null)
+        'receipt_payment_account': receiptPaymentAccount,
+      if (autoPrices != null) 'auto_prices': autoPrices,
+      if (costFactor != null) 'cost_factor': costFactor,
+      if (wholesaleFactor != null) 'wholesale_factor': wholesaleFactor,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -8430,6 +8816,14 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
     Value<int>? paperWidthMm,
     Value<bool?>? chemistFeatures,
     Value<int?>? expiryWarningDays,
+    Value<String?>? poBox,
+    Value<String?>? email,
+    Value<String?>? receiptPaymentType,
+    Value<String?>? receiptPaymentNumber,
+    Value<String?>? receiptPaymentAccount,
+    Value<bool?>? autoPrices,
+    Value<int?>? costFactor,
+    Value<int?>? wholesaleFactor,
     Value<int>? rowid,
   }) {
     return BusinessSettingsCompanion(
@@ -8448,6 +8842,15 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
       paperWidthMm: paperWidthMm ?? this.paperWidthMm,
       chemistFeatures: chemistFeatures ?? this.chemistFeatures,
       expiryWarningDays: expiryWarningDays ?? this.expiryWarningDays,
+      poBox: poBox ?? this.poBox,
+      email: email ?? this.email,
+      receiptPaymentType: receiptPaymentType ?? this.receiptPaymentType,
+      receiptPaymentNumber: receiptPaymentNumber ?? this.receiptPaymentNumber,
+      receiptPaymentAccount:
+          receiptPaymentAccount ?? this.receiptPaymentAccount,
+      autoPrices: autoPrices ?? this.autoPrices,
+      costFactor: costFactor ?? this.costFactor,
+      wholesaleFactor: wholesaleFactor ?? this.wholesaleFactor,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -8500,6 +8903,34 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
     if (expiryWarningDays.present) {
       map['expiry_warning_days'] = Variable<int>(expiryWarningDays.value);
     }
+    if (poBox.present) {
+      map['po_box'] = Variable<String>(poBox.value);
+    }
+    if (email.present) {
+      map['email'] = Variable<String>(email.value);
+    }
+    if (receiptPaymentType.present) {
+      map['receipt_payment_type'] = Variable<String>(receiptPaymentType.value);
+    }
+    if (receiptPaymentNumber.present) {
+      map['receipt_payment_number'] = Variable<String>(
+        receiptPaymentNumber.value,
+      );
+    }
+    if (receiptPaymentAccount.present) {
+      map['receipt_payment_account'] = Variable<String>(
+        receiptPaymentAccount.value,
+      );
+    }
+    if (autoPrices.present) {
+      map['auto_prices'] = Variable<bool>(autoPrices.value);
+    }
+    if (costFactor.present) {
+      map['cost_factor'] = Variable<int>(costFactor.value);
+    }
+    if (wholesaleFactor.present) {
+      map['wholesale_factor'] = Variable<int>(wholesaleFactor.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -8524,6 +8955,14 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
           ..write('paperWidthMm: $paperWidthMm, ')
           ..write('chemistFeatures: $chemistFeatures, ')
           ..write('expiryWarningDays: $expiryWarningDays, ')
+          ..write('poBox: $poBox, ')
+          ..write('email: $email, ')
+          ..write('receiptPaymentType: $receiptPaymentType, ')
+          ..write('receiptPaymentNumber: $receiptPaymentNumber, ')
+          ..write('receiptPaymentAccount: $receiptPaymentAccount, ')
+          ..write('autoPrices: $autoPrices, ')
+          ..write('costFactor: $costFactor, ')
+          ..write('wholesaleFactor: $wholesaleFactor, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -14442,6 +14881,14 @@ typedef $$BusinessSettingsTableCreateCompanionBuilder =
       Value<int> paperWidthMm,
       Value<bool?> chemistFeatures,
       Value<int?> expiryWarningDays,
+      Value<String?> poBox,
+      Value<String?> email,
+      Value<String?> receiptPaymentType,
+      Value<String?> receiptPaymentNumber,
+      Value<String?> receiptPaymentAccount,
+      Value<bool?> autoPrices,
+      Value<int?> costFactor,
+      Value<int?> wholesaleFactor,
       Value<int> rowid,
     });
 typedef $$BusinessSettingsTableUpdateCompanionBuilder =
@@ -14461,6 +14908,14 @@ typedef $$BusinessSettingsTableUpdateCompanionBuilder =
       Value<int> paperWidthMm,
       Value<bool?> chemistFeatures,
       Value<int?> expiryWarningDays,
+      Value<String?> poBox,
+      Value<String?> email,
+      Value<String?> receiptPaymentType,
+      Value<String?> receiptPaymentNumber,
+      Value<String?> receiptPaymentAccount,
+      Value<bool?> autoPrices,
+      Value<int?> costFactor,
+      Value<int?> wholesaleFactor,
       Value<int> rowid,
     });
 
@@ -14545,6 +15000,46 @@ class $$BusinessSettingsTableFilterComposer
 
   ColumnFilters<int> get expiryWarningDays => $composableBuilder(
     column: $table.expiryWarningDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get poBox => $composableBuilder(
+    column: $table.poBox,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get email => $composableBuilder(
+    column: $table.email,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get receiptPaymentType => $composableBuilder(
+    column: $table.receiptPaymentType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get receiptPaymentNumber => $composableBuilder(
+    column: $table.receiptPaymentNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get receiptPaymentAccount => $composableBuilder(
+    column: $table.receiptPaymentAccount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get autoPrices => $composableBuilder(
+    column: $table.autoPrices,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get costFactor => $composableBuilder(
+    column: $table.costFactor,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get wholesaleFactor => $composableBuilder(
+    column: $table.wholesaleFactor,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -14632,6 +15127,46 @@ class $$BusinessSettingsTableOrderingComposer
     column: $table.expiryWarningDays,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get poBox => $composableBuilder(
+    column: $table.poBox,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get email => $composableBuilder(
+    column: $table.email,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get receiptPaymentType => $composableBuilder(
+    column: $table.receiptPaymentType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get receiptPaymentNumber => $composableBuilder(
+    column: $table.receiptPaymentNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get receiptPaymentAccount => $composableBuilder(
+    column: $table.receiptPaymentAccount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get autoPrices => $composableBuilder(
+    column: $table.autoPrices,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get costFactor => $composableBuilder(
+    column: $table.costFactor,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get wholesaleFactor => $composableBuilder(
+    column: $table.wholesaleFactor,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BusinessSettingsTableAnnotationComposer
@@ -14699,6 +15234,42 @@ class $$BusinessSettingsTableAnnotationComposer
     column: $table.expiryWarningDays,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get poBox =>
+      $composableBuilder(column: $table.poBox, builder: (column) => column);
+
+  GeneratedColumn<String> get email =>
+      $composableBuilder(column: $table.email, builder: (column) => column);
+
+  GeneratedColumn<String> get receiptPaymentType => $composableBuilder(
+    column: $table.receiptPaymentType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get receiptPaymentNumber => $composableBuilder(
+    column: $table.receiptPaymentNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get receiptPaymentAccount => $composableBuilder(
+    column: $table.receiptPaymentAccount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get autoPrices => $composableBuilder(
+    column: $table.autoPrices,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get costFactor => $composableBuilder(
+    column: $table.costFactor,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get wholesaleFactor => $composableBuilder(
+    column: $table.wholesaleFactor,
+    builder: (column) => column,
+  );
 }
 
 class $$BusinessSettingsTableTableManager
@@ -14753,6 +15324,14 @@ class $$BusinessSettingsTableTableManager
                 Value<int> paperWidthMm = const Value.absent(),
                 Value<bool?> chemistFeatures = const Value.absent(),
                 Value<int?> expiryWarningDays = const Value.absent(),
+                Value<String?> poBox = const Value.absent(),
+                Value<String?> email = const Value.absent(),
+                Value<String?> receiptPaymentType = const Value.absent(),
+                Value<String?> receiptPaymentNumber = const Value.absent(),
+                Value<String?> receiptPaymentAccount = const Value.absent(),
+                Value<bool?> autoPrices = const Value.absent(),
+                Value<int?> costFactor = const Value.absent(),
+                Value<int?> wholesaleFactor = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BusinessSettingsCompanion(
                 id: id,
@@ -14770,6 +15349,14 @@ class $$BusinessSettingsTableTableManager
                 paperWidthMm: paperWidthMm,
                 chemistFeatures: chemistFeatures,
                 expiryWarningDays: expiryWarningDays,
+                poBox: poBox,
+                email: email,
+                receiptPaymentType: receiptPaymentType,
+                receiptPaymentNumber: receiptPaymentNumber,
+                receiptPaymentAccount: receiptPaymentAccount,
+                autoPrices: autoPrices,
+                costFactor: costFactor,
+                wholesaleFactor: wholesaleFactor,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -14789,6 +15376,14 @@ class $$BusinessSettingsTableTableManager
                 Value<int> paperWidthMm = const Value.absent(),
                 Value<bool?> chemistFeatures = const Value.absent(),
                 Value<int?> expiryWarningDays = const Value.absent(),
+                Value<String?> poBox = const Value.absent(),
+                Value<String?> email = const Value.absent(),
+                Value<String?> receiptPaymentType = const Value.absent(),
+                Value<String?> receiptPaymentNumber = const Value.absent(),
+                Value<String?> receiptPaymentAccount = const Value.absent(),
+                Value<bool?> autoPrices = const Value.absent(),
+                Value<int?> costFactor = const Value.absent(),
+                Value<int?> wholesaleFactor = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BusinessSettingsCompanion.insert(
                 id: id,
@@ -14806,6 +15401,14 @@ class $$BusinessSettingsTableTableManager
                 paperWidthMm: paperWidthMm,
                 chemistFeatures: chemistFeatures,
                 expiryWarningDays: expiryWarningDays,
+                poBox: poBox,
+                email: email,
+                receiptPaymentType: receiptPaymentType,
+                receiptPaymentNumber: receiptPaymentNumber,
+                receiptPaymentAccount: receiptPaymentAccount,
+                autoPrices: autoPrices,
+                costFactor: costFactor,
+                wholesaleFactor: wholesaleFactor,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

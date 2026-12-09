@@ -7,6 +7,9 @@ import 'package:image/image.dart' as img;
 const supportFooter = 'Support / Installation: 0768415017';
 const installationFooter = supportFooter;
 
+/// The last line of every receipt, under the barcode.
+const poweredByLine = 'Powered by NEXAPOS';
+
 // Fixed-length numeric Code 128 stays readable at 2 dots/module on 58mm paper.
 String receiptBarcodeValue(String receiptNumber) => BigInt.parse(
   sha256.convert(utf8.encode(receiptNumber)).toString().substring(0, 19),

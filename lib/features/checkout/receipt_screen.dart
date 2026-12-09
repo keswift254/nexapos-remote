@@ -184,7 +184,8 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                 constraints: const BoxConstraints(maxWidth: 380),
                 child: Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(20),
+                    // the receipt uses as much of its width as it can (owner, 2026-12-07)
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
                     child: _ReceiptBody(data: data),
                   ),
                 ),
@@ -271,6 +272,9 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
   }
 }
 
+/// The size of the on-screen receipt's writing (the theme's ordinary size is 14).
+const receiptScreenFontSize = 12.5;
+
 class _ReceiptBody extends StatelessWidget {
   final ReceiptData data;
 
@@ -278,8 +282,9 @@ class _ReceiptBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // a little smaller than ordinary writing, so more fits on a line (owner, 2026-12-07)
     final mono = Theme.of(context).textTheme.bodyMedium
-        ?.copyWith(fontFamily: 'monospace');
+        ?.copyWith(fontFamily: 'monospace', fontSize: receiptScreenFontSize);
     final sale = data.sale;
     return DefaultTextStyle(
       style: mono ?? const TextStyle(fontFamily: 'monospace'),
@@ -293,14 +298,8 @@ class _ReceiptBody extends StatelessWidget {
             style: const TextStyle(
               fontFamily: 'monospace',
               fontWeight: FontWeight.bold,
-              fontSize: 24,
+              fontSize: 20,
             ),
-          ),
-          const Text(
-            'Powered by NEXAPOS',
-            key: Key('receipt-powered-by'),
-            textAlign: TextAlign.center,
-            style: TextStyle(fontFamily: 'monospace', fontSize: 14),
           ),
           if (sale.isRefund)
             const Padding(
@@ -309,15 +308,11 @@ class _ReceiptBody extends StatelessWidget {
                 'REFUND',
                 key: Key('receipt-refund-title'),
                 textAlign: TextAlign.center,
-                style: TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: 22),
+                style: TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: 18),
               ),
             ),
-          if ((data.settings.address ?? '').isNotEmpty)
-            Text(data.settings.address!, textAlign: TextAlign.center),
-          if ((data.settings.phone ?? '').isNotEmpty)
-            Text(data.settings.phone!, textAlign: TextAlign.center),
+          for (final line in data.settings.receiptHeaderLines) Text(line, textAlign: TextAlign.center),
           const _SolidDivider(),
-          const SizedBox(height: 12),
           Text('Receipt #: ${sale.saleNumber}'),
           Text(
             'Date: ${DateFormat('d MMM yyyy HH:mm').format(sale.createdAt.toLocal())}',
@@ -399,7 +394,15 @@ class _ReceiptBody extends StatelessWidget {
                 key: const Key('receipt-refunded-total'),
               ),
           ],
-          const SizedBox(height: 12),
+          if (data.settings.receiptPaymentLine case final payTo?) ...[
+            const _SolidDivider(),
+            Text(
+              payTo,
+              key: const Key('receipt-pay-to'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ],
           const _SolidDivider(),
           const Text(
             'Thank you for shopping with us!',
@@ -407,18 +410,25 @@ class _ReceiptBody extends StatelessWidget {
           ),
           const Text(supportFooter, textAlign: TextAlign.center),
           if ((data.settings.receiptFooter ?? '').isNotEmpty) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
             Text(
               data.settings.receiptFooter!,
               textAlign: TextAlign.center,
               style: const TextStyle(fontStyle: FontStyle.italic),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           Image.memory(
             img.encodePng(receiptBarcode(sale.saleNumber)),
             semanticLabel:
                 'Receipt barcode ${receiptBarcodeValue(sale.saleNumber)}',
+          ),
+          // at the very bottom, after the barcode (owner, 2026-12-07: it used to be under the shop's name)
+          const Text(
+            poweredByLine,
+            key: Key('receipt-powered-by'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontFamily: 'monospace', fontSize: 11),
           ),
         ],
       ),
@@ -449,9 +459,9 @@ class _AmountRow extends StatelessWidget {
       children: [
         Text(
           prominent ? label.toUpperCase() : label,
-          style: prominent ? style?.copyWith(fontSize: 20) : style,
+          style: prominent ? style?.copyWith(fontSize: 17) : style,
         ),
-        Text(value, style: prominent ? style?.copyWith(fontSize: 20) : style),
+        Text(value, style: prominent ? style?.copyWith(fontSize: 17) : style),
       ],
     );
   }
@@ -463,7 +473,7 @@ class _SolidDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.symmetric(vertical: 5),
       child: Divider(height: 1, thickness: 1.4, color: Colors.black87),
     );
   }
@@ -475,9 +485,9 @@ class _DashedDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 3),
       child: Text(
-        '-' * 40,
+        '-' * 48,
         style: const TextStyle(fontFamily: 'monospace'),
         maxLines: 1,
         overflow: TextOverflow.clip,

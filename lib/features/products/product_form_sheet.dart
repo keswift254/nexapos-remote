@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,8 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import '../../core/providers.dart';
 import '../../core/utils/money.dart';
+import '../../data/local/database.dart' show AppDatabase;
 import '../../domain/entities/product.dart';
+import '../../domain/services/chemist_pricing.dart';
 import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/product_service.dart';
 import '../../domain/services/stock_service.dart' show expiryDateForStorage;
@@ -34,6 +39,10 @@ class _PackRow {
     wholesale.dispose();
   }
 }
+
+/// The one row of local_safety_state that keeps a product being added (this device only, never synced), so leaving the
+/// form - going back, or the app closing - does not lose what was typed (owner, 2026-12-07). Cleared once it is created.
+const productFormDraftKey = 'product_form_draft';
 
 /// Shared add/edit form. Initial stock quantity is only collected when
 /// creating a new product - editing never touches stock_qty, matching
@@ -73,11 +82,232 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
 
   bool get _isEdit => widget.existing != null;
 
+  // The draft of a new product (see [productFormDraftKey]).
+  AppDatabase? _db;
+  String? _queuedDraft; // the next draft to write ('' = none: delete it)
+  String? _writtenDraft;
+  bool _writingDraft = false;
+  bool _created = false;
+  bool _draftRestored = false;
+  int _restoreCount = 0; // a new key for the category list when a draft fills it in
+
   @override
   void initState() {
     super.initState();
     _categoryId = widget.existing?.categoryId;
     _imagePath = widget.existing?.imagePath;
+    if (!_isEdit) {
+      _db = ref.read(appDatabaseProvider);
+      for (final controller in _draftControllers) {
+        controller.addListener(_draftChanged);
+      }
+      unawaited(_restoreDraft());
+    }
+  }
+
+  List<TextEditingController> get _draftControllers => [
+        _nameController,
+        _retailController,
+        _wholesaleController,
+        _costController,
+        _reorderController,
+        _barcodeController,
+        _initialStockController,
+        _openingBatchController,
+        _openingExpiryController,
+        for (final row in _packs) ...[row.name, row.units, row.retail, row.wholesale],
+      ];
+
+  _PackRow _newPack() {
+    final row = _PackRow();
+    if (!_isEdit) {
+      for (final controller in [row.name, row.units, row.retail, row.wholesale]) {
+        controller.addListener(_draftChanged);
+      }
+    }
+    return row;
+  }
+
+  /// setState that also keeps the draft up to date.
+  void _change(VoidCallback fn) {
+    setState(fn);
+    _draftChanged();
+  }
+
+  bool _isBlank(TextEditingController c, [String empty = '']) => c.text.trim().isEmpty || c.text.trim() == empty;
+
+  /// The form as a draft, or null when nothing has been filled in.
+  String? _draftJson() {
+    final untouched = _isBlank(_nameController) &&
+        _isBlank(_retailController) &&
+        _isBlank(_wholesaleController) &&
+        _isBlank(_costController) &&
+        _isBlank(_reorderController, '0') &&
+        _isBlank(_barcodeController) &&
+        _isBlank(_initialStockController, '0') &&
+        _isBlank(_openingBatchController) &&
+        _isBlank(_openingExpiryController) &&
+        _categoryId == null &&
+        _imagePath == null &&
+        !_prescriptionOnly &&
+        _packs.isEmpty;
+    if (untouched) return null;
+    return jsonEncode({
+      'name': _nameController.text,
+      'categoryId': _categoryId,
+      'retail': _retailController.text,
+      'wholesale': _wholesaleController.text,
+      'cost': _costController.text,
+      'reorder': _reorderController.text,
+      'barcode': _barcodeController.text,
+      'initialStock': _initialStockController.text,
+      'imagePath': _imagePath,
+      'prescriptionOnly': _prescriptionOnly,
+      'packs': [
+        for (final row in _packs)
+          {'name': row.name.text, 'units': row.units.text, 'retail': row.retail.text, 'wholesale': row.wholesale.text},
+      ],
+      'batch': _openingBatchController.text,
+      'expiry': _openingExpiryController.text,
+    });
+  }
+
+  void _draftChanged() {
+    if (_isEdit || _created || !mounted) return;
+    _queueDraft(_draftJson() ?? '');
+  }
+
+  /// Writes the newest draft, one write at a time (a write still running when the form closes finishes on its own).
+  void _queueDraft(String draft) {
+    _queuedDraft = draft;
+    if (!_writingDraft) unawaited(_writeDrafts());
+  }
+
+  Future<void> _writeDrafts() async {
+    final db = _db;
+    if (db == null) return;
+    _writingDraft = true;
+    try {
+      while (_queuedDraft != null) {
+        final draft = _queuedDraft!;
+        _queuedDraft = null;
+        if (draft == _writtenDraft) continue;
+        if (draft.isEmpty) {
+          await db.customStatement("DELETE FROM local_safety_state WHERE id='$productFormDraftKey'");
+        } else {
+          await db.customStatement(
+            "INSERT OR REPLACE INTO local_safety_state(id,value) VALUES('$productFormDraftKey',?)",
+            [draft],
+          );
+        }
+        _writtenDraft = draft;
+      }
+    } catch (_) {
+      // best effort: a draft that cannot be kept must never stop the product being added
+    } finally {
+      _writingDraft = false;
+    }
+  }
+
+  /// Fills a new product's form in from its draft - only while nothing has been typed yet.
+  Future<void> _restoreDraft() async {
+    try {
+      final row = await _db!
+          .customSelect("SELECT value FROM local_safety_state WHERE id='$productFormDraftKey'")
+          .getSingleOrNull();
+      if (row == null || !mounted || _draftJson() != null) return;
+      final raw = row.data['value'] as String;
+      final draft = jsonDecode(raw) as Map<String, dynamic>;
+      String text(String key) => draft[key] is String ? draft[key] as String : '';
+      var categoryId = draft['categoryId'] is String ? draft['categoryId'] as String : null;
+      if (categoryId != null) {
+        final categories = await ref.read(productFormCategoriesProvider.future);
+        if (!categories.any((c) => c.isActive && c.id == categoryId)) categoryId = null;
+      }
+      var imagePath = draft['imagePath'] is String ? draft['imagePath'] as String : null;
+      if (imagePath != null && !File(imagePath).existsSync()) imagePath = null;
+      if (!mounted || _draftJson() != null) return;
+      _writtenDraft = raw;
+      setState(() {
+        _nameController.text = text('name');
+        _retailController.text = text('retail');
+        _wholesaleController.text = text('wholesale');
+        _costController.text = text('cost');
+        _reorderController.text = text('reorder').isEmpty ? '0' : text('reorder');
+        _barcodeController.text = text('barcode');
+        _initialStockController.text = text('initialStock').isEmpty ? '0' : text('initialStock');
+        _openingBatchController.text = text('batch');
+        _openingExpiryController.text = text('expiry');
+        _categoryId = categoryId;
+        _imagePath = imagePath;
+        _prescriptionOnly = draft['prescriptionOnly'] == true;
+        for (final pack in (draft['packs'] is List ? draft['packs'] as List : const [])) {
+          if (pack is! Map || _packs.length >= maxPacksPerProduct) continue;
+          final row = _newPack();
+          row.name.text = pack['name'] is String ? pack['name'] as String : '';
+          row.units.text = pack['units'] is String ? pack['units'] as String : '';
+          row.retail.text = pack['retail'] is String ? pack['retail'] as String : '';
+          row.wholesale.text = pack['wholesale'] is String ? pack['wholesale'] as String : '';
+          _packs.add(row);
+        }
+        _draftRestored = true;
+        _restoreCount++;
+      });
+    } catch (_) {
+      // a draft that cannot be read (from an older version, or damaged) is simply not offered
+    }
+  }
+
+  /// "Start over": an empty form, and no draft.
+  void _discardDraft() {
+    final removed = [..._packs];
+    setState(() {
+      for (final controller in [
+        _nameController,
+        _retailController,
+        _wholesaleController,
+        _costController,
+        _barcodeController,
+        _openingBatchController,
+        _openingExpiryController,
+      ]) {
+        controller.clear();
+      }
+      _reorderController.text = '0';
+      _initialStockController.text = '0';
+      _categoryId = null;
+      _imagePath = null;
+      _prescriptionOnly = false;
+      _packs.clear();
+      _draftRestored = false;
+      _restoreCount++;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final row in removed) {
+        row.dispose();
+      }
+    });
+    _queueDraft('');
+  }
+
+  /// Chemist features: the retail price fills in the cost and the wholesale price (Settings > Chemist features).
+  void _retailTyped(String text) {
+    final settings = ref.read(chemistSettingsProvider).value;
+    if (settings == null || !settings.fillsPricesIn) return;
+    final retail = _parseMoney(text);
+    if (retail == null || retail.cents <= 0) return;
+    final cost = autoCostPrice(retail, settings.costFactor);
+    _costController.text = cost.toMajorDouble.toStringAsFixed(2);
+    _wholesaleController.text = autoWholesalePrice(cost, settings.wholesaleFactor).toMajorDouble.toStringAsFixed(2);
+  }
+
+  /// A cost price typed by hand fills in the wholesale price from it.
+  void _costTyped(String text) {
+    final settings = ref.read(chemistSettingsProvider).value;
+    if (settings == null || !settings.fillsPricesIn) return;
+    final cost = _parseMoney(text);
+    if (cost == null || cost.cents <= 0) return;
+    _wholesaleController.text = autoWholesalePrice(cost, settings.wholesaleFactor).toMajorDouble.toStringAsFixed(2);
   }
 
   @override
@@ -110,7 +340,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
       '${DateTime.now().millisecondsSinceEpoch}${p.extension(picked.path)}',
     );
     await File(picked.path).copy(destination);
-    setState(() => _imagePath = destination);
+    _change(() => _imagePath = destination);
   }
 
   Money? _parseMoney(String text) {
@@ -194,6 +424,10 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
 
     result.when(
       ok: (_) {
+        if (!_isEdit) {
+          _created = true;
+          _queueDraft('');
+        }
         if (mounted) Navigator.of(context).pop();
       },
       failure: (message) => setState(() {
@@ -255,7 +489,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
               icon: const Icon(Icons.close),
               onPressed: () {
                 final removed = _packs[index];
-                setState(() => _packs.removeAt(index));
+                _change(() => _packs.removeAt(index));
                 // its fields let go of the controllers only once the form has been built without them
                 WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
               },
@@ -274,7 +508,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
           title: const Text('Prescription-only medicine'),
           subtitle: const Text('The till asks for the patient, the prescriber and the prescription number.'),
           value: _prescriptionOnly,
-          onChanged: (value) => setState(() => _prescriptionOnly = value),
+          onChanged: (value) => _change(() => _prescriptionOnly = value),
         ),
         const SizedBox(height: 8),
         Text('Sold in packs too', style: Theme.of(context).textTheme.titleSmall),
@@ -289,7 +523,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               key: const Key('pack-add'),
-              onPressed: () => setState(() => _packs.add(_PackRow())),
+              onPressed: () => _change(() => _packs.add(_newPack())),
               icon: const Icon(Icons.add),
               label: const Text('Add a pack'),
             ),
@@ -300,6 +534,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
   Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(productFormCategoriesProvider);
     final chemistOn = chemistFeaturesOn(ref);
+    final fillsPricesIn = ref.watch(chemistSettingsProvider).value?.fillsPricesIn ?? false;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -316,6 +551,22 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(_isEdit ? 'Edit product' : 'Add product', style: Theme.of(context).textTheme.titleLarge),
+              if (_draftRestored)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.restore, size: 18),
+                      const SizedBox(width: 8),
+                      const Expanded(child: Text('What you typed last time was kept.')),
+                      TextButton(
+                        key: const Key('product-draft-discard'),
+                        onPressed: _discardDraft,
+                        child: const Text('Start over'),
+                      ),
+                    ],
+                  ),
+                ),
               const SizedBox(height: 16),
               Center(
                 child: GestureDetector(
@@ -329,6 +580,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
               ),
               const SizedBox(height: 16),
               TextFormField(
+                key: const Key('product-name'),
                 controller: _nameController,
                 decoration: const InputDecoration(labelText: 'Product name'),
                 validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
@@ -338,13 +590,14 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
                 loading: () => const LinearProgressIndicator(),
                 error: (e, _) => Text('Failed to load categories: $e'),
                 data: (categories) => DropdownButtonFormField<String>(
-                  initialValue: _categoryId,
+                  key: ValueKey('product-category-$_restoreCount'),
+                  initialValue: categories.any((c) => c.isActive && c.id == _categoryId) ? _categoryId : null,
                   decoration: const InputDecoration(labelText: 'Category'),
                   items: categories
                       .where((c) => c.isActive)
                       .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
                       .toList(),
-                  onChanged: (id) => setState(() => _categoryId = id),
+                  onChanged: (id) => _change(() => _categoryId = id),
                 ),
               ),
               const SizedBox(height: 12),
@@ -352,14 +605,20 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
                 children: [
                   Expanded(
                     child: TextFormField(
+                      key: const Key('product-retail'),
                       controller: _retailController,
-                      decoration: const InputDecoration(labelText: 'Retail price'),
+                      decoration: InputDecoration(
+                        labelText: 'Retail price',
+                        helperText: fillsPricesIn ? 'Fills in the cost and wholesale prices' : null,
+                      ),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: _retailTyped,
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: TextFormField(
+                      key: const Key('product-wholesale'),
                       controller: _wholesaleController,
                       decoration: const InputDecoration(labelText: 'Wholesale price'),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -372,9 +631,11 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
                 children: [
                   Expanded(
                     child: TextFormField(
+                      key: const Key('product-cost'),
                       controller: _costController,
                       decoration: const InputDecoration(labelText: 'Cost price'),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: _costTyped,
                     ),
                   ),
                   const SizedBox(width: 12),

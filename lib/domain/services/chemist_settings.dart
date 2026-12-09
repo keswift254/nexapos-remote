@@ -12,19 +12,38 @@ class ChemistSettings {
   final bool enabled;
   final int expiryWarningDays;
 
-  const ChemistSettings({required this.enabled, required this.expiryWarningDays});
+  /// 2.1.5: the product form fills the cost and wholesale prices in from the retail price (see chemist_pricing.dart).
+  final bool autoPrices;
+  final int costFactor;
+  final int wholesaleFactor;
+
+  const ChemistSettings({
+    required this.enabled,
+    required this.expiryWarningDays,
+    this.autoPrices = true,
+    this.costFactor = BusinessSettings.defaultCostFactor,
+    this.wholesaleFactor = BusinessSettings.defaultWholesaleFactor,
+  });
 
   static const off = ChemistSettings(enabled: false, expiryWarningDays: BusinessSettings.defaultExpiryWarningDays);
+
+  /// Whether the product form fills the prices in: Chemist features on, and the shop has not turned it off.
+  bool get fillsPricesIn => enabled && autoPrices;
 
   static const minWarningDays = 7;
   static const maxWarningDays = 365;
 
   @override
   bool operator ==(Object other) =>
-      other is ChemistSettings && other.enabled == enabled && other.expiryWarningDays == expiryWarningDays;
+      other is ChemistSettings &&
+      other.enabled == enabled &&
+      other.expiryWarningDays == expiryWarningDays &&
+      other.autoPrices == autoPrices &&
+      other.costFactor == costFactor &&
+      other.wholesaleFactor == wholesaleFactor;
 
   @override
-  int get hashCode => Object.hash(enabled, expiryWarningDays);
+  int get hashCode => Object.hash(enabled, expiryWarningDays, autoPrices, costFactor, wholesaleFactor);
 }
 
 /// The shop's switch, live: it follows the business settings row, so a switch turned on at another till shows here as
@@ -42,6 +61,9 @@ final chemistSettingsProvider = StreamProvider<ChemistSettings>((ref) async* {
         : ChemistSettings(
             enabled: row.chemistFeatures ?? false,
             expiryWarningDays: row.expiryWarningDays ?? BusinessSettings.defaultExpiryWarningDays,
+            autoPrices: row.autoPrices ?? true,
+            costFactor: row.costFactor ?? BusinessSettings.defaultCostFactor,
+            wholesaleFactor: row.wholesaleFactor ?? BusinessSettings.defaultWholesaleFactor,
           );
   }
 
@@ -57,17 +79,32 @@ final chemistSettingsProvider = StreamProvider<ChemistSettings>((ref) async* {
 /// Whether Chemist features are on, for a widget (false until the setting has loaded, and on any error).
 bool chemistFeaturesOn(WidgetRef ref) => ref.watch(chemistSettingsProvider).value?.enabled ?? false;
 
-/// Saves the switch (administrators only - the screen is behind the admin route guard).
+/// Saves the switch (administrators only - the screen is behind the admin route guard), and - when given - the pricing:
+/// whether the product form fills the cost and wholesale prices in, and the factors (in ten-thousandths, see
+/// chemist_pricing.dart; null when the owner's text was not a number in range).
 Future<Result<void>> saveChemistSettings(
   BusinessSettingsService service, {
   required bool enabled,
   required int expiryWarningDays,
+  bool? autoPrices,
+  int? costFactor,
+  int? wholesaleFactor,
 }) async {
   if (expiryWarningDays < ChemistSettings.minWarningDays || expiryWarningDays > ChemistSettings.maxWarningDays) {
     return const Result.failure(
       'Choose between ${ChemistSettings.minWarningDays} and ${ChemistSettings.maxWarningDays} days.',
     );
   }
+  final savesPricing = autoPrices != null;
+  if (savesPricing) {
+    if (costFactor == null) return const Result.failure('Enter the cost factor as a number between 0.01 and 10 (like 0.75).');
+    if (wholesaleFactor == null) {
+      return const Result.failure('Enter the wholesale factor as a number between 0.01 and 10 (like 1.111).');
+    }
+  }
   await service.updateChemistFeatures(enabled: enabled, expiryWarningDays: expiryWarningDays);
+  if (savesPricing) {
+    await service.updateChemistPricing(autoPrices: autoPrices, costFactor: costFactor!, wholesaleFactor: wholesaleFactor!);
+  }
   return const Result.ok(null);
 }

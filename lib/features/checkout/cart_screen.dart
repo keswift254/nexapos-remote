@@ -50,6 +50,9 @@ const safaricomGreen = Color(0xFF43B02A);
 /// The same green, darker: white writing on it, and green writing on a light background, stay easy to read.
 const safaricomGreenDeep = Color(0xFF2E7D1D);
 
+/// Chemist features: the one-tap discount on the sale screen (owner, 2026-12-07: "auto discount of 10%").
+const quickDiscountPercent = 10;
+
 /// From this width the sale screen is split in two, side by side: the shop's items (the search and the list) on the left,
 /// the cart, totals, discount and payment on the right. Narrower (a phone), the items are on top and the cart under them.
 const splitSaleScreenWidth = 840.0;
@@ -109,7 +112,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   void initState() {
     super.initState();
     final cart = ref.read(cartProvider);
-    _discountController.text = cart.discount.cents == 0 ? '' : cart.discount.toMajorDouble.toStringAsFixed(2);
+    _discountController.text = cart.appliedDiscount.cents == 0 ? '' : cart.appliedDiscount.toMajorDouble.toStringAsFixed(2);
     _cashReceivedController.text = cart.cashReceived.cents == 0 ? '' : cart.cashReceived.toMajorDouble.toStringAsFixed(2);
     _phoneController.text = cart.customerPhone;
     CartShortcuts.register(
@@ -204,7 +207,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// A genuine, entered-but-insufficient cash amount - not simply "nothing typed in" (cents == 0), which is the
   /// existing "didn't bother recording it" case and completes as an ordinary cash sale.
   static bool _isCashShortfall(CartState state) {
-    final total = state.discount > state.subtotal ? const Money.zero() : state.subtotal - state.discount;
+    final total = state.appliedDiscount > state.subtotal ? const Money.zero() : state.subtotal - state.appliedDiscount;
     return state.paymentMethod == 'cash' && state.cashReceived.cents > 0 && state.cashReceived < total;
   }
 
@@ -249,8 +252,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// value the cashier is typing already matches the cart, so their cursor is left alone.
   void _syncControllers(CartState next) {
     final typedDiscount = Money.fromMajor(double.tryParse(_discountController.text.trim()) ?? 0);
-    if (typedDiscount != next.discount) {
-      _discountController.text = next.discount.cents == 0 ? '' : next.discount.toMajorDouble.toStringAsFixed(2);
+    if (typedDiscount != next.appliedDiscount) {
+      _discountController.text =
+          next.appliedDiscount.cents == 0 ? '' : next.appliedDiscount.toMajorDouble.toStringAsFixed(2);
     }
     final typedCash = Money.fromMajor(double.tryParse(_cashReceivedController.text.trim()) ?? 0);
     if (typedCash != next.cashReceived) {
@@ -562,7 +566,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final state = ref.read(cartProvider);
       final result = await service.start(
         cart: state.items,
-        discount: state.discount,
+        discount: state.appliedDiscount,
         saleType: state.saleType,
         userId: userId,
         mpesaPhone: usePaymentPage ? '' : state.customerPhone,
@@ -588,7 +592,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final state = ref.read(cartProvider);
     final result = await service.checkout(
       cart: state.items,
-      discount: state.discount,
+      discount: state.appliedDiscount,
       saleType: state.saleType,
       paymentMethod: paymentMethod,
       referenceNote: '',
@@ -642,7 +646,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final state = ref.read(cartProvider);
     final result = await service.start(
       cart: state.items,
-      discount: state.discount,
+      discount: state.appliedDiscount,
       saleType: state.saleType,
       userId: userId,
       cashReceived: cashReceived,
@@ -687,7 +691,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final state = ref.read(cartProvider);
     final outcome = await ref.read(tillSaleServiceProvider).complete(
       cart: state.items,
-      discount: state.discount,
+      discount: state.appliedDiscount,
       saleType: state.saleType,
       userId: userId,
       typedCode: _tillCodeController.text,
@@ -762,7 +766,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final cart = ref.read(cartProvider.notifier);
     final userId = ref.watch(sessionProvider)?.id;
     final heldCount = ref.watch(heldSalesProvider).length;
-    final discount = cartState.discount;
+    final discount = cartState.appliedDiscount;
     final total = discount > cartState.subtotal
         ? const Money.zero()
         : cartState.subtotal - discount;
@@ -963,13 +967,34 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           ),
         ],
         const SizedBox(height: 16),
-        TextField(
-          controller: _discountController,
-          decoration: const InputDecoration(labelText: 'Discount'),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          onChanged: (value) => cart.setDiscount(
-            Money.fromMajor(double.tryParse(value.trim()) ?? 0),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('cart-discount'),
+                controller: _discountController,
+                decoration: InputDecoration(
+                  labelText: cartState.discountPercent > 0 ? 'Discount (${cartState.discountPercent}%)' : 'Discount',
+                ),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                // typing an amount is the manual discount (it ends a percent discount)
+                onChanged: (value) => cart.setDiscount(
+                  Money.fromMajor(double.tryParse(value.trim()) ?? 0),
+                ),
+              ),
+            ),
+            // Chemist features (owner, 2026-12-07): besides typing a discount, one tap gives 10% off - it follows the
+            // cart as lines are added. Tapped again, the discount is back to typing one in.
+            if (chemistFeaturesOn(ref) || cartState.discountPercent > 0) ...[
+              const SizedBox(width: 12),
+              FilterChip(
+                key: const Key('cart-discount-10'),
+                label: const Text('10% off'),
+                selected: cartState.discountPercent == quickDiscountPercent,
+                onSelected: (on) => cart.setDiscountPercent(on ? quickDiscountPercent : 0),
+              ),
+            ],
+          ],
         ),
         const SizedBox(height: 16),
         _TotalsRow(label: 'Subtotal', value: cartState.subtotal),

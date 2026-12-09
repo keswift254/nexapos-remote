@@ -19,6 +19,7 @@ import '../../core/adaptive_pair.dart';
 import '../../core/utils/money.dart';
 import '../../domain/entities/user_role.dart';
 import '../../domain/services/chemist_settings.dart';
+import '../../domain/services/expiry_service.dart';
 import '../../domain/services/home_screen_install_service.dart';
 import '../../domain/services/pending_sales_notifier.dart';
 import '../../domain/services/product_service.dart';
@@ -125,6 +126,45 @@ Stream<int> dashboardChangeTicker(Ref ref) {
   });
   return controller.stream;
 }
+
+/// Chemist features: the medicines with stock that has expired, or expires within the shop's warning days.
+class ExpiryAlert {
+  const ExpiryAlert({required this.expired, required this.expiringSoon, required this.withinDays});
+
+  /// How many medicines have stock that has expired (that still needs writing off).
+  final int expired;
+
+  /// How many more medicines have stock that expires within [withinDays] days (none of it expired yet).
+  final int expiringSoon;
+  final int withinDays;
+
+  int get total => expired + expiringSoon;
+
+  String get message {
+    String medicines(int n) => n == 1 ? '1 medicine' : '$n medicines';
+    if (expired > 0 && expiringSoon > 0) {
+      return '${medicines(expired)} ${expired == 1 ? 'has' : 'have'} expired stock, and ${medicines(expiringSoon)} '
+          '${expiringSoon == 1 ? 'expires' : 'expire'} within $withinDays days.';
+    }
+    if (expired > 0) return '${medicines(expired)} ${expired == 1 ? 'has' : 'have'} expired stock.';
+    return '${medicines(expiringSoon)} ${expiringSoon == 1 ? 'expires' : 'expire'} within $withinDays days.';
+  }
+}
+
+/// The dashboard's expiry alert and the count on its Expiring Soon button (owner, 2026-12-07) - null while Chemist
+/// features are off. Follows the shop's data like the figures do.
+final expiryAlertProvider = FutureProvider<ExpiryAlert?>((ref) async {
+  final settings = await ref.watch(chemistSettingsProvider.future);
+  if (!settings.enabled) return null;
+  // (only while the features are on: a shop without them never needs to look at expiry dates)
+  ref.watch(dashboardChangeTickerProvider);
+  final expiry = ref.watch(expiryServiceProvider);
+  final today = expiry.today();
+  final batches = await expiry.expiringSoon(withinDays: settings.expiryWarningDays);
+  final expired = {for (final b in batches) if (b.isExpiredOn(today)) b.productId};
+  final soon = {for (final b in batches) if (!expired.contains(b.productId)) b.productId};
+  return ExpiryAlert(expired: expired.length, expiringSoon: soon.length, withinDays: settings.expiryWarningDays);
+});
 
 /// From this window width up the dashboard is laid out for a PC: everything on one screen (see DashboardScreen).
 const wideDashboardWidth = 900.0;
@@ -297,6 +337,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     if (shown == null) return;
     if (shown != ref.read(reportsServiceProvider).today) {
       ref.invalidate(dashboardDataProvider);
+      ref.invalidate(expiryAlertProvider); // a new day: more stock may have expired
     }
   }
 
@@ -315,6 +356,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   /// now" - it just doesn't get to slow this button down while it runs.
   void _refreshLocalFigures() {
     ref.invalidate(dashboardDataProvider);
+    ref.invalidate(expiryAlertProvider);
     unawaited(ref.read(updateAvailabilityProvider.notifier).check());
     unawaited(_checkSupportReplies());
   }
@@ -355,6 +397,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
         label: const Text('New Sale'),
       ),
     );
+    // Chemist features: medicines expiring soon (or expired) - an alert on the dashboard and a count on the button.
+    final expiryAlert = canManageInventory ? ref.watch(expiryAlertProvider).value : null;
     final managementButtons = <Widget>[
       FilledButton.tonalIcon(
         onPressed: () => context.push('/products'),
@@ -373,11 +417,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       ),
       // Chemist features: the batches that have expired or expire soon (only when the shop has them on).
       if (chemistFeaturesOn(ref))
-        FilledButton.tonalIcon(
-          key: const Key('dashboard-expiring-soon'),
-          onPressed: () => context.push('/expiring-soon'),
-          icon: const Icon(Icons.event_busy),
-          label: const Text('Expiring Soon'),
+        Badge(
+          key: const Key('dashboard-expiring-soon-count'),
+          isLabelVisible: (expiryAlert?.total ?? 0) > 0,
+          label: Text('${expiryAlert?.total ?? 0}'),
+          child: FilledButton.tonalIcon(
+            key: const Key('dashboard-expiring-soon'),
+            onPressed: () => context.push('/expiring-soon'),
+            icon: const Icon(Icons.event_busy),
+            label: const Text('Expiring Soon'),
+          ),
         ),
     ];
 
@@ -623,6 +672,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                         ),
                         subtitle: const Text('Tap to download and install.'),
                         onTap: () => context.push('/update'),
+                      ),
+                    ),
+                  ],
+                  if (expiryAlert != null && expiryAlert.total > 0) ...[
+                    const SizedBox(height: 12),
+                    Card(
+                      key: const Key('dashboard-expiry-alert'),
+                      color: expiryAlert.expired > 0
+                          ? Theme.of(context).colorScheme.errorContainer
+                          : Theme.of(context).colorScheme.tertiaryContainer,
+                      child: ListTile(
+                        leading: const Icon(Icons.event_busy),
+                        title: Text(expiryAlert.message),
+                        subtitle: const Text('Tap to see them in Expiring Soon.'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => context.push('/expiring-soon'),
                       ),
                     ),
                   ],

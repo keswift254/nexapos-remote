@@ -21,6 +21,8 @@ import 'package:nexapos_mobile/domain/services/checkout_service.dart';
 import 'package:nexapos_mobile/domain/services/session_service.dart';
 import 'package:nexapos_mobile/features/checkout/cart_notifier.dart';
 import 'package:nexapos_mobile/features/checkout/cart_screen.dart';
+import 'package:nexapos_mobile/features/checkout/cart_state.dart';
+import 'package:nexapos_mobile/features/checkout/held_sales_notifier.dart';
 import 'package:nexapos_mobile/features/products/products_screen.dart';
 
 /// Chemist features (1.0.100) in the cart: a medicine sold in packs asks how it is sold (single unit or a pack, each at
@@ -147,6 +149,65 @@ void main() {
   }
 
   List<CartItem> lines() => container.read(cartProvider).items;
+
+  testWidgets('2.1.5: "10% off" gives a tenth of the subtotal, follows the cart, and a typed amount ends it',
+      (tester) async {
+    await pumpCart(tester, chemistOn: true);
+    await pick(tester, 'pana', 'panadol');
+    await tester.tap(find.byKey(const Key('pack-choice-Strip')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('cart-discount-10')));
+    await tester.tap(find.byKey(const Key('cart-discount-10')));
+    await tester.pumpAndSettle();
+    var cart = container.read(cartProvider);
+    expect(cart.discountPercent, 10);
+    expect(cart.appliedDiscount, const Money(450), reason: '10% of 45.00');
+    expect(find.text('Discount (10%)'), findsOneWidget);
+    String typed() => tester
+        .widget<EditableText>(
+            find.descendant(of: find.byKey(const Key('cart-discount')), matching: find.byType(EditableText)))
+        .controller
+        .text;
+    expect(typed(), '4.50');
+
+    // another strip: the discount follows
+    await pick(tester, 'pana', 'panadol');
+    await tester.tap(find.byKey(const Key('pack-choice-Strip')));
+    await tester.pumpAndSettle();
+    cart = container.read(cartProvider);
+    expect(cart.appliedDiscount, const Money(900));
+    expect(typed(), '9.00');
+    final held = HeldSale(id: 'h', label: 'Jane', heldAt: DateTime(2026), heldBy: 'Owner', cart: cart);
+    expect(held.total, const Money(8100), reason: 'a held sale keeps it');
+
+    await tester.ensureVisible(find.byKey(const Key('cart-discount')));
+    await tester.enterText(find.byKey(const Key('cart-discount')), '5');
+    await tester.pump();
+    cart = container.read(cartProvider);
+    expect(cart.discountPercent, 0, reason: 'typing an amount is the manual discount');
+    expect(cart.appliedDiscount, const Money(500));
+    expect(tester.widget<FilterChip>(find.byKey(const Key('cart-discount-10'))).selected, isFalse);
+
+    // on, then off again: no discount
+    await tester.tap(find.byKey(const Key('cart-discount-10')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cart-discount-10')));
+    await tester.pumpAndSettle();
+    expect(container.read(cartProvider).appliedDiscount, const Money.zero());
+  });
+
+  testWidgets('2.1.5: without Chemist features there is no 10% button', (tester) async {
+    await pumpCart(tester, chemistOn: false);
+    expect(find.byKey(const Key('cart-discount')), findsOneWidget);
+    expect(find.byKey(const Key('cart-discount-10')), findsNothing);
+  });
+
+  test('2.1.5: a cart kept with a percent discount comes back with it; an older draft has none', () {
+    const cart = CartState(discountPercent: 10);
+    expect(cartStateFromJson(cartStateToJson(cart)).discountPercent, 10);
+    final older = cartStateToJson(const CartState())..remove('discountPercent');
+    expect(cartStateFromJson(older).discountPercent, 0);
+  });
 
   testWidgets('a medicine sold in packs asks how it is sold; each pack is its own line at its own price', (tester) async {
     await pumpCart(tester, chemistOn: true);

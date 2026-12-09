@@ -343,6 +343,53 @@ void main() {
       expect(settings.expiryWarningDays, 60);
     });
 
+    test('2.1.5: the receipt details and the pricing stay when an older till saves the business details', () async {
+      final repository = BusinessSettingsRepositoryImpl(till.db, till.db.businessSettingsDao, till.meta, till.clock);
+      await repository.updateChemistPricing(autoPrices: false, costFactor: 8000, wholesaleFactor: 12000);
+      await repository.update((await repository.get()).copyWith(
+        poBox: '123-00100',
+        email: 'afya@example.com',
+        receiptPaymentType: 'pochi',
+        receiptPaymentNumber: '0712345678',
+      ));
+      final row = await till.db.select(till.db.businessSettings).getSingle();
+      final older = fromOlderTill('business_settings', row.toJson())..['businessName'] = 'Afya Chemist';
+      for (final key in chemistPayloadKeys['business_settings']!) {
+        expect(older.containsKey(key), isFalse, reason: '$key: an older till does not know it');
+      }
+      await syncTableAdapters['business_settings']!.applyPayload(till.db, older);
+      final settings = await repository.get();
+      expect(settings.businessName, 'Afya Chemist');
+      expect([settings.poBox, settings.email, settings.receiptPaymentType, settings.receiptPaymentNumber],
+          ['123-00100', 'afya@example.com', 'pochi', '0712345678']);
+      expect([settings.autoPrices, settings.costFactor, settings.wholesaleFactor], [false, 8000, 12000]);
+    });
+
+    test('2.1.5: a receipt detail taken away is sent as taken away; one this till never knew is not sent', () async {
+      final repository = BusinessSettingsRepositoryImpl(till.db, till.db.businessSettingsDao, till.meta, till.clock);
+      Future<Map<String, dynamic>> sent() async {
+        final rows = await syncTableAdapters['business_settings']!.pendingRowsJson(till.db, till.id, 0);
+        return rows.single;
+      }
+
+      // never set: left out, so it cannot wipe what another till set
+      await repository.update((await repository.get()).copyWith(businessName: 'Afya'));
+      expect((await sent()).containsKey('poBox'), isFalse);
+      expect((await sent()).containsKey('email'), isFalse);
+
+      await repository.update((await repository.get()).copyWith(poBox: '55', email: 'a@b.co'));
+      expect((await sent())['poBox'], '55');
+
+      // taken away: sent empty, and read back as none
+      await repository.update((await repository.get()).copyWith(poBox: null, email: ''));
+      expect((await sent())['poBox'], '');
+      expect((await sent())['email'], '');
+      final settings = await repository.get();
+      expect(settings.poBox, isNull);
+      expect(settings.email, isNull);
+      expect(settings.receiptHeaderLines, isEmpty);
+    });
+
     test('saving the business details on this till never touches the switch', () async {
       final repository = BusinessSettingsRepositoryImpl(till.db, till.db.businessSettingsDao, till.meta, till.clock);
       await repository.updateChemistFeatures(enabled: true, expiryWarningDays: 45);
@@ -500,6 +547,32 @@ void main() {
       await late_.products.update((await late_.products.findById(amoxil))!.copyWith(prescriptionOnly: false));
       await late_.syncWithCloud();
       expect((await late_.products.findById(amoxil))!.prescriptionOnly, isFalse);
+    });
+
+    test('2.1.5: a till that had already asked once asks again for the new business settings fields', () async {
+      await first.syncWithCloud();
+      await late_.syncWithCloud();
+      await BusinessSettingsRepositoryImpl(first.db, first.db.businessSettingsDao, first.meta, clock)
+          .updateChemistPricing(autoPrices: false, costFactor: 8000, wholesaleFactor: 12000);
+      clock.value = clock.value.add(const Duration(minutes: 1));
+      final firstSettings = BusinessSettingsRepositoryImpl(first.db, first.db.businessSettingsDao, first.meta, clock);
+      await firstSettings.update((await firstSettings.get()).copyWith(poBox: '42-00200'));
+      await first.syncWithCloud();
+      await late_.syncWithCloud();
+      // As 2.1.4 left the laptop: it pulled them and dropped what it did not know, and had already asked once.
+      await late_.db.applyingShopChanges(() => late_.db.keepingUpdatedAt(() => late_.db.customStatement(
+          'UPDATE business_settings SET po_box = NULL, auto_prices = NULL, cost_factor = NULL, wholesale_factor = NULL')));
+      await late_.db.customStatement("DELETE FROM local_safety_state WHERE id = 'business_fields_filled_2_1_5'");
+      expect(
+          (await late_.db.customSelect("SELECT 1 FROM local_safety_state WHERE id = 'chemist_fields_filled'").get()),
+          isNotEmpty);
+
+      await late_.syncWithCloud();
+      final settings =
+          await BusinessSettingsRepositoryImpl(late_.db, late_.db.businessSettingsDao, late_.meta, clock).get();
+      expect(settings.poBox, '42-00200');
+      expect([settings.autoPrices, settings.costFactor, settings.wholesaleFactor], [false, 8000, 12000]);
+      expect(await late_.waiting(), 0, reason: 'filling in is not an edit of its own');
     });
 
     test('a shop server that cannot answer yet is asked again on the next sync', () async {

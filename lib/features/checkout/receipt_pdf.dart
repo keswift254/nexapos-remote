@@ -11,13 +11,17 @@ import 'package:image/image.dart' as img;
 
 import '../../data/printing/receipt_branding.dart';
 
+/// The PDF receipt's writing size (was 9 until 2.1.5: a little smaller, so more fits on a line).
+const receiptPdfFontSize = 8.0;
+
 /// Mirrors the on-screen receipt layout (receipt_screen.dart's
 /// _ReceiptBody) using the pdf package's own widget tree - a separate
 /// set of widget classes from Flutter's, so the two can't share a
 /// single widget implementation, only the same content/structure.
 Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
   final sale = data.sale;
-  const marginMm = 4.0;
+  // As little margin as a receipt printer needs, so the receipt uses the paper's width (owner, 2026-12-07).
+  const marginMm = 1.5;
   final pageFormat = PdfPageFormat(
     data.settings.paperWidthMm * PdfPageFormat.mm,
     double.infinity,
@@ -31,7 +35,7 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
   final fontBold = pw.Font.courierBold();
   const divider = '--------------------------------';
   pw.Widget solidDivider() => pw.Padding(
-    padding: const pw.EdgeInsets.symmetric(vertical: 6),
+    padding: const pw.EdgeInsets.symmetric(vertical: 3),
     child: pw.Divider(thickness: 1.4),
   );
 
@@ -40,35 +44,26 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
     pw.Page(
       pageFormat: pageFormat,
       build: (context) => pw.DefaultTextStyle(
-        style: pw.TextStyle(font: font, fontSize: 9),
+        style: pw.TextStyle(font: font, fontSize: receiptPdfFontSize),
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
             pw.Text(
               data.settings.businessName.toUpperCase(),
               textAlign: pw.TextAlign.center,
-              style: pw.TextStyle(font: fontBold, fontSize: 24),
-            ),
-            pw.Text(
-              'Powered by NEXAPOS',
-              textAlign: pw.TextAlign.center,
-              style: pw.TextStyle(font: font, fontSize: 11),
+              style: pw.TextStyle(font: fontBold, fontSize: 18),
             ),
             if (sale.isRefund)
               pw.Padding(
-                padding: const pw.EdgeInsets.only(top: 6),
+                padding: const pw.EdgeInsets.only(top: 4),
                 child: pw.Text(
                   'REFUND',
                   textAlign: pw.TextAlign.center,
-                  style: pw.TextStyle(font: fontBold, fontSize: 18),
+                  style: pw.TextStyle(font: fontBold, fontSize: 15),
                 ),
               ),
-            if ((data.settings.address ?? '').isNotEmpty)
-              pw.Text(data.settings.address!, textAlign: pw.TextAlign.center),
-            if ((data.settings.phone ?? '').isNotEmpty)
-              pw.Text(data.settings.phone!, textAlign: pw.TextAlign.center),
+            for (final line in data.settings.receiptHeaderLines) pw.Text(line, textAlign: pw.TextAlign.center),
             solidDivider(),
-            pw.SizedBox(height: 8),
             pw.Text('Receipt #: ${sale.saleNumber}'),
             pw.Text(
               'Date: ${DateFormat('d MMM yyyy HH:mm').format(sale.createdAt.toLocal())}',
@@ -154,7 +149,10 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
               if (data.refundedTotal.cents > 0)
                 pw.Text('Refunded: ${data.refundedTotal.format(currency: data.settings.currency)}'),
             ],
-            pw.SizedBox(height: 8),
+            if (data.settings.receiptPaymentLine case final payTo?) ...[
+              solidDivider(),
+              pw.Text(payTo, textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontBold)),
+            ],
             solidDivider(),
             pw.Text(
               'Thank you for shopping with us!',
@@ -162,17 +160,19 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
             ),
             pw.Text(supportFooter, textAlign: pw.TextAlign.center),
             if ((data.settings.receiptFooter ?? '').isNotEmpty) ...[
-              pw.SizedBox(height: 8),
+              pw.SizedBox(height: 4),
               pw.Text(
                 data.settings.receiptFooter!,
                 textAlign: pw.TextAlign.center,
                 style: pw.TextStyle(font: font, fontStyle: pw.FontStyle.italic),
               ),
             ],
-            pw.SizedBox(height: 8),
+            pw.SizedBox(height: 4),
             pw.Image(
               pw.MemoryImage(img.encodePng(receiptBarcode(sale.saleNumber))),
             ),
+            // at the very bottom, after the barcode (owner, 2026-12-07)
+            pw.Text(poweredByLine, textAlign: pw.TextAlign.center, style: pw.TextStyle(font: font, fontSize: 7)),
           ],
         ),
       ),
@@ -192,11 +192,11 @@ pw.Widget _amountRow(
     children: [
       pw.Text(
         prominent ? label.toUpperCase() : label,
-        style: pw.TextStyle(font: font, fontSize: prominent ? 16 : null),
+        style: pw.TextStyle(font: font, fontSize: prominent ? 13 : null),
       ),
       pw.Text(
         value,
-        style: pw.TextStyle(font: font, fontSize: prominent ? 16 : null),
+        style: pw.TextStyle(font: font, fontSize: prominent ? 13 : null),
       ),
     ],
   );

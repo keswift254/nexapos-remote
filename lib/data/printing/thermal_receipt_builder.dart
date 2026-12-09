@@ -20,6 +20,10 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   final sale = data.sale;
   final currency = data.settings.currency;
   final bytes = <int>[];
+  // The printer's smaller font: 42 characters to a line on 58 mm paper instead of 32 (64 instead of 48 on 80 mm), so
+  // the receipt uses the paper's width and is shorter (owner, 2026-12-07: "utilize as much space as possible even
+  // reduce the font a bit").
+  bytes.addAll(generator.setGlobalFont(PosFontType.fontB));
 
   bytes.addAll(
     generator.text(
@@ -32,12 +36,6 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
       ),
     ),
   );
-  bytes.addAll(
-    generator.text(
-      'Powered by NEXAPOS',
-      styles: const PosStyles(align: PosAlign.center),
-    ),
-  );
   if (sale.isRefund) {
     bytes.addAll(
       generator.text(
@@ -46,21 +44,8 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
       ),
     );
   }
-  if ((data.settings.address ?? '').isNotEmpty) {
-    bytes.addAll(
-      generator.text(
-        data.settings.address!,
-        styles: const PosStyles(align: PosAlign.center),
-      ),
-    );
-  }
-  if ((data.settings.phone ?? '').isNotEmpty) {
-    bytes.addAll(
-      generator.text(
-        data.settings.phone!,
-        styles: const PosStyles(align: PosAlign.center),
-      ),
-    );
+  for (final line in data.settings.receiptHeaderLines) {
+    bytes.addAll(generator.text(line, styles: const PosStyles(align: PosAlign.center)));
   }
   bytes.addAll(generator.hr());
   bytes.addAll(generator.text('Receipt #: ${sale.saleNumber}'));
@@ -158,6 +143,11 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
       bytes.addAll(generator.text('Refunded: ${data.refundedTotal.format(currency: currency)}'));
     }
   }
+  final payTo = data.settings.receiptPaymentLine;
+  if (payTo != null) {
+    bytes.addAll(generator.hr());
+    bytes.addAll(generator.text(payTo, styles: const PosStyles(align: PosAlign.center, bold: true)));
+  }
   bytes.addAll(generator.hr());
   bytes.addAll(
     generator.text(
@@ -173,7 +163,6 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   );
 
   if ((data.settings.receiptFooter ?? '').isNotEmpty) {
-    bytes.addAll(generator.feed(1));
     bytes.addAll(
       generator.text(
         data.settings.receiptFooter!,
@@ -182,8 +171,9 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
     );
   }
 
-  bytes.addAll(generator.feed(1));
   bytes.addAll(generator.imageRaster(receiptBarcode(sale.saleNumber)));
+  // at the very bottom, after the barcode (owner, 2026-12-07: it used to be under the shop's name)
+  bytes.addAll(generator.text(poweredByLine, styles: const PosStyles(align: PosAlign.center)));
   bytes.addAll(generator.feed(2));
   bytes.addAll(generator.cut());
   return Uint8List.fromList(bytes);

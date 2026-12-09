@@ -90,6 +90,34 @@ void main() {
       );
     }
 
+    test('2.1.5: the small font, the P.O. Box, Tel, email and payment details, and Powered by at the very bottom',
+        () async {
+      final data = buildData(paperWidthMm: 58);
+      final bytes = await buildThermalReceipt(ReceiptData(
+        sale: data.sale,
+        items: data.items,
+        settings: data.settings.copyWith(
+          poBox: '123-00100 Nairobi',
+          email: 'shop@example.com',
+          receiptPaymentType: 'paybill',
+          receiptPaymentNumber: '522522',
+          receiptPaymentAccount: '1234567',
+        ),
+        cashierName: data.cashierName,
+      ));
+      final decoded = latin1.decode(bytes, allowInvalid: true);
+
+      expect(decoded, contains('M'), reason: 'the printer is switched to its smaller font B');
+      expect(decoded, contains('P.O. Box 123-00100 Nairobi'));
+      expect(decoded, contains('Tel: 0700000000'));
+      expect(decoded, contains('Email: shop@example.com'));
+      expect(decoded, contains('Paybill: 522522  Acc: 1234567'));
+      final poweredBy = decoded.indexOf('Powered by NEXAPOS');
+      expect(poweredBy, greaterThan(decoded.indexOf('Support / Installation')), reason: 'at the bottom, not the top');
+      expect(poweredBy, greaterThan(decoded.lastIndexOf('v0')), reason: 'after the barcode');
+      expect(decoded.indexOf('Powered by NEXAPOS'), decoded.lastIndexOf('Powered by NEXAPOS'), reason: 'once');
+    });
+
     test('omits optional fields entirely when they are blank, rather than printing empty lines', () async {
       final data = buildData(paperWidthMm: 58);
       final noExtras = ReceiptData(

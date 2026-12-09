@@ -20,6 +20,7 @@ import 'package:nexapos_mobile/domain/entities/user_role.dart';
 import 'package:nexapos_mobile/domain/services/auth_service.dart';
 import 'package:nexapos_mobile/domain/services/session_service.dart';
 import 'package:nexapos_mobile/domain/services/stock_service.dart';
+import 'package:nexapos_mobile/features/dashboard/dashboard_screen.dart' show expiryAlertProvider;
 import 'package:nexapos_mobile/features/products/expiring_soon_screen.dart';
 import 'package:nexapos_mobile/features/products/product_form_sheet.dart';
 import 'package:nexapos_mobile/features/products/stock_adjustment_sheet.dart';
@@ -132,6 +133,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// The text in the field with [key].
+  String fieldText(WidgetTester tester, String key) => tester
+      .widget<EditableText>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(EditableText)))
+      .controller
+      .text;
+
   Future<Product> stored(WidgetTester tester, String id) async => (await tester.runAsync(() => products.findById(id)))!;
 
   group('Settings > Chemist features', () {
@@ -154,6 +161,50 @@ void main() {
       expect(row.chemistFeatures, isTrue);
       expect(row.expiryWarningDays, 60);
     });
+
+    testWidgets('2.1.5: the price factors and the fill-in switch are saved for the shop', (tester) async {
+      await setUpShop(tester, chemistOn: true);
+      await show(tester, const ChemistSettingsScreen());
+      expect(tester.widget<SwitchListTile>(find.byKey(const Key('chemist-auto-prices'))).value, isTrue);
+      expect(fieldText(tester, 'chemist-cost-factor'), '0.75');
+      expect(fieldText(tester, 'chemist-wholesale-factor'), '1.111');
+      expect(find.text('Example: retail 100.00 gives cost 75.00 and wholesale 85.00.'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('chemist-cost-factor')), 'abc');
+      await tester.ensureVisible(find.byKey(const Key('chemist-save')));
+      await tester.tap(find.byKey(const Key('chemist-save')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Enter the cost factor'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('chemist-cost-factor')), '0.8');
+      await tester.enterText(find.byKey(const Key('chemist-wholesale-factor')), '1.2');
+      await tester.pump();
+      expect(find.text('Example: retail 100.00 gives cost 80.00 and wholesale 95.00.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('chemist-auto-prices')));
+      await tester.tap(find.byKey(const Key('chemist-save')));
+      await tester.pumpAndSettle();
+      final row = (await tester.runAsync(() => db.select(db.businessSettings).getSingle()))!;
+      expect(row.autoPrices, isFalse);
+      expect(row.costFactor, 8000);
+      expect(row.wholesaleFactor, 12000);
+      expect(row.chemistFeatures, isTrue, reason: 'the switch is kept');
+    });
+  });
+
+  testWidgets('2.1.5: the dashboard expiry alert counts medicines, an expired one once', (tester) async {
+    await setUpShop(tester, chemistOn: true);
+    final amoxil = await seed(tester, 'Amoxil');
+    final brufen = await seed(tester, 'Brufen');
+    final panadol = await seed(tester, 'Panadol');
+    await receive(tester, amoxil, 30, batch: 'OLD-1', expiry: '2026-11-30'); // expired
+    await receive(tester, amoxil, 20, batch: 'NEW-2', expiry: '2027-01-15'); // soon, but Amoxil is counted as expired
+    await receive(tester, brufen, 10, expiry: '2027-02-01'); // within 90 days
+    await receive(tester, panadol, 10, expiry: '2028-01-01'); // far off
+    // listened to, as the dashboard does (a provider nothing listens to is paused)
+    final listening = container.listen(expiryAlertProvider, (_, _) {});
+    addTearDown(listening.close);
+    final alert = await tester.runAsync(() => container.read(expiryAlertProvider.future).timeout(const Duration(seconds: 20)));
+    expect([alert!.expired, alert.expiringSoon, alert.total, alert.withinDays], [1, 1, 2, 90]);
   });
 
   group('Expiring soon', () {
@@ -234,6 +285,103 @@ void main() {
       final column = (await tester.runAsync(
           () => db.customSelect("SELECT packs FROM products WHERE id = ?", variables: [Variable.withString(id)]).getSingle()))!;
       expect(column.read<String?>('packs'), '[]', reason: 'taken away, and that travels to every till');
+    });
+
+    testWidgets('2.1.5: the retail price fills in the cost (x 0.75) and the wholesale (cost x 1.111, nearest 5)',
+        (tester) async {
+      await setUpShop(tester, chemistOn: true);
+      await open(tester, const ProductFormSheet());
+      await tester.enterText(find.byKey(const Key('product-retail')), '100');
+      await tester.pump();
+      expect(fieldText(tester, 'product-cost'), '75.00');
+      expect(fieldText(tester, 'product-wholesale'), '85.00');
+
+      await tester.enterText(find.byKey(const Key('product-retail')), '33');
+      await tester.pump();
+      expect(fieldText(tester, 'product-cost'), '24.75', reason: 'the cost is not rounded');
+      expect(fieldText(tester, 'product-wholesale'), '25.00', reason: '24.75 x 1.111 = 27.497, nearer 25 than 30');
+
+      // a cost typed by hand gives the wholesale from it; the wholesale can still be typed
+      await tester.enterText(find.byKey(const Key('product-cost')), '40');
+      await tester.pump();
+      expect(fieldText(tester, 'product-wholesale'), '45.00');
+      await tester.enterText(find.byKey(const Key('product-wholesale')), '50');
+      await tester.pump();
+      expect(fieldText(tester, 'product-cost'), '40');
+      expect(fieldText(tester, 'product-retail'), '33');
+    });
+
+    testWidgets('2.1.5: no prices are filled in with the fill-in switched off, or without Chemist features',
+        (tester) async {
+      for (final chemistOn in [true, false]) {
+        await setUpShop(tester, chemistOn: chemistOn);
+        if (chemistOn) {
+          await tester.runAsync(() =>
+              BusinessSettingsRepositoryImpl(db, db.businessSettingsDao, SyncMetadataService(db), _Clock())
+                  .updateChemistPricing(autoPrices: false, costFactor: 7500, wholesaleFactor: 11110));
+        }
+        await open(tester, ProductFormSheet(key: UniqueKey()));
+        await tester.enterText(find.byKey(const Key('product-retail')), '100');
+        await tester.pump();
+        expect(fieldText(tester, 'product-cost'), '', reason: 'chemist $chemistOn');
+        expect(fieldText(tester, 'product-wholesale'), '', reason: 'chemist $chemistOn');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('2.1.5: a product being added is kept as a draft when the form is left, until it is created',
+        (tester) async {
+      await setUpShop(tester, chemistOn: true);
+      Future<String?> draft() async => (await tester.runAsync(() => db
+              .customSelect("SELECT value FROM local_safety_state WHERE id = '$productFormDraftKey'")
+              .getSingleOrNull()))
+          ?.read<String>('value');
+      void goBack() => tester.state<NavigatorState>(find.byType(Navigator)).pop();
+
+      await open(tester, const ProductFormSheet());
+      await tester.enterText(find.byKey(const Key('product-name')), 'Amoxil 500');
+      await tester.enterText(find.byKey(const Key('product-retail')), '120');
+      await tester.tap(find.byKey(const Key('pack-add')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('pack-name-0')), 'Strip');
+      await tester.pumpAndSettle();
+      goBack();
+      await tester.pumpAndSettle();
+      expect(await draft(), contains('Amoxil 500'));
+
+      // opened again: it is all there
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('What you typed last time was kept.'), findsOneWidget);
+      expect(fieldText(tester, 'product-name'), 'Amoxil 500');
+      expect(fieldText(tester, 'product-retail'), '120');
+      expect(fieldText(tester, 'product-cost'), '90.00');
+      expect(fieldText(tester, 'pack-name-0'), 'Strip');
+
+      // Start over: an empty form, and no draft
+      await tester.tap(find.byKey(const Key('product-draft-discard')));
+      await tester.pumpAndSettle();
+      expect(fieldText(tester, 'product-name'), '');
+      expect(find.byKey(const Key('pack-name-0')), findsNothing);
+      expect(await draft(), isNull);
+
+      // a product that is created leaves no draft behind
+      await tester.enterText(find.byKey(const Key('product-name')), 'Brufen');
+      await tester.enterText(find.byKey(const Key('product-retail')), '20');
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Medicines').last);
+      await tester.pumpAndSettle();
+      expect(await draft(), contains(categoryId), reason: 'the category is kept too');
+      await tester.ensureVisible(find.text('Create product'));
+      await tester.tap(find.text('Create product'));
+      await tester.pumpAndSettle();
+      expect(find.text('open'), findsOneWidget, reason: 'the form closed');
+      expect(await draft(), isNull);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('What you typed last time was kept.'), findsNothing);
+      expect(fieldText(tester, 'product-name'), '');
     });
 
     testWidgets('a pack the form cannot save says why', (tester) async {

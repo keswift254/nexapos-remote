@@ -59,7 +59,20 @@ const chemistPayloadKeys = <String, List<String>>{
   'sales': ['patientName', 'prescriberName', 'prescriptionNumber'],
   'sale_items': ['packName', 'packUnits', 'priceType'],
   'stock_movements': ['batchNumber', 'expiryDate'],
-  'business_settings': ['chemistFeatures', 'expiryWarningDays'],
+  // 2.1.5: the receipt's P.O. Box, email and payment details, and the Chemist pricing settings - older tills do not know
+  // them either.
+  'business_settings': [
+    'chemistFeatures',
+    'expiryWarningDays',
+    'poBox',
+    'email',
+    'receiptPaymentType',
+    'receiptPaymentNumber',
+    'receiptPaymentAccount',
+    'autoPrices',
+    'costFactor',
+    'wholesaleFactor',
+  ],
 };
 
 /// [json] (a row of [table] as this till sends it) without the chemist fields it does not know.
@@ -242,6 +255,14 @@ final Map<String, SyncTableAdapter> syncTableAdapters = {
             row.copyWith(
               chemistFeatures: _ifSent(json, 'chemistFeatures', row.chemistFeatures),
               expiryWarningDays: _ifSent(json, 'expiryWarningDays', row.expiryWarningDays),
+              poBox: _ifSent(json, 'poBox', row.poBox),
+              email: _ifSent(json, 'email', row.email),
+              receiptPaymentType: _ifSent(json, 'receiptPaymentType', row.receiptPaymentType),
+              receiptPaymentNumber: _ifSent(json, 'receiptPaymentNumber', row.receiptPaymentNumber),
+              receiptPaymentAccount: _ifSent(json, 'receiptPaymentAccount', row.receiptPaymentAccount),
+              autoPrices: _ifSent(json, 'autoPrices', row.autoPrices),
+              costFactor: _ifSent(json, 'costFactor', row.costFactor),
+              wholesaleFactor: _ifSent(json, 'wholesaleFactor', row.wholesaleFactor),
             ),
           );
     },

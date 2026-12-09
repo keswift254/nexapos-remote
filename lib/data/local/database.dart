@@ -120,7 +120,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -194,6 +194,18 @@ class AppDatabase extends _$AppDatabase {
             // Retail and wholesale lines in one sale (1.0.101): a nullable column, nothing to backfill - an existing
             // line was sold at its sale's own type.
             await _addColumnIfMissing(m, saleItems, saleItems.priceType);
+          }
+          if (from < 9) {
+            // Receipt details and Chemist pricing (2.1.5): nullable columns, nothing to backfill - an existing shop has
+            // no P.O. Box, email or payment details on its receipt, and the default pricing factors.
+            await _addColumnIfMissing(m, businessSettings, businessSettings.poBox);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.email);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.receiptPaymentType);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.receiptPaymentNumber);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.receiptPaymentAccount);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.autoPrices);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.costFactor);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.wholesaleFactor);
           }
         },
         beforeOpen: (details) async {
