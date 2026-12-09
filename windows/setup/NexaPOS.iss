@@ -24,7 +24,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=6.1
 OutputBaseFilename={#OutputBase}
 SetupIconFile=..\runner\resources\app_icon.ico
-UninstallDisplayIcon={app}\nexapos_mobile.exe
+UninstallDisplayIcon={app}\nexapos.ico
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
@@ -33,13 +33,16 @@ WizardStyle=modern
 
 [Files]
 Source: "{#RuntimeDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+; The NexaPOS logo icon for the shortcuts and Apps & features. The Windows 7/8 edition keeps its proven 1.0.52 program
+; file, whose own icon cannot change, so the shortcuts point at this file rather than at the program.
+Source: "..\runner\resources\app_icon.ico"; DestDir: "{app}"; DestName: "nexapos.ico"; Flags: ignoreversion
 
 [Icons]
 ; Administrative installs use the common desktop. Old C# installers created
 ; a per-user desktop shortcut, so upgrades first remove both possible legacy
 ; locations below and then create exactly one common-desktop shortcut.
-Name: "{commondesktop}\NexaPOS"; Filename: "{app}\nexapos_mobile.exe"; WorkingDir: "{app}"
-Name: "{commonprograms}\NexaPOS\NexaPOS"; Filename: "{app}\nexapos_mobile.exe"; WorkingDir: "{app}"
+Name: "{commondesktop}\NexaPOS"; Filename: "{app}\nexapos_mobile.exe"; WorkingDir: "{app}"; IconFilename: "{app}\nexapos.ico"
+Name: "{commonprograms}\NexaPOS\NexaPOS"; Filename: "{app}\nexapos_mobile.exe"; WorkingDir: "{app}"; IconFilename: "{app}\nexapos.ico"
 
 ; LAN sync accepts only authenticated, AES-GCM encrypted traffic carrying the
 ; shop's shared server-issued key. Windows Firewall still blocks inbound UDP/TCP
