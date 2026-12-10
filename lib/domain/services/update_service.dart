@@ -15,6 +15,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../core/legacy_windows_edition.dart';
 import '../../core/result.dart';
 import '../../data/update/update_gateway.dart';
+import '../../data/update/update_signature.dart';
 import 'nxpatch.dart';
 import 'windows_installer_launcher_native.dart'
     if (dart.library.js_interop) 'windows_installer_launcher_stub.dart'
@@ -188,6 +189,19 @@ class UpdateService {
     LatestVersionInfo info,
     void Function(double)? onProgress,
   ) async {
+    // Before anything is downloaded, let alone run with administrator rights:
+    // the details must be signed on the vendor's own PC (update_signature.dart).
+    // Whoever gets into the license server, or learns the admin secret, cannot
+    // sign - so they cannot send a Windows till their own program.
+    if (!await isSignedByNexaPos(
+      info,
+      publicKeys: _ref.read(releaseSigningKeysProvider),
+    )) {
+      return const Result.failure(
+        'This update is not signed by NexaPOS, so it was not installed. '
+        'Nothing on this computer was changed. Please contact NexaPOS.',
+      );
+    }
     final legacy = _ref.read(legacyWindowsEditionProvider);
     // Tried first, before ever falling back to the full installer: patches
     // this device's own currently-installed runtime files (a few percent
