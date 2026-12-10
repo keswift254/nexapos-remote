@@ -27,7 +27,7 @@ class ExpiryDateField extends StatelessWidget {
         controller: controller,
         enabled: enabled,
         keyboardType: TextInputType.datetime,
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9./ -]')), LengthLimitingTextInputFormatter(10)],
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9./ -]')), const ExpiryMonthYearFormatter()],
         decoration: InputDecoration(
           labelText: labelText ?? 'Expiry (optional)',
           hintText: 'MM-YYYY',
@@ -39,6 +39,31 @@ class ExpiryDateField extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Typing an expiry: the dash comes by itself once the month is typed (owner, 2026-12-10) - "12" becomes "12-", and a
+/// month that can only be one digit ("3") becomes "03-". A dash or slash typed anyway is not doubled; "1/" becomes "01-".
+/// Deleting is left alone (backspace over the dash works). At most MM-YYYY.
+class ExpiryMonthYearFormatter extends TextInputFormatter {
+  const ExpiryMonthYearFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    if (newValue.text.length <= oldValue.text.length) return newValue; // deleting
+    var text = newValue.text.replaceAll(' ', '');
+    // a month and whatever separator(s) were typed after it -> "MM-"
+    final typedSeparator = RegExp(r'^(\d{1,2})[-/.]+(.*)$').firstMatch(text);
+    if (typedSeparator != null) {
+      final month = typedSeparator.group(1)!.padLeft(2, '0');
+      text = '$month-${typedSeparator.group(2)!.replaceAll(RegExp(r'[^0-9]'), '')}';
+    } else if (RegExp(r'^[2-9]$').hasMatch(text)) {
+      text = '0$text-'; // no month starts with 2-9
+    } else if (RegExp(r'^\d{2,}$').hasMatch(text)) {
+      text = '${text.substring(0, 2)}-${text.substring(2)}'; // "12" -> "12-", "122027" pasted -> "12-2027"
+    }
+    if (text.length > 7) text = text.substring(0, 7);
+    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+  }
 }
 
 const _monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

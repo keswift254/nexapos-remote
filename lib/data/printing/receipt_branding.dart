@@ -4,7 +4,8 @@ import 'package:barcode/barcode.dart';
 import 'package:crypto/crypto.dart';
 import 'package:image/image.dart' as img;
 
-const supportFooter = 'Support / Installation: 0768415017';
+/// The NexaPOS line on every receipt (owner, 2026-12-10: was "Support / Installation: 0768415017").
+const supportFooter = 'For installation send WhatsApp: 0768415017';
 const installationFooter = supportFooter;
 
 /// The last line of every receipt, under the barcode.

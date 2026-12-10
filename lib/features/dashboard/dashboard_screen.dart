@@ -415,17 +415,29 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
         icon: const Icon(Icons.receipt_long),
         label: const Text('Expenses'),
       ),
-      // Chemist features: the batches that have expired or expire soon (only when the shop has them on).
+      // Chemist features: the batches that have expired or expire soon (only when the shop has them on). The count on the
+      // button is the only alert - the dashboard banner was taken away in 2.1.7 (owner, 2026-12-10); hovering (or a long
+      // press) says what the count is.
       if (chemistFeaturesOn(ref))
-        Badge(
-          key: const Key('dashboard-expiring-soon-count'),
-          isLabelVisible: (expiryAlert?.total ?? 0) > 0,
-          label: Text('${expiryAlert?.total ?? 0}'),
-          child: FilledButton.tonalIcon(
-            key: const Key('dashboard-expiring-soon'),
-            onPressed: () => context.push('/expiring-soon'),
-            icon: const Icon(Icons.event_busy),
-            label: const Text('Expiring Soon'),
+        Tooltip(
+          message: (expiryAlert?.total ?? 0) > 0 ? expiryAlert!.message : 'Nothing expires soon',
+          child: Badge(
+            key: const Key('dashboard-expiring-soon-count'),
+            isLabelVisible: (expiryAlert?.total ?? 0) > 0,
+            label: Text('${expiryAlert?.total ?? 0}'),
+            child: FilledButton.tonalIcon(
+              key: const Key('dashboard-expiring-soon'),
+              // red while something has expired or expires soon (owner, 2026-12-10)
+              style: (expiryAlert?.total ?? 0) > 0
+                  ? FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                      foregroundColor: Theme.of(context).colorScheme.onError,
+                    )
+                  : null,
+              onPressed: () => context.push('/expiring-soon'),
+              icon: const Icon(Icons.event_busy),
+              label: const Text('Expiring Soon'),
+            ),
           ),
         ),
     ];
@@ -672,22 +684,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                         ),
                         subtitle: const Text('Tap to download and install.'),
                         onTap: () => context.push('/update'),
-                      ),
-                    ),
-                  ],
-                  if (expiryAlert != null && expiryAlert.total > 0) ...[
-                    const SizedBox(height: 12),
-                    Card(
-                      key: const Key('dashboard-expiry-alert'),
-                      color: expiryAlert.expired > 0
-                          ? Theme.of(context).colorScheme.errorContainer
-                          : Theme.of(context).colorScheme.tertiaryContainer,
-                      child: ListTile(
-                        leading: const Icon(Icons.event_busy),
-                        title: Text(expiryAlert.message),
-                        subtitle: const Text('Tap to see them in Expiring Soon.'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/expiring-soon'),
                       ),
                     ),
                   ],

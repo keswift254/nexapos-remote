@@ -22,6 +22,7 @@ import 'package:nexapos_mobile/domain/services/session_service.dart';
 import 'package:nexapos_mobile/domain/services/stock_service.dart';
 import 'package:nexapos_mobile/features/dashboard/dashboard_screen.dart' show expiryAlertProvider;
 import 'package:nexapos_mobile/features/products/expiring_soon_screen.dart';
+import 'package:nexapos_mobile/features/products/expiry_date_field.dart';
 import 'package:nexapos_mobile/features/products/product_form_sheet.dart';
 import 'package:nexapos_mobile/features/products/stock_adjustment_sheet.dart';
 import 'package:nexapos_mobile/features/settings/chemist_settings_screen.dart';
@@ -465,5 +466,82 @@ void main() {
     await tester.tap(find.byKey(const Key('expiry-month-3')));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field).controller!.text, '03-${year + 1}');
+  });
+  group('typing an expiry (owner, 2026-12-10: the dash comes by itself)', () {
+    TextEditingValue typed(String before, String after) => const ExpiryMonthYearFormatter().formatEditUpdate(
+        TextEditingValue(text: before), TextEditingValue(text: after, selection: TextSelection.collapsed(offset: after.length)));
+    test('after the month', () {
+      expect(typed('1', '12').text, '12-');
+      expect(typed('', '3').text, '03-');
+      expect(typed('', '1').text, '1', reason: 'could still be 10, 11 or 12');
+      expect(typed('1', '1/').text, '01-');
+      expect(typed('12-', '12--').text, '12-', reason: 'a dash typed anyway is not doubled');
+      expect(typed('12-', '12-/').text, '12-');
+      expect(typed('12-202', '12-2027').text, '12-2027');
+      expect(typed('12-2027', '12-20271').text, '12-2027', reason: 'at most MM-YYYY');
+      expect(typed('', '122027').text, '12-2027', reason: 'pasted');
+      expect(typed('12-', '12').text, '12', reason: 'backspace over the dash works');
+      expect(expiryDateForStorage('${typed('1', '12').text}2027'), '2027-12-31');
+    });
+  });
+  testWidgets('50 medicines expiring (owner, 2026-12-10): all listed, scrolls, writing one off keeps the place',
+      (tester) async {
+    await setUpShop(tester, chemistOn: true);
+    tester.view.physicalSize = const Size(400, 800); // a phone
+    final names = <String>[];
+    await tester.runAsync(() async {
+      for (var i = 1; i <= 50; i++) {
+        final name = i == 7
+            ? 'Amoxicillin and Clavulanate Potassium Tablets 625mg (Augmentin) - pack of 14'
+            : 'Medicine ${i.toString().padLeft(2, '0')}';
+        names.add(name);
+        final id = await products.create(Product(
+          id: '',
+          sku: 'SKU-$i',
+          name: name,
+          categoryId: categoryId,
+          retailPrice: const Money(500),
+          wholesalePrice: const Money(500),
+          costPrice: const Money(300),
+          stockQty: 0,
+          reorderLevel: 2,
+          status: 'active',
+        ));
+        // 1-20 expired (October, November), 21-50 expire within 90 days (December to February)
+        final expiry = i <= 10 ? '2026-10-31' : i <= 20 ? '2026-11-30' : i <= 35 ? '2026-12-31' : '2027-02-28';
+        await stock.applyMovement(
+            productId: id, movementType: 'purchase', delta: 5, batchNumber: 'B$i', expiryDate: expiry);
+      }
+    });
+    await show(tester, const ExpiringSoonScreen());
+    expect(tester.takeException(), isNull, reason: 'nothing overflows, the long name included');
+
+    final list = find.byType(Scrollable).first;
+    // every one of the 50 can be scrolled to
+    for (final name in [names[0], names[6], names[19], names[34], names[49]]) {
+      await tester.scrollUntilVisible(find.text(name), 300, scrollable: list);
+      expect(find.text(name), findsOneWidget, reason: name);
+    }
+    expect(tester.takeException(), isNull);
+
+    // write off the 20th (the last expired one), far down the list: the list stays where it was
+    await tester.scrollUntilVisible(find.text(names[19]), -300, scrollable: list);
+    await tester.pumpAndSettle();
+    final before = tester.state<ScrollableState>(list).position.pixels;
+    expect(before, greaterThan(500), reason: 'scrolled well down');
+    final tile = find.ancestor(of: find.text(names[19]), matching: find.byType(Card));
+    await tester.ensureVisible(find.descendant(of: tile, matching: find.text('Write off')));
+    await tester.pumpAndSettle();
+    final at = tester.state<ScrollableState>(list).position.pixels;
+    await tester.tap(find.descendant(of: tile, matching: find.text('Write off')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-write-off')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pumpAndSettle();
+    expect(find.text('5 of ${names[19]} written off.'), findsOneWidget);
+    expect(find.text(names[19]), findsNothing, reason: 'gone from the list');
+    expect(tester.state<ScrollableState>(list).position.pixels, closeTo(at, 200),
+        reason: 'not thrown back to the top of a 50-medicine list');
+    expect(tester.takeException(), isNull);
   });
 }

@@ -51,10 +51,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('medicines expiring soon: an alert, and the count on the Expiring Soon button', (tester) async {
+  testWidgets('medicines expiring soon: only the count on the Expiring Soon button, no banner (2.1.7)', (tester) async {
     await pump(tester, alert: const ExpiryAlert(expired: 1, expiringSoon: 4, withinDays: 90));
-    expect(find.byKey(const Key('dashboard-expiry-alert')), findsOneWidget);
-    expect(find.text('1 medicine has expired stock, and 4 medicines expire within 90 days.'), findsOneWidget);
+    expect(find.byKey(const Key('dashboard-expiry-alert')), findsNothing);
+    expect(find.textContaining('Tap to see them in Expiring Soon'), findsNothing);
+    expect(find.byTooltip('1 medicine has expired stock, and 4 medicines expire within 90 days.'), findsOneWidget);
+    final button = tester.widget<ButtonStyleButton>(
+        find.byKey(const Key('dashboard-expiring-soon')));
+    final context = tester.element(find.byKey(const Key('dashboard-expiring-soon')));
+    expect(button.style?.backgroundColor?.resolve({}), Theme.of(context).colorScheme.error, reason: 'red');
     final badge = tester.widget<Badge>(find.byKey(const Key('dashboard-expiring-soon-count')));
     expect(badge.isLabelVisible, isTrue);
     expect(find.descendant(of: find.byKey(const Key('dashboard-expiring-soon-count')), matching: find.text('5')),
@@ -65,6 +70,9 @@ void main() {
     await pump(tester, alert: const ExpiryAlert(expired: 0, expiringSoon: 0, withinDays: 90));
     expect(find.byKey(const Key('dashboard-expiry-alert')), findsNothing);
     expect(tester.widget<Badge>(find.byKey(const Key('dashboard-expiring-soon-count'))).isLabelVisible, isFalse);
+    final button = tester.widget<ButtonStyleButton>(
+        find.byKey(const Key('dashboard-expiring-soon')));
+    expect(button.style, isNull, reason: 'its usual colour');
     expect(find.byKey(const Key('dashboard-expiring-soon')), findsOneWidget);
   });
 

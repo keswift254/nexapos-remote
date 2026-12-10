@@ -102,7 +102,7 @@ void main() {
           expect(decoded, contains('Photocopy A4'));
           expect(decoded, contains('Paid: Cash'));
           expect(decoded, contains('Thank you for shopping with us'));
-          expect(decoded, contains('Support / Installation: 0768415017'));
+          expect(decoded, contains('For installation send WhatsApp: 0768415017'));
           expect(
             bytes.where((value) => value == 0x1d).length,
             greaterThanOrEqualTo(4),
