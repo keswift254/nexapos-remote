@@ -134,7 +134,7 @@ void main() {
       expect(decoded, contains('Email: shop@example.com'));
       expect(decoded, contains('Paybill: 522522  Acc: 1234567'));
       final poweredBy = decoded.indexOf('Powered by NEXAPOS');
-      expect(poweredBy, greaterThan(decoded.indexOf('Support / Installation')), reason: 'at the bottom, not the top');
+      expect(poweredBy, greaterThan(decoded.indexOf('For installation send WhatsApp')), reason: 'at the bottom, not the top');
       expect(poweredBy, greaterThan(decoded.lastIndexOf('v0')), reason: 'after the barcode');
       expect(decoded.indexOf('Powered by NEXAPOS'), decoded.lastIndexOf('Powered by NEXAPOS'), reason: 'once');
     });
