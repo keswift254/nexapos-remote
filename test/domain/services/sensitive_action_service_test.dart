@@ -98,6 +98,31 @@ void main() {
     },
   );
 
+  test('a new setup key is 16 characters, shown in groups of four, and approves like a 32-character one', () async {
+    final key = security.newSecret();
+    expect(key, matches(RegExp(r'^[A-Z2-7]{16}$')));
+    expect(isAuthenticatorKey(key), isTrue);
+    expect(isAuthenticatorKey(secret), isTrue, reason: 'keys set up before 2.1.6 keep working');
+    expect(isAuthenticatorKey('ABCDEFGHIJKLMNOPQ'), isFalse);
+    expect(isAuthenticatorKey('abcdefghijklmnop'), isFalse);
+    expect(groupedAuthenticatorKey('ABCDEFGHIJKLMNOP'), 'ABCD EFGH IJKL MNOP');
+    final shortCode = OTP.generateTOTPCodeString(
+      key,
+      clock.now().millisecondsSinceEpoch,
+      algorithm: Algorithm.SHA1,
+      isGoogle: true,
+    );
+    final approval = await security.approve(
+      username: 'owner',
+      password: 'long-password',
+      code: shortCode,
+      action: 'Leave this shop',
+      enrollmentSecret: key,
+    );
+    await security.consume(approval, 'Leave this shop');
+    expect(await security.isEnrolled(userId!), isTrue);
+  });
+
   test('approval is bound to action, active user and expiration', () async {
     final approval = await security.approve(
       username: 'owner',

@@ -21,6 +21,17 @@ final sensitiveActionProvider = Provider<SensitiveActionService>(
   ),
 );
 
+/// Length of a new authenticator key (base32 characters).
+const authenticatorKeyLength = 16;
+
+/// A key this app made: 16 characters since 2.1.6, 32 before.
+bool isAuthenticatorKey(String key) => RegExp(r'^(?:[A-Z2-7]{16}|[A-Z2-7]{32})$').hasMatch(key);
+
+/// The key in groups of four, easier to read and type ("ABCD EFGH ..."); authenticator apps ignore the spaces.
+String groupedAuthenticatorKey(String key) => [
+  for (var i = 0; i < key.length; i += 4) key.substring(i, i + 4 > key.length ? key.length : i + 4),
+].join(' ');
+
 class ActionApproval {
   final String userId;
   final String action;
@@ -84,10 +95,12 @@ class SensitiveActionService {
   Future<bool> isEnrolled(String id) async =>
       (await _state(id))['secret'] != null;
 
+  /// 16 base32 characters (80 bits): the shortest key authenticator apps take, and quicker to type than the 32 used
+  /// before 2.1.6. Keys set up earlier stay valid (see [isAuthenticatorKey]).
   String newSecret() {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
     final random = Random.secure();
-    return List.generate(32, (_) => alphabet[random.nextInt(32)]).join();
+    return List.generate(authenticatorKeyLength, (_) => alphabet[random.nextInt(32)]).join();
   }
 
   int? _matchingStep(String secret, String code) {
@@ -129,7 +142,7 @@ class SensitiveActionService {
     final state = await _state(id);
     final savedSecret = state['secret'] as String?;
     final secret = savedSecret ?? enrollmentSecret;
-    if (secret == null || !RegExp(r'^[A-Z2-7]{32}$').hasMatch(secret)) {
+    if (secret == null || !isAuthenticatorKey(secret)) {
       throw StateError('Set up an authenticator before continuing.');
     }
     final step = _matchingStep(secret, code.trim());

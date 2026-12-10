@@ -130,11 +130,15 @@ class _SupportRecoveryState extends ConsumerState<SupportRecoveryDialog> {
           if (!done && users == null) ...[
             const Text('Support username: nexapos-support'),
             TextField(
+              key: const Key('support-code'),
               controller: supportPassword,
-              obscureText: true,
               enabled: !busy,
+              autocorrect: false,
+              enableSuggestions: false,
+              textCapitalization: TextCapitalization.characters,
               decoration: const InputDecoration(
-                labelText: 'One-time support password',
+                labelText: 'Support code (6 letters and numbers)',
+                helperText: 'NexaPOS support gives it to you. It works once, within 15 minutes.',
               ),
             ),
           ],
