@@ -12,10 +12,21 @@ Money autoCostPrice(Money retail, int costFactor) {
 }
 
 /// See [autoCostPrice]. Halfway (82.50) goes up (85).
-Money autoWholesalePrice(Money cost, int wholesaleFactor) {
+///
+/// On a cheap item the nearest 5 can fall below the cost (cost 1.50 -> 1.67 -> 0; cost 11 -> 12.22 -> 10) or above
+/// the retail price (cost 3 -> 3.33 -> 5 when retail is 4). Then the wholesale price is cost x factor to the cent
+/// instead (1.67, 12.22, 3.33): never a loss, never more than retail (owner's report 2026-12-10, retail 2 gave 0.00).
+Money autoWholesalePrice(Money cost, int wholesaleFactor, {Money? retail}) {
   if (cost.cents <= 0) return const Money.zero();
   // cents x ten-thousandths: one "5" (500 cents) is 5,000,000 of these
-  return Money((cost.cents * wholesaleFactor + 2500000) ~/ 5000000 * 500);
+  final nearestFive = Money((cost.cents * wholesaleFactor + 2500000) ~/ 5000000 * 500);
+  // (a retail price below the cost caps nothing: that product is sold at a loss whatever the wholesale price is)
+  final cap = retail != null && retail.cents >= cost.cents ? retail.cents : null;
+  if (nearestFive.cents >= cost.cents && nearestFive.cents > 0 && (cap == null || nearestFive.cents <= cap)) {
+    return nearestFive;
+  }
+  final exact = (cost.cents * wholesaleFactor + 5000) ~/ 10000;
+  return Money(cap != null && exact > cap ? cap : exact);
 }
 
 /// A factor as the owner types it ("0.75", "1.111") in ten-thousandths, or null when it is not a number in range.

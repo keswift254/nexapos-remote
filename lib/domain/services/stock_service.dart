@@ -38,21 +38,38 @@ bool isExpiryDate(String value) {
   return year >= 2000 && year <= 2200 && date.year == year && date.month == month && date.day == day;
 }
 
-/// An expiry date as the app shows it and takes it, DD-MM-YYYY ("05-12-2027"), for the stored YYYY-MM-DD. The stored
-/// form never changes (it sorts, compares and syncs as it is); anything that is not one comes back as it is.
-String expiryDateLabel(String stored) {
-  if (!isExpiryDate(stored)) return stored;
-  return '${stored.substring(8, 10)}-${stored.substring(5, 7)}-${stored.substring(0, 4)}';
+/// The last day of [month] in [year], as stored: 2026-02 -> "2026-02-28", 2028-02 -> "2028-02-29".
+String endOfMonthExpiry(int year, int month) {
+  final last = DateTime.utc(year, month + 1, 0).day;
+  return '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${last.toString().padLeft(2, '0')}';
 }
 
-/// What is stored (YYYY-MM-DD) for an expiry date typed as DD-MM-YYYY - a one-digit day or month, and / or . between,
-/// are taken too. '' for nothing typed. Anything else comes back as typed, so saving it says it is not a real date.
+/// An expiry date as the app shows it: month and year, MM-YYYY ("12-2027"), as printed on a medicine pack (owner,
+/// 2026-12-10). It is stored as YYYY-MM-DD - the month's last day since 2.1.6, so the medicine counts as good through
+/// that month - and the stored form never changes (it sorts, compares and syncs as it is). A date stored by 2.1.5 with
+/// another day shows its month and year too. Anything that is not a date comes back as it is.
+String expiryDateLabel(String stored) {
+  if (!isExpiryDate(stored)) return stored;
+  return '${stored.substring(5, 7)}-${stored.substring(0, 4)}';
+}
+
+/// What is stored (YYYY-MM-DD, the month's last day) for an expiry typed as month and year: MM-YYYY, a one-digit month,
+/// and / or . or a space between ("12-2027", "3/2027"). A full date (DD-MM-YYYY, as 2.1.5 took) is taken as its month.
+/// '' for nothing typed. Anything else comes back as typed, so saving it says it is not a real date.
 String expiryDateForStorage(String typed) {
   final text = typed.trim();
-  final match = RegExp(r'^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$').firstMatch(text);
-  if (match == null) return text;
-  final stored = '${match.group(3)}-${match.group(2)!.padLeft(2, '0')}-${match.group(1)!.padLeft(2, '0')}';
-  return isExpiryDate(stored) ? stored : text;
+  final monthYear = RegExp(r'^(\d{1,2})[-/. ](\d{4})$').firstMatch(text);
+  final full = RegExp(r'^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$').firstMatch(text);
+  final month = int.tryParse((monthYear?.group(1) ?? full?.group(2)) ?? '');
+  final year = int.tryParse((monthYear?.group(2) ?? full?.group(3)) ?? '');
+  if (month == null || year == null || month < 1 || month > 12 || year < 2000 || year > 2200) return text;
+  if (full != null) {
+    // a day that does not exist (31-02-2027) is still not a date
+    final day = int.parse(full.group(1)!);
+    final date = DateTime.utc(year, month, day);
+    if (day < 1 || date.month != month) return text;
+  }
+  return endOfMonthExpiry(year, month);
 }
 
 /// The single write path for products.stock_qty, for every caller:
@@ -95,7 +112,7 @@ class StockService {
     final cleanBatch = batchNumber?.trim();
     final cleanExpiry = expiryDate?.trim();
     if (cleanExpiry != null && cleanExpiry.isNotEmpty && !isExpiryDate(cleanExpiry)) {
-      return const Result.failure('Enter the expiry date as a real date, DD-MM-YYYY.');
+      return const Result.failure('Enter the expiry as month and year, MM-YYYY (like 12-2027).');
     }
     if (cleanBatch != null && cleanBatch.length > maxBatchNumberLength) {
       return const Result.failure('A batch number can be at most $maxBatchNumberLength characters.');
@@ -129,6 +146,59 @@ class StockService {
         createdByDeviceId: deviceId,
       ));
       return const Result.ok(null);
+    });
+  }
+  /// Chemist features (2.1.6, owner 2026-12-10: "edit only the expiry date"): gives ALL the stock now on the shelf one
+  /// [expiryDate] (YYYY-MM-DD) and [batchNumber], without changing the quantity.
+  ///
+  /// Sales do not say which batch they took, so a batch's dates cannot simply be edited in place. Instead two
+  /// adjustments that cancel out are written, one after the other: -stock carrying the new date (a marker: no other
+  /// stock going out ever carries one), then +stock carrying it. The batch list (ExpiryService.batches) counts only
+  /// stock received after a product's latest marker, so from now on all of it is this one batch. Both are ordinary
+  /// stock movements, so they sync to the other tills like any other; stock_qty is unchanged and still equals the sum.
+  Future<Result<int>> redateShelfStock({
+    required String productId,
+    required String expiryDate,
+    String? batchNumber,
+    String? userId,
+  }) async {
+    final cleanExpiry = expiryDate.trim();
+    final cleanBatch = batchNumber?.trim();
+    if (!isExpiryDate(cleanExpiry)) {
+      return const Result.failure('Enter the expiry as month and year, MM-YYYY (like 12-2027).');
+    }
+    if (cleanBatch != null && cleanBatch.length > maxBatchNumberLength) {
+      return const Result.failure('A batch number can be at most $maxBatchNumberLength characters.');
+    }
+    return _db.transaction(() async {
+      final product = await _productsDao.findById(productId);
+      if (product == null) return const Result.failure('Product not found.');
+      final stock = product.stockQty;
+      if (stock <= 0) {
+        return const Result.failure('There is no stock to give a date. Add stock with its expiry instead.');
+      }
+      final deviceId = await _syncMeta.deviceId();
+      final at = _clock.now();
+      final note = 'Expiry changed to ${expiryDateLabel(cleanExpiry)} for the $stock in stock';
+      final batch = Value(cleanBatch != null && cleanBatch.isNotEmpty ? cleanBatch : null);
+      for (final (quantity, moment) in [(-stock, at), (stock, at.add(const Duration(milliseconds: 1)))]) {
+        final stamp = moment.toIso8601String();
+        await _stockMovementsDao.insertMovement(StockMovementsCompanion.insert(
+          id: _idGenerator.newId(),
+          productId: productId,
+          userId: Value(userId),
+          movementType: 'adjustment',
+          quantity: quantity,
+          note: Value(note),
+          batchNumber: batch,
+          expiryDate: Value(cleanExpiry),
+          createdAt: stamp,
+          updatedAt: stamp,
+          localRev: await _syncMeta.nextLocalRev(),
+          createdByDeviceId: deviceId,
+        ));
+      }
+      return Result.ok(stock);
     });
   }
 }

@@ -16,19 +16,33 @@ void main() {
       (1000, 750, 1000), // 10 -> 7.50 -> 8.33 -> 10
       (2000, 1500, 1500), // 20 -> 15 -> 16.665 -> 15
       (4999, 3749, 4000), // 49.99 -> 37.4925 -> 37.49 -> 41.65 -> 40
-      (100, 75, 0), // 1 -> 0.75 -> 0.83 -> 0
+      (100, 75, 83), // 1 -> 0.75 -> 0.83 (the nearest 5 would be 0: to the cent instead)
+      (200, 150, 167), // 2 -> 1.50 -> 1.67 (the owner's report: gave 0.00)
+      (1400, 1050, 1167), // 14 -> 10.50 -> 11.67 (the nearest 5 would be 10, below the cost)
+      (400, 300, 333), // 4 -> 3.00 -> 3.33 (the nearest 5 would be 5, above the retail price)
       (25000, 18750, 21000), // 250 -> 187.50 -> 208.31 -> 210
     ]) {
       final c = autoCostPrice(Money(retail), cost);
       expect(c, Money(expectedCost), reason: 'cost of $retail');
-      expect(autoWholesalePrice(c, wholesale), Money(expectedWholesale), reason: 'wholesale of $retail');
+      expect(autoWholesalePrice(c, wholesale, retail: Money(retail)), Money(expectedWholesale), reason: 'wholesale of $retail');
+      final w = autoWholesalePrice(c, wholesale, retail: Money(retail));
+      expect(w.cents >= c.cents && w.cents <= retail, isTrue, reason: 'between cost and retail for $retail');
+    }
+  });
+
+  test('a cost typed by hand, with no retail price yet, never gives a wholesale price below it', () {
+    expect(autoWholesalePrice(const Money(200), wholesale), const Money(222)); // 2 -> 2.22 (nearest 5 would be 0)
+    expect(autoWholesalePrice(const Money(1100), wholesale), const Money(1222)); // 11 -> 12.22 (would be 10)
+    expect(autoWholesalePrice(const Money(300), wholesale), const Money(500)); // 3 -> 3.33 -> 5: no retail to cap it
+    for (var cents = 1; cents <= 5000; cents += 7) {
+      expect(autoWholesalePrice(Money(cents), wholesale).cents >= cents, isTrue, reason: 'cost $cents');
     }
   });
 
   test('halfway to the next 5 goes up', () {
-    // 82.50 is exactly halfway between 80 and 85
-    expect(autoWholesalePrice(const Money(8250), 10000), const Money(8500));
-    expect(autoWholesalePrice(const Money(8249), 10000), const Money(8000));
+    // 75.00 x 1.1 = 82.50, exactly halfway between 80 and 85; 74.99 x 1.1 = 82.489 is just under
+    expect(autoWholesalePrice(const Money(7500), 11000), const Money(8500));
+    expect(autoWholesalePrice(const Money(7499), 11000), const Money(8000));
   });
 
   test('nothing for no price', () {

@@ -223,9 +223,9 @@ void main() {
       await show(tester, const ExpiringSoonScreen());
 
       expect(find.text('Amoxil'), findsNWidgets(2));
-      expect(find.textContaining('expired 30-11-2026'), findsOneWidget);
-      expect(find.textContaining('expires 15-01-2027'), findsOneWidget);
-      expect(find.textContaining('01-01-2028'), findsNothing);
+      expect(find.textContaining('expired 11-2026'), findsOneWidget);
+      expect(find.textContaining('expires 01-2027'), findsOneWidget);
+      expect(find.textContaining('01-2028'), findsNothing);
       expect(find.widgetWithText(OutlinedButton, 'Write off'), findsOneWidget, reason: 'only the expired batch');
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Write off'));
@@ -234,7 +234,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('30 of Amoxil written off.'), findsOneWidget);
       expect((await stored(tester, amoxil)).stockQty, 30);
-      expect(find.textContaining('expired 30-11-2026'), findsNothing);
+      expect(find.textContaining('expired 11-2026'), findsNothing);
     });
   });
 
@@ -309,6 +309,15 @@ void main() {
       await tester.pump();
       expect(fieldText(tester, 'product-cost'), '40');
       expect(fieldText(tester, 'product-retail'), '33');
+
+      // a cheap item (the owner's report, 2026-12-10): retail 2 gave a wholesale of 0.00
+      await tester.enterText(find.byKey(const Key('product-retail')), '2');
+      await tester.pump();
+      expect(fieldText(tester, 'product-cost'), '1.50');
+      expect(fieldText(tester, 'product-wholesale'), '1.67', reason: 'the nearest 5 (0) would be below the cost');
+      await tester.enterText(find.byKey(const Key('product-cost')), '2');
+      await tester.pump();
+      expect(fieldText(tester, 'product-wholesale'), '2.00', reason: '2.22 would be above the retail price of 2');
     });
 
     testWidgets('2.1.5: no prices are filled in with the fill-in switched off, or without Chemist features',
@@ -408,7 +417,7 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '24');
     await tester.enterText(find.byKey(const Key('adjust-batch')), 'BX-9');
     await tester.enterText(find.descendant(of: find.byKey(const Key('adjust-expiry')), matching: find.byType(TextField)),
-        '30-06-2027');
+        '06-2027');
     await tester.tap(find.text('Apply adjustment'));
     await tester.pumpAndSettle();
     expect((await stored(tester, id)).stockQty, 24);
@@ -416,5 +425,45 @@ void main() {
         () => (db.select(db.stockMovements)..where((m) => m.productId.equals(id))).getSingle()))!;
     expect(movement.batchNumber, 'BX-9');
     expect(movement.expiryDate, '2027-06-30');
+  });
+  testWidgets('Adjust stock with no quantity changes only the expiry of what is in stock (owner, 2026-12-10)',
+      (tester) async {
+    await setUpShop(tester, chemistOn: true);
+    final id = await seed(tester, 'PCM');
+    await receive(tester, id, 1, expiry: '2027-12-31');
+    await open(tester, StockAdjustmentSheet(product: await stored(tester, id)));
+    expect(find.textContaining('Leave empty to only change the expiry of the 1 in stock'), findsOneWidget);
+    await tester.enterText(find.descendant(of: find.byKey(const Key('adjust-expiry')), matching: find.byType(TextField)),
+        '12-2026');
+    await tester.tap(find.text('Apply adjustment'));
+    await tester.pumpAndSettle();
+    expect(find.byType(StockAdjustmentSheet), findsNothing, reason: 'saved and closed');
+    expect((await stored(tester, id)).stockQty, 1);
+    final movements = (await tester.runAsync(
+        () => (db.select(db.stockMovements)..where((m) => m.productId.equals(id))).get()))!;
+    expect([for (final m in movements) '${m.quantity} ${m.expiryDate}']..sort(),
+        ['-1 2026-12-31', '1 2026-12-31', '1 2027-12-31']);
+  });
+
+  testWidgets('the expiry picker is months of a year, opening on this year', (tester) async {
+    await setUpShop(tester, chemistOn: true);
+    final id = await seed(tester, 'PCM');
+    await open(tester, StockAdjustmentSheet(product: await stored(tester, id)));
+    await tester.tap(find.byKey(const Key('expiry-pick')));
+    await tester.pumpAndSettle();
+    final year = DateTime.now().year;
+    expect(tester.widget<Text>(find.byKey(const Key('expiry-year'))).data, '$year');
+    await tester.tap(find.byKey(const Key('expiry-month-12')));
+    await tester.pumpAndSettle();
+    final field = find.descendant(of: find.byKey(const Key('adjust-expiry')), matching: find.byType(TextField));
+    expect(tester.widget<TextField>(field).controller!.text, '12-$year');
+    // opened again, it starts on the chosen month's year; the arrows move the year
+    await tester.tap(find.byKey(const Key('expiry-pick')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('expiry-year-next')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('expiry-month-3')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, '03-${year + 1}');
   });
 }

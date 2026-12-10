@@ -99,6 +99,10 @@ class ExpiryService {
       'SELECT m.product_id, p.name, p.stock_qty, m.batch_number, m.expiry_date, SUM(m.quantity) AS received '
       'FROM stock_movements m JOIN products p ON p.id = m.product_id '
       'WHERE m.expiry_date IS NOT NULL AND m.quantity > 0 AND m.deleted_at IS NULL AND p.deleted_at IS NULL '
+      // only stock received after the product's latest re-dating (StockService.redateShelfStock): a movement taking
+      // stock out never carries an expiry date otherwise
+      'AND m.created_at >= COALESCE((SELECT MAX(r.created_at) FROM stock_movements r WHERE r.product_id = m.product_id '
+      "AND r.expiry_date IS NOT NULL AND r.quantity < 0 AND r.deleted_at IS NULL), '') "
       "AND p.status = 'active' ${productId == null ? '' : 'AND m.product_id = ? '}"
       'GROUP BY m.product_id, m.batch_number, m.expiry_date',
       variables: [if (productId != null) Variable.withString(productId)],

@@ -298,7 +298,8 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
     if (retail == null || retail.cents <= 0) return;
     final cost = autoCostPrice(retail, settings.costFactor);
     _costController.text = cost.toMajorDouble.toStringAsFixed(2);
-    _wholesaleController.text = autoWholesalePrice(cost, settings.wholesaleFactor).toMajorDouble.toStringAsFixed(2);
+    _wholesaleController.text =
+        autoWholesalePrice(cost, settings.wholesaleFactor, retail: retail).toMajorDouble.toStringAsFixed(2);
   }
 
   /// A cost price typed by hand fills in the wholesale price from it.
@@ -307,7 +308,9 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
     if (settings == null || !settings.fillsPricesIn) return;
     final cost = _parseMoney(text);
     if (cost == null || cost.cents <= 0) return;
-    _wholesaleController.text = autoWholesalePrice(cost, settings.wholesaleFactor).toMajorDouble.toStringAsFixed(2);
+    final retail = _parseMoney(_retailController.text);
+    _wholesaleController.text =
+        autoWholesalePrice(cost, settings.wholesaleFactor, retail: retail).toMajorDouble.toStringAsFixed(2);
   }
 
   @override
