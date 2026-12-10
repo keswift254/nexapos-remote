@@ -96,9 +96,9 @@ void main() {
       expect(decoded, contains('RFND-0001'));
       expect(decoded, contains('Refund of: SALE-0001'));
       expect(decoded, contains('Reason: Wrong goods'));
-      expect(decoded, contains('Refunded by: Otieno'));
+      expect(decoded, contains('| Refunded by Otieno'));
       expect(decoded, isNot(contains('Cashier:')));
-      expect(decoded, contains('Paid back via: Cash'));
+      expect(decoded, contains('Paid back: Cash'));
       expect(decoded, contains('-KES 200.00'), reason: 'the subtotal');
       expect(decoded, contains('-KES 20.00'), reason: 'the discount share');
       expect(decoded, isNot(contains('Status:')));
@@ -117,11 +117,11 @@ void main() {
     test('a sale with refunds says how much went back; one without is unchanged', () async {
       final refunded = latin1.decode(await buildThermalReceipt(saleData(refunded: 10000)), allowInvalid: true);
       expect(refunded, contains('Refunded: KES 100.00'));
-      expect(refunded, contains('Status: PAID'));
+      expect(refunded, isNot(contains('Status:')), reason: 'a paid sale needs no status line (2.1.6)');
       final plain = latin1.decode(await buildThermalReceipt(saleData()), allowInvalid: true);
       expect(plain, isNot(contains('Refunded:')));
       expect(plain, isNot(contains('REFUND')));
-      expect(plain, contains('Cashier: Wanjiru'));
+      expect(plain, contains('| Wanjiru'));
     });
   });
 

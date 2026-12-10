@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -33,7 +32,6 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
   // on first use, which defeats the point on an offline-first POS.
   final font = pw.Font.courier();
   final fontBold = pw.Font.courierBold();
-  const divider = '--------------------------------';
   pw.Widget solidDivider() => pw.Padding(
     padding: const pw.EdgeInsets.symmetric(vertical: 3),
     child: pw.Divider(thickness: 1.4),
@@ -65,14 +63,11 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
             for (final line in data.settings.receiptHeaderLines) pw.Text(line, textAlign: pw.TextAlign.center),
             solidDivider(),
             pw.Text('Receipt #: ${sale.saleNumber}'),
-            pw.Text(
-              'Date: ${DateFormat('d MMM yyyy HH:mm').format(sale.createdAt.toLocal())}',
-            ),
+            pw.Text(data.dateAndPersonLine),
             if (sale.isRefund) ...[
               if (data.originalSaleNumber != null) pw.Text('Refund of: ${data.originalSaleNumber}'),
               if ((sale.refundReason ?? '').isNotEmpty) pw.Text('Reason: ${sale.refundReason}'),
             ],
-            pw.Text('${data.personLabel}: ${data.cashierName}'),
             if (sale.hasPrescription) ...[
               pw.Text('Patient: ${sale.patientName ?? ''}'),
               pw.Text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'),
@@ -93,17 +88,19 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
                 ],
               ),
             ],
-            pw.Text(divider),
-            _amountRow(
-              'Subtotal',
-              sale.subtotal.format(currency: data.settings.currency),
-              font,
-            ),
-            _amountRow(
-              'Discount',
-              sale.discount.format(currency: data.settings.currency),
-              font,
-            ),
+            pw.SizedBox(height: 3),
+            if (data.showsSubtotal) ...[
+              _amountRow(
+                'Subtotal',
+                sale.subtotal.format(currency: data.settings.currency),
+                font,
+              ),
+              _amountRow(
+                'Discount',
+                sale.discount.format(currency: data.settings.currency),
+                font,
+              ),
+            ],
             _amountRow(
               'Total',
               sale.total.format(currency: data.settings.currency),
@@ -111,8 +108,7 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
               prominent: true,
             ),
             solidDivider(),
-            pw.Text('${data.paymentLabel}: ${sale.paymentMethodLabel}'),
-            if (data.mpesaReference case final reference?) pw.Text('Reference: $reference'),
+            pw.Text(data.paymentLine),
             if (sale.isRefund) ...[
               if (data.refundSplit case final split?) ...[
                 _amountRow('Cash back', split.cash.format(currency: data.settings.currency), font),
@@ -141,11 +137,9 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
                 font,
               ),
             ],
+            if (data.saleTypeLine case final line?) pw.Text(line),
+            if (data.statusLine case final line?) pw.Text(line),
             if (!sale.isRefund) ...[
-              pw.Text(
-                'Sale type: ${saleTypeLabel(sale.saleType, data.items)}',
-              ),
-              pw.Text('Status: ${sale.status.toUpperCase()}'),
               if (data.refundedTotal.cents > 0)
                 pw.Text('Refunded: ${data.refundedTotal.format(currency: data.settings.currency)}'),
             ],

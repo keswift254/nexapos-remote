@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
-import 'package:intl/intl.dart';
 
 import '../../domain/entities/sale_item.dart';
 import '../../features/checkout/receipt_screen.dart' show ReceiptData;
@@ -49,16 +48,11 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   }
   bytes.addAll(generator.hr());
   bytes.addAll(generator.text('Receipt #: ${sale.saleNumber}'));
-  bytes.addAll(
-    generator.text(
-      'Date: ${DateFormat('d MMM yyyy HH:mm').format(sale.createdAt.toLocal())}',
-    ),
-  );
+  bytes.addAll(generator.text(data.dateAndPersonLine));
   if (sale.isRefund) {
     if (data.originalSaleNumber != null) bytes.addAll(generator.text('Refund of: ${data.originalSaleNumber}'));
     if ((sale.refundReason ?? '').isNotEmpty) bytes.addAll(generator.text('Reason: ${sale.refundReason}'));
   }
-  bytes.addAll(generator.text('${data.personLabel}: ${data.cashierName}'));
   if (sale.hasPrescription) {
     bytes.addAll(generator.text('Patient: ${sale.patientName ?? ''}'));
     bytes.addAll(generator.text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'));
@@ -81,14 +75,16 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
       ]),
     );
   }
-  bytes.addAll(generator.hr());
-
-  bytes.addAll(
-    _amountRow(generator, 'Subtotal', sale.subtotal.format(currency: currency)),
-  );
-  bytes.addAll(
-    _amountRow(generator, 'Discount', sale.discount.format(currency: currency)),
-  );
+  // no line between the items and the total (owner, 2026-12-10): the double-size TOTAL stands out on its own
+  if (data.showsSubtotal) {
+    bytes.addAll(generator.hr());
+    bytes.addAll(
+      _amountRow(generator, 'Subtotal', sale.subtotal.format(currency: currency)),
+    );
+    bytes.addAll(
+      _amountRow(generator, 'Discount', sale.discount.format(currency: currency)),
+    );
+  }
   bytes.addAll(
     _amountRow(
       generator,
@@ -100,9 +96,7 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   );
   bytes.addAll(generator.hr());
 
-  bytes.addAll(generator.text('${data.paymentLabel}: ${sale.paymentMethodLabel}'));
-  final reference = data.mpesaReference;
-  if (reference != null) bytes.addAll(generator.text('Reference: $reference'));
+  bytes.addAll(generator.text(data.paymentLine));
   if (sale.isRefund) {
     final split = data.refundSplit;
     if (split != null) {
@@ -132,13 +126,11 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
       ),
     );
   }
+  final saleTypeLine = data.saleTypeLine;
+  if (saleTypeLine != null) bytes.addAll(generator.text(saleTypeLine));
+  final statusLine = data.statusLine;
+  if (statusLine != null) bytes.addAll(generator.text(statusLine));
   if (!sale.isRefund) {
-    bytes.addAll(
-      generator.text(
-        'Sale type: ${saleTypeLabel(sale.saleType, data.items)}',
-      ),
-    );
-    bytes.addAll(generator.text('Status: ${sale.status.toUpperCase()}'));
     if (data.refundedTotal.cents > 0) {
       bytes.addAll(generator.text('Refunded: ${data.refundedTotal.format(currency: currency)}'));
     }

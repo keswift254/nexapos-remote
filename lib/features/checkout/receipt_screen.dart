@@ -60,6 +60,38 @@ class ReceiptData {
   /// 'Payment' on a sale, 'Paid back via' on a refund.
   String get paymentLabel => isRefund ? 'Paid back via' : 'Payment';
 
+  // ---- a compact receipt (owner, 2026-12-10): the same lines on screen, in the PDF and on the thermal printer ----
+
+  /// The date and who served, on one line: "9 Dec 2026 14:44 | Felix" ("... | Refunded by Felix" on a refund).
+  String get dateAndPersonLine {
+    final date = DateFormat('d MMM yyyy HH:mm').format(sale.createdAt.toLocal());
+    return '$date | ${isRefund ? 'Refunded by ' : ''}$cashierName';
+  }
+
+  /// How it was paid and the M-Pesa code, on one line: "Paid: M-Pesa | UL9HN5RA26", "Paid: Cash". Every M-Pesa way
+  /// (STK prompt, the shop's own till or paybill, IntaSend) is just "M-Pesa" to the customer.
+  String get paymentLine {
+    final method = switch (sale.paymentMethod) {
+      'paystack' || 'mpesa' || 'mpesa_manual' || 'intasend' => 'M-Pesa',
+      _ => sale.paymentMethodLabel,
+    };
+    final reference = mpesaReference;
+    return '${isRefund ? 'Paid back' : 'Paid'}: $method${reference == null ? '' : ' | $reference'}';
+  }
+
+  /// Subtotal and discount are shown only when there is a discount; otherwise the total says it all.
+  bool get showsSubtotal => sale.discount.cents != 0;
+
+  /// "Sale type: Wholesale" / "Retail and wholesale" - nothing for an ordinary retail sale (or a refund).
+  String? get saleTypeLine {
+    if (isRefund) return null;
+    final label = saleTypeLabel(sale.saleType, items);
+    return label.toLowerCase() == 'retail' || label.isEmpty ? null : 'Sale type: $label';
+  }
+
+  /// "Status: PENDING" when the sale is not paid yet - nothing for a paid sale (or a refund).
+  String? get statusLine => isRefund || sale.status == 'paid' ? null : 'Status: ${sale.status.toUpperCase()}';
+
   /// A refund of a split cash + M-Pesa sale: how much of it goes back as cash and how much as M-Pesa (positive).
   ({Money cash, Money mpesa})? get refundSplit {
     final cash = sale.cashReceived;
@@ -314,14 +346,11 @@ class _ReceiptBody extends StatelessWidget {
           for (final line in data.settings.receiptHeaderLines) Text(line, textAlign: TextAlign.center),
           const _SolidDivider(),
           Text('Receipt #: ${sale.saleNumber}'),
-          Text(
-            'Date: ${DateFormat('d MMM yyyy HH:mm').format(sale.createdAt.toLocal())}',
-          ),
+          Text(data.dateAndPersonLine, key: const Key('receipt-date-person')),
           if (sale.isRefund) ...[
             if (data.originalSaleNumber != null) Text('Refund of: ${data.originalSaleNumber}'),
             if ((sale.refundReason ?? '').isNotEmpty) Text('Reason: ${sale.refundReason}'),
           ],
-          Text('${data.personLabel}: ${data.cashierName}'),
           if (sale.hasPrescription) ...[
             Text('Patient: ${sale.patientName ?? ''}'),
             Text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'),
@@ -341,15 +370,17 @@ class _ReceiptBody extends StatelessWidget {
               ],
             ),
           ],
-          const _DashedDivider(),
-          _AmountRow(
-            'Subtotal',
-            sale.subtotal.format(currency: data.settings.currency),
-          ),
-          _AmountRow(
-            'Discount',
-            sale.discount.format(currency: data.settings.currency),
-          ),
+          const SizedBox(height: 4),
+          if (data.showsSubtotal) ...[
+            _AmountRow(
+              'Subtotal',
+              sale.subtotal.format(currency: data.settings.currency),
+            ),
+            _AmountRow(
+              'Discount',
+              sale.discount.format(currency: data.settings.currency),
+            ),
+          ],
           _AmountRow(
             'Total',
             sale.total.format(currency: data.settings.currency),
@@ -357,8 +388,7 @@ class _ReceiptBody extends StatelessWidget {
             prominent: true,
           ),
           const _SolidDivider(),
-          Text('${data.paymentLabel}: ${sale.paymentMethodLabel}'),
-          if (data.mpesaReference case final reference?) Text('Reference: $reference'),
+          Text(data.paymentLine, key: const Key('receipt-payment')),
           if (sale.isRefund) ...[
             if (data.refundSplit case final split?) ...[
               _AmountRow('Cash back', split.cash.format(currency: data.settings.currency)),
@@ -383,11 +413,9 @@ class _ReceiptBody extends StatelessWidget {
               sale.changeDueAbs!.format(currency: data.settings.currency),
             ),
           ],
+          if (data.saleTypeLine case final line?) Text(line),
+          if (data.statusLine case final line?) Text(line),
           if (!sale.isRefund) ...[
-            Text(
-              'Sale type: ${saleTypeLabel(sale.saleType, data.items)}',
-            ),
-            Text('Status: ${sale.status.toUpperCase()}'),
             if (data.refundedTotal.cents > 0)
               Text(
                 'Refunded: ${data.refundedTotal.format(currency: data.settings.currency)}',
@@ -475,23 +503,6 @@ class _SolidDivider extends StatelessWidget {
     return const Padding(
       padding: EdgeInsets.symmetric(vertical: 5),
       child: Divider(height: 1, thickness: 1.4, color: Colors.black87),
-    );
-  }
-}
-
-class _DashedDivider extends StatelessWidget {
-  const _DashedDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Text(
-        '-' * 48,
-        style: const TextStyle(fontFamily: 'monospace'),
-        maxLines: 1,
-        overflow: TextOverflow.clip,
-      ),
     );
   }
 }

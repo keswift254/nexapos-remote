@@ -31,13 +31,15 @@ img.Image receiptLogo() {
   return image;
 }
 
+/// The receipt's barcode: bars 48 dots high (6 mm on a 203 dpi printer - still scans; was 76 until 2.1.6) with the
+/// number under it, 72 dots in all instead of 112 (owner, 2026-12-10: a more compact receipt).
 img.Image receiptBarcode(String receiptNumber) {
   final value = receiptBarcodeValue(receiptNumber);
-  final image = img.Image(width: 384, height: 112);
+  final image = img.Image(width: 384, height: 72);
   img.fill(image, color: img.ColorRgb8(255, 255, 255));
   for (final bar
       in Barcode.code128()
-          .make(value, width: 334, height: 76)
+          .make(value, width: 334, height: 48)
           .whereType<BarcodeBar>()) {
     if (!bar.black) continue;
     img.fillRect(
@@ -45,14 +47,14 @@ img.Image receiptBarcode(String receiptNumber) {
       x1: 25 + bar.left.round(),
       y1: 4,
       x2: 25 + (bar.left + bar.width).round() - 1,
-      y2: 79,
+      y2: 51,
       color: img.ColorRgb8(0, 0, 0),
     );
   }
   img.drawString(
     image,
     value,
-    y: 88,
+    y: 55,
     font: img.arial14,
     color: img.ColorRgb8(0, 0, 0),
   );

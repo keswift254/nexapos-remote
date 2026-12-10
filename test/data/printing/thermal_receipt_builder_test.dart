@@ -64,6 +64,27 @@ void main() {
   }
 
   group('buildThermalReceipt', () {
+    test('compact (owner, 2026-12-10): subtotal, sale type and status only when they say something', () async {
+      final plain = buildData(paperWidthMm: 58);
+      final decoded = latin1.decode(await buildThermalReceipt(plain), allowInvalid: true);
+      for (final gone in ['Subtotal', 'Discount', 'Sale type:', 'Status:', 'Date:', 'Cashier:']) {
+        expect(decoded, isNot(contains(gone)), reason: gone);
+      }
+      expect(decoded, contains('23 Aug 2026 10:30 | Felix'));
+
+      final other = ReceiptData(
+        sale: plain.sale.copyWith(
+            saleType: 'wholesale', discount: const Money(5000), total: const Money(45000), status: 'pending'),
+        items: plain.items,
+        settings: plain.settings,
+        cashierName: 'Felix',
+      );
+      final shown = latin1.decode(await buildThermalReceipt(other), allowInvalid: true);
+      for (final kept in ['Subtotal', 'Discount', 'KES 50.00', 'Sale type: Wholesale', 'Status: PENDING']) {
+        expect(shown, contains(kept), reason: kept);
+      }
+    });
+
     for (final width in [58, 80]) {
       test(
         'produces a ticket containing the sale\'s real content at ${width}mm',
@@ -79,7 +100,7 @@ void main() {
           expect(decoded, contains('RCPT-0001'));
           expect(decoded, contains('Felix'));
           expect(decoded, contains('Photocopy A4'));
-          expect(decoded, contains('Payment: Cash'));
+          expect(decoded, contains('Paid: Cash'));
           expect(decoded, contains('Thank you for shopping with us'));
           expect(decoded, contains('Support / Installation: 0768415017'));
           expect(
@@ -148,8 +169,8 @@ void main() {
         mpesaReference: 'UKH3R3NLTU',
       );
       final decoded = latin1.decode(await buildThermalReceipt(till), allowInvalid: true);
-      expect(decoded, contains('Payment: M-Pesa (Manual)'));
-      expect(decoded, contains('Reference: UKH3R3NLTU'));
+      expect(decoded, contains('Paid: M-Pesa | UKH3R3NLTU'), reason: 'method and code on one line (2.1.6)');
+      expect(decoded, isNot(contains('(Manual)')));
       final cash = latin1.decode(await buildThermalReceipt(data), allowInvalid: true);
       expect(cash, isNot(contains('Reference:')), reason: 'no reference line on other sales');
     });

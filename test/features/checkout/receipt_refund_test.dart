@@ -113,9 +113,9 @@ void main() {
       expect(find.text('REFUND'), findsOneWidget);
       expect(find.text('Refund of: SALE-1'), findsOneWidget);
       expect(find.text('Reason: Wrong goods'), findsOneWidget);
-      expect(find.text('Refunded by: Otieno'), findsOneWidget);
-      expect(find.text('Cashier: Otieno'), findsNothing);
-      expect(find.text('Paid back via: Cash'), findsOneWidget);
+      expect(find.textContaining('| Refunded by Otieno'), findsOneWidget);
+      expect(find.textContaining('| Otieno'), findsNothing);
+      expect(find.text('Paid back: Cash'), findsOneWidget);
       expect(find.textContaining('-2 x KES 100.00'), findsOneWidget);
       expect(find.text('-KES 200.00'), findsWidgets);
       expect(find.text('-KES 180.00'), findsOneWidget, reason: 'the total, after the discount share');
@@ -140,7 +140,7 @@ void main() {
 
     testWidgets('an M-Pesa refund says it was paid back via M-Pesa', (tester) async {
       await _show(tester, refundData(method: 'mpesa_manual'));
-      expect(find.text('Paid back via: M-Pesa (Manual)'), findsOneWidget);
+      expect(find.textContaining('Paid back: M-Pesa'), findsOneWidget);
     });
   });
 
@@ -153,12 +153,17 @@ void main() {
           refundedTotal: Money(refunded),
         );
 
-    testWidgets('an ordinary sale looks as it always did', (tester) async {
+    testWidgets('an ordinary sale: the compact receipt (owner, 2026-12-10)', (tester) async {
       await _show(tester, saleData());
-      expect(find.text('Cashier: Wanjiru'), findsOneWidget);
-      expect(find.text('Status: PAID'), findsOneWidget);
-      expect(find.text('Sale type: Retail'), findsOneWidget);
-      expect(find.text('Payment: Cash'), findsOneWidget);
+      expect(find.textContaining('| Wanjiru'), findsOneWidget, reason: 'date and cashier on one line');
+      expect(find.textContaining('Date:'), findsNothing);
+      expect(find.textContaining('Status:'), findsNothing, reason: 'a paid sale needs no status');
+      expect(find.textContaining('Sale type:'), findsNothing, reason: 'retail is the usual');
+      expect(find.text('Subtotal'), findsNothing, reason: 'no discount');
+      expect(find.text('Discount'), findsNothing);
+      expect(find.text('TOTAL'), findsOneWidget);
+      expect(find.text('Paid: Cash'), findsOneWidget);
+      expect(find.text('Support / Installation: 0768415017'), findsOneWidget, reason: 'kept (owner)');
       expect(find.text('REFUND'), findsNothing);
       expect(find.byKey(const Key('receipt-refunded-total')), findsNothing);
     });
@@ -166,7 +171,6 @@ void main() {
     testWidgets('shows how much has been given back', (tester) async {
       await _show(tester, saleData(refunded: 10000));
       expect(find.text('Refunded: KES 100.00'), findsOneWidget);
-      expect(find.text('Status: PAID'), findsOneWidget);
     });
 
     testWidgets('a manager and an administrator get a Refund button; a cashier does not; nobody logged in does not', (tester) async {
