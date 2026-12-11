@@ -71,15 +71,14 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   if (data.showsSubtotal) {
     bytes.addAll(generator.hr());
     bytes.addAll(
-      _amountRow(generator, 'Subtotal', sale.subtotal.format(currency: currency)),
+      _amountRow(generator, charsPerLine, 'Subtotal', sale.subtotal.format(currency: currency)),
     );
     bytes.addAll(
-      _amountRow(generator, 'Discount', sale.discount.format(currency: currency)),
+      _amountRow(generator, charsPerLine, 'Discount', sale.discount.format(currency: currency)),
     );
   }
   bytes.addAll(
-    _amountRow(
-      generator,
+    _amountRow(generator, charsPerLine,
       'TOTAL',
       sale.total.format(currency: currency),
       bold: true,
@@ -92,27 +91,25 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   if (sale.isRefund) {
     final split = data.refundSplit;
     if (split != null) {
-      bytes.addAll(_amountRow(generator, 'Cash back', split.cash.format(currency: currency)));
-      bytes.addAll(_amountRow(generator, 'M-Pesa back', split.mpesa.format(currency: currency)));
+      bytes.addAll(_amountRow(generator, charsPerLine, 'Cash back', split.cash.format(currency: currency)));
+      bytes.addAll(_amountRow(generator, charsPerLine, 'M-Pesa back', split.mpesa.format(currency: currency)));
     }
   } else if (sale.isSplitPayment) {
     bytes.addAll(
-      _amountRow(generator, 'Cash received', sale.cashReceived!.format(currency: currency)),
+      _amountRow(generator, charsPerLine, 'Cash received', sale.cashReceived!.format(currency: currency)),
     );
     bytes.addAll(
-      _amountRow(generator, 'Paid via M-Pesa', sale.gatewayPortion.format(currency: currency)),
+      _amountRow(generator, charsPerLine, 'Paid via M-Pesa', sale.gatewayPortion.format(currency: currency)),
     );
   } else if (sale.cashReceived != null) {
     bytes.addAll(
-      _amountRow(
-        generator,
+      _amountRow(generator, charsPerLine,
         'Cash received',
         sale.cashReceived!.format(currency: currency),
       ),
     );
     bytes.addAll(
-      _amountRow(
-        generator,
+      _amountRow(generator, charsPerLine,
         sale.cashWasShort ? 'Still owed' : 'Change due',
         sale.changeDueAbs!.format(currency: currency),
       ),
@@ -200,24 +197,26 @@ Future<Uint8List> buildTestTicket(int paperWidthMm) async {
   return Uint8List.fromList(bytes);
 }
 
+/// A label at the left and its amount at the right edge, as one line of exactly [charsPerLine] characters (2.1.8:
+/// columns of the printer's own grid broke "KES 500.00" over two lines once the receipt went back to font A). TOTAL
+/// ([doubleSize]) is printed double size when it fits in half the characters, else just double height.
 List<int> _amountRow(
   Generator generator,
+  int charsPerLine,
   String label,
   String value, {
   bool bold = false,
   bool doubleSize = false,
 }) {
-  final styles = PosStyles(
-    bold: bold,
-    height: doubleSize ? PosTextSize.size2 : PosTextSize.size1,
-    width: doubleSize ? PosTextSize.size2 : PosTextSize.size1,
-  );
-  return generator.row([
-    PosColumn(text: label, width: 7, styles: styles),
-    PosColumn(
-      text: value,
-      width: 5,
-      styles: styles.copyWith(align: PosAlign.right),
+  final wide = doubleSize && label.length + 1 + value.length <= charsPerLine ~/ 2;
+  final width = wide ? charsPerLine ~/ 2 : charsPerLine;
+  final gap = width - label.length - value.length;
+  return generator.text(
+    '$label${' ' * (gap < 1 ? 1 : gap)}$value',
+    styles: PosStyles(
+      bold: bold,
+      height: doubleSize ? PosTextSize.size2 : PosTextSize.size1,
+      width: wide ? PosTextSize.size2 : PosTextSize.size1,
     ),
-  ]);
+  );
 }

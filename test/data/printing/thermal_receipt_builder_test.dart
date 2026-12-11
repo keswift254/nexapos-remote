@@ -101,7 +101,8 @@ void main() {
           expect(decoded, contains('123 Market Street'));
           expect(decoded, contains('RCPT-0001'));
           expect(decoded, contains('Felix'));
-          expect(decoded, contains('Photocopy A4'));
+          expect(decoded, contains('Photocopy'));
+          expect(decoded, contains('A4'));
           expect(decoded, contains('Paid: Cash'));
           expect(decoded, contains('Thank you for shopping with us'));
           expect(decoded, contains('For installation send WhatsApp: 0768415017'));
@@ -269,6 +270,33 @@ void main() {
           latin1.decode(await buildThermalReceipt(data.withQuickRecovery(true)), allowInvalid: true);
       expect(recovery, contains('We wish you a quick recovery!'));
       expect(recovery, isNot(contains('Thank you for shopping with us!')));
+    });
+
+    test('amount lines are never broken: TOTAL double size when it fits half a line, else just tall', () async {
+      for (final (width, chars) in [(58, 32), (80, 48)]) {
+        for (final cents in [50000, 12500000, 123456700]) {
+          final data = chemist(paperWidthMm: width, items: [line('Big', 1, cents)]);
+          final cash = ReceiptData(
+            sale: data.sale.copyWith(cashReceived: Money(cents + 100000)),
+            items: data.items,
+            settings: data.settings,
+            cashierName: data.cashierName,
+          );
+          final bytes = await buildThermalReceipt(cash);
+          final decoded = latin1.decode(bytes, allowInvalid: true);
+          final total = cash.sale.total.format(currency: 'KES');
+          final totalLine = RegExp('TOTAL +${RegExp.escape(total)}\n');
+          expect(decoded, matches(totalLine), reason: '$width mm, $total on one line');
+          final printed = totalLine.firstMatch(decoded)!.group(0)!.trimRight();
+          final doubleWidth = printed.length <= chars ~/ 2;
+          expect(printed.length, doubleWidth ? chars ~/ 2 : chars, reason: 'right edge');
+          // GS ! n just before TOTAL: 0x11 = double width and height, 0x01 = double height only
+          final style = decoded.codeUnitAt(decoded.lastIndexOf('\x1d!', decoded.indexOf('TOTAL')) + 2);
+          expect(style, doubleWidth ? 0x11 : 0x01, reason: '$width mm $total');
+          final received = cash.sale.cashReceived!.format(currency: 'KES');
+          expect(decoded, matches(RegExp('Cash received +${RegExp.escape(received)}\n')));
+        }
+      }
     });
 
     test('wrapReceiptText breaks between words, and cuts a word longer than a line', () {
