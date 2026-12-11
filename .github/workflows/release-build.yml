@@ -197,6 +197,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The windows-latest image 20261207 has no unzip, which subosito/flutter-action needs to unpack Flutter
+      # (2.1.10's first build failed with "unzip: command not found"). Install it when missing; if Chocolatey cannot,
+      # put a small unzip that uses the image's 7-Zip on the PATH instead.
+      - name: Make unzip available
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            choco install unzip -y --no-progress || true
+          fi
+          if ! command -v unzip >/dev/null 2>&1; then
+            shim="$RUNNER_TEMP/unzip-shim"
+            mkdir -p "$shim"
+            cat > "$shim/unzip" <<'SHIM'
+          #!/usr/bin/env bash
+          # unzip -q -o ARCHIVE -d DEST, the only form flutter-action uses
+          archive=""; dest="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -q|-o|-qo|-oq) ;;
+              -d) shift; dest="$1" ;;
+              *) archive="$1" ;;
+            esac
+            shift
+          done
+          exec 7z x -y -bd "-o$dest" "$archive" >/dev/null
+          SHIM
+            chmod +x "$shim/unzip"
+            echo "$shim" >> "$GITHUB_PATH"
+            export PATH="$shim:$PATH"
+          fi
+          command -v unzip
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: "3.47.1"
@@ -267,6 +299,38 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      # The windows-latest image 20261207 has no unzip, which subosito/flutter-action needs to unpack Flutter
+      # (2.1.10's first build failed with "unzip: command not found"). Install it when missing; if Chocolatey cannot,
+      # put a small unzip that uses the image's 7-Zip on the PATH instead.
+      - name: Make unzip available
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            choco install unzip -y --no-progress || true
+          fi
+          if ! command -v unzip >/dev/null 2>&1; then
+            shim="$RUNNER_TEMP/unzip-shim"
+            mkdir -p "$shim"
+            cat > "$shim/unzip" <<'SHIM'
+          #!/usr/bin/env bash
+          # unzip -q -o ARCHIVE -d DEST, the only form flutter-action uses
+          archive=""; dest="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -q|-o|-qo|-oq) ;;
+              -d) shift; dest="$1" ;;
+              *) archive="$1" ;;
+            esac
+            shift
+          done
+          exec 7z x -y -bd "-o$dest" "$archive" >/dev/null
+          SHIM
+            chmod +x "$shim/unzip"
+            echo "$shim" >> "$GITHUB_PATH"
+            export PATH="$shim:$PATH"
+          fi
+          command -v unzip
 
       - uses: subosito/flutter-action@v2
         with:
