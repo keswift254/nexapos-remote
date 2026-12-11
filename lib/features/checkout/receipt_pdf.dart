@@ -3,15 +3,14 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../../domain/entities/sale_item.dart';
 import 'receipt_screen.dart';
 
 import 'package:image/image.dart' as img;
 
 import '../../data/printing/receipt_branding.dart';
 
-/// The PDF receipt's writing size (was 9 until 2.1.5: a little smaller, so more fits on a line).
-const receiptPdfFontSize = 8.0;
+/// The PDF receipt's writing size (9 until 2.1.5, then 8; back to 9 in 2.1.8: 8 was too small, owner 2026-12-11).
+const receiptPdfFontSize = 9.0;
 
 /// Mirrors the on-screen receipt layout (receipt_screen.dart's
 /// _ReceiptBody) using the pdf package's own widget tree - a separate
@@ -32,6 +31,14 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
   // on first use, which defeats the point on an offline-first POS.
   final font = pw.Font.courier();
   final fontBold = pw.Font.courierBold();
+  pw.Widget cell(String text, {bool bold = false, bool number = false}) => pw.Padding(
+        padding: pw.EdgeInsets.only(left: number ? 4 : 0, bottom: 1),
+        child: pw.Text(
+          text,
+          textAlign: number ? pw.TextAlign.right : pw.TextAlign.left,
+          style: bold ? pw.TextStyle(font: fontBold) : null,
+        ),
+      );
   pw.Widget solidDivider() => pw.Padding(
     padding: const pw.EdgeInsets.symmetric(vertical: 3),
     child: pw.Divider(thickness: 1.4),
@@ -63,7 +70,7 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
             for (final line in data.settings.receiptHeaderLines) pw.Text(line, textAlign: pw.TextAlign.center),
             solidDivider(),
             pw.Text('Receipt #: ${sale.saleNumber}'),
-            pw.Text(data.dateAndPersonLine),
+            pw.Text(data.dateLine),
             if (sale.isRefund) ...[
               if (data.originalSaleNumber != null) pw.Text('Refund of: ${data.originalSaleNumber}'),
               if ((sale.refundReason ?? '').isNotEmpty) pw.Text('Reason: ${sale.refundReason}'),
@@ -73,21 +80,30 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
               pw.Text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'),
             ],
             solidDivider(),
-            for (final item in data.items) ...[
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Expanded(
-                    child: pw.Text(
-                      '${item.receiptName(mixed: mixesRetailAndWholesale(data.items))}      ${item.quantity} x ${item.unitPrice.format(currency: data.settings.currency)}',
-                    ),
-                  ),
-                  pw.Text(
-                    item.lineTotal.format(currency: data.settings.currency),
-                  ),
-                ],
-              ),
-            ],
+            // Name / Qty / Price / Amount over the items (owner, 2026-12-11)
+            pw.Table(
+              columnWidths: const {
+                0: pw.FlexColumnWidth(),
+                1: pw.IntrinsicColumnWidth(),
+                2: pw.IntrinsicColumnWidth(),
+                3: pw.IntrinsicColumnWidth(),
+              },
+              children: [
+                pw.TableRow(children: [
+                  cell(ReceiptData.itemColumnLabels.name, bold: true),
+                  cell(ReceiptData.itemColumnLabels.qty, bold: true, number: true),
+                  cell(ReceiptData.itemColumnLabels.price, bold: true, number: true),
+                  cell(ReceiptData.itemColumnLabels.amount, bold: true, number: true),
+                ]),
+                for (final row in data.itemRows)
+                  pw.TableRow(children: [
+                    cell(row.name),
+                    cell(row.qty, number: true),
+                    cell(row.price, number: true),
+                    cell(row.amount, number: true),
+                  ]),
+              ],
+            ),
             pw.SizedBox(height: 3),
             if (data.showsSubtotal) ...[
               _amountRow(
@@ -137,6 +153,7 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
                 font,
               ),
             ],
+            pw.Text(data.servedByLine),
             if (data.saleTypeLine case final line?) pw.Text(line),
             if (data.statusLine case final line?) pw.Text(line),
             if (!sale.isRefund) ...[
@@ -149,10 +166,12 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
             ],
             solidDivider(),
             pw.Text(
-              'Thank you for shopping with us!',
+              data.closingLine,
               textAlign: pw.TextAlign.center,
             ),
             pw.Text(supportFooter, textAlign: pw.TextAlign.center),
+            // straight under the WhatsApp line (owner, 2026-12-11)
+            pw.Text(poweredByLine, textAlign: pw.TextAlign.center, style: pw.TextStyle(font: font, fontSize: 7)),
             if ((data.settings.receiptFooter ?? '').isNotEmpty) ...[
               pw.SizedBox(height: 4),
               pw.Text(
@@ -165,8 +184,6 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
             pw.Image(
               pw.MemoryImage(img.encodePng(receiptBarcode(sale.saleNumber))),
             ),
-            // at the very bottom, after the barcode (owner, 2026-12-07)
-            pw.Text(poweredByLine, textAlign: pw.TextAlign.center, style: pw.TextStyle(font: font, fontSize: 7)),
           ],
         ),
       ),

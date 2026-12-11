@@ -33,7 +33,7 @@ final releaseSigningKeysProvider = Provider<List<String>>(
 /// releaseSigningText() in generator.js and the order in sign-release.html.
 String releaseSigningText(LatestVersionInfo info) {
   String v(String? value) => (value ?? '').trim();
-  return [
+  final lines = [
     'NexaPOS release v1',
     'version=${v(info.version)}',
     'windows_installer_url=${v(info.windowsInstallerUrl)}',
@@ -51,7 +51,8 @@ String releaseSigningText(LatestVersionInfo info) {
     'windows_legacy_installer_patch_sha256=${v(info.windowsLegacyInstallerPatchSha256).toLowerCase()}',
     'patch_applier_url=${v(info.patchApplierUrl)}',
     'patch_applier_sha256=${v(info.patchApplierSha256).toLowerCase()}',
-  ].join('\n') + '\n';
+  ];
+  return '${lines.join('\n')}\n';
 }
 
 /// True only when [info] carries a signature, by one of

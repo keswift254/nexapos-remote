@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 
-import '../../domain/entities/sale_item.dart';
 import '../../features/checkout/receipt_screen.dart' show ReceiptData;
 import 'receipt_branding.dart';
 
@@ -19,10 +18,11 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   final sale = data.sale;
   final currency = data.settings.currency;
   final bytes = <int>[];
-  // The printer's smaller font: 42 characters to a line on 58 mm paper instead of 32 (64 instead of 48 on 80 mm), so
-  // the receipt uses the paper's width and is shorter (owner, 2026-12-07: "utilize as much space as possible even
-  // reduce the font a bit").
-  bytes.addAll(generator.setGlobalFont(PosFontType.fontB));
+  // The printer's normal font A: 32 characters to a line on 58 mm paper, 48 on 80 mm. Font B (2.1.2 - 2.1.7, owner
+  // 2026-12-07) printed too small and cramped (owner, 2026-12-11). Set on every receipt: a printer keeps the font a
+  // receipt chose until it is switched off, and older NexaPOS receipts chose font B.
+  bytes.addAll(generator.setGlobalFont(PosFontType.fontA));
+  final charsPerLine = paperSize == PaperSize.mm58 ? 32 : 48;
 
   bytes.addAll(
     generator.text(
@@ -48,7 +48,7 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   }
   bytes.addAll(generator.hr());
   bytes.addAll(generator.text('Receipt #: ${sale.saleNumber}'));
-  bytes.addAll(generator.text(data.dateAndPersonLine));
+  bytes.addAll(generator.text(data.dateLine));
   if (sale.isRefund) {
     if (data.originalSaleNumber != null) bytes.addAll(generator.text('Refund of: ${data.originalSaleNumber}'));
     if ((sale.refundReason ?? '').isNotEmpty) bytes.addAll(generator.text('Reason: ${sale.refundReason}'));
@@ -59,21 +59,13 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   }
   bytes.addAll(generator.hr());
 
-  for (final item in data.items) {
-    bytes.addAll(
-      generator.row([
-        PosColumn(
-          text:
-              '${item.receiptName(mixed: mixesRetailAndWholesale(data.items))}  ${item.quantity} x ${item.unitPrice.format(currency: currency)}',
-          width: 7,
-        ),
-        PosColumn(
-          text: item.lineTotal.format(currency: currency),
-          width: 5,
-          styles: const PosStyles(align: PosAlign.right),
-        ),
-      ]),
-    );
+  // Name / Qty / Price / Amount over the items (owner, 2026-12-11)
+  final table = data.itemTable(charsPerLine);
+  for (final line in table.header) {
+    bytes.addAll(generator.text(line, styles: const PosStyles(bold: true)));
+  }
+  for (final line in table.lines) {
+    bytes.addAll(generator.text(line));
   }
   // no line between the items and the total (owner, 2026-12-10): the double-size TOTAL stands out on its own
   if (data.showsSubtotal) {
@@ -126,6 +118,7 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
       ),
     );
   }
+  bytes.addAll(generator.text(data.servedByLine));
   final saleTypeLine = data.saleTypeLine;
   if (saleTypeLine != null) bytes.addAll(generator.text(saleTypeLine));
   final statusLine = data.statusLine;
@@ -143,7 +136,7 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   bytes.addAll(generator.hr());
   bytes.addAll(
     generator.text(
-      'Thank you for shopping with us!',
+      data.closingLine,
       styles: const PosStyles(align: PosAlign.center),
     ),
   );
@@ -153,6 +146,8 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
       styles: const PosStyles(align: PosAlign.center),
     ),
   );
+  // straight under the WhatsApp line (owner, 2026-12-11; it was under the barcode from 2026-12-07)
+  bytes.addAll(generator.text(poweredByLine, styles: const PosStyles(align: PosAlign.center)));
 
   if ((data.settings.receiptFooter ?? '').isNotEmpty) {
     bytes.addAll(
@@ -164,8 +159,6 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   }
 
   bytes.addAll(generator.imageRaster(receiptBarcode(sale.saleNumber)));
-  // at the very bottom, after the barcode (owner, 2026-12-07: it used to be under the shop's name)
-  bytes.addAll(generator.text(poweredByLine, styles: const PosStyles(align: PosAlign.center)));
   bytes.addAll(generator.feed(2));
   bytes.addAll(generator.cut());
   return Uint8List.fromList(bytes);

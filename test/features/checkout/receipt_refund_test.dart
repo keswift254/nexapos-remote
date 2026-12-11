@@ -113,10 +113,14 @@ void main() {
       expect(find.text('REFUND'), findsOneWidget);
       expect(find.text('Refund of: SALE-1'), findsOneWidget);
       expect(find.text('Reason: Wrong goods'), findsOneWidget);
-      expect(find.textContaining('| Refunded by Otieno'), findsOneWidget);
+      expect(find.textContaining('Refunded by: Otieno'), findsOneWidget);
       expect(find.textContaining('| Otieno'), findsNothing);
       expect(find.text('Paid back: Cash'), findsOneWidget);
-      expect(find.textContaining('-2 x KES 100.00'), findsOneWidget);
+      // the items table (2.1.8): Qty -2, Price 100.00, Amount -200.00
+      final items = find.byKey(const Key('receipt-items'));
+      expect(find.descendant(of: items, matching: find.text('-2')), findsOneWidget);
+      expect(find.descendant(of: items, matching: find.text('100.00')), findsOneWidget);
+      expect(find.descendant(of: items, matching: find.text('-200.00')), findsOneWidget);
       expect(find.text('-KES 200.00'), findsWidgets);
       expect(find.text('-KES 180.00'), findsOneWidget, reason: 'the total, after the discount share');
     });
@@ -155,7 +159,7 @@ void main() {
 
     testWidgets('an ordinary sale: the compact receipt (owner, 2026-12-10)', (tester) async {
       await _show(tester, saleData());
-      expect(find.textContaining('| Wanjiru'), findsOneWidget, reason: 'date and cashier on one line');
+      expect(find.textContaining('Served by: Wanjiru'), findsOneWidget, reason: 'who served, under the payment (2.1.8)');
       expect(find.textContaining('Date:'), findsNothing);
       expect(find.textContaining('Status:'), findsNothing, reason: 'a paid sale needs no status');
       expect(find.textContaining('Sale type:'), findsNothing, reason: 'retail is the usual');

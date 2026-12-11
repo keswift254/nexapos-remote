@@ -96,7 +96,7 @@ void main() {
       expect(decoded, contains('RFND-0001'));
       expect(decoded, contains('Refund of: SALE-0001'));
       expect(decoded, contains('Reason: Wrong goods'));
-      expect(decoded, contains('| Refunded by Otieno'));
+      expect(decoded, contains('Refunded by: Otieno'));
       expect(decoded, isNot(contains('Cashier:')));
       expect(decoded, contains('Paid back: Cash'));
       expect(decoded, contains('-KES 200.00'), reason: 'the subtotal');
@@ -121,7 +121,7 @@ void main() {
       final plain = latin1.decode(await buildThermalReceipt(saleData()), allowInvalid: true);
       expect(plain, isNot(contains('Refunded:')));
       expect(plain, isNot(contains('REFUND')));
-      expect(plain, contains('| Wanjiru'));
+      expect(plain, contains('Served by: Wanjiru'));
     });
   });
 

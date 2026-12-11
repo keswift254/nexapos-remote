@@ -70,7 +70,9 @@ void main() {
       for (final gone in ['Subtotal', 'Discount', 'Sale type:', 'Status:', 'Date:', 'Cashier:']) {
         expect(decoded, isNot(contains(gone)), reason: gone);
       }
-      expect(decoded, contains('23 Aug 2026 10:30 | Felix'));
+      expect(decoded, contains('23 Aug 2026 10:30'));
+      expect(decoded, isNot(contains('| Felix')), reason: 'the name moved to Served by (2.1.8)');
+      expect(decoded, contains('Served by: Felix'));
 
       final other = ReceiptData(
         sale: plain.sale.copyWith(
@@ -111,7 +113,7 @@ void main() {
       );
     }
 
-    test('2.1.5: the small font, the P.O. Box, Tel, email and payment details, and Powered by at the very bottom',
+    test('2.1.5: the P.O. Box, Tel, email and payment details; 2.1.8: Powered by straight under the WhatsApp line',
         () async {
       final data = buildData(paperWidthMm: 58);
       final bytes = await buildThermalReceipt(ReceiptData(
@@ -128,14 +130,25 @@ void main() {
       ));
       final decoded = latin1.decode(bytes, allowInvalid: true);
 
-      expect(decoded, contains('M'), reason: 'the printer is switched to its smaller font B');
+      // 2.1.8 (owner, 2026-12-11): back to the normal font A - ESC M 0 - and never font B (ESC M 1)
+      bool hasFontCommand(int n) {
+        for (var i = 0; i + 2 < bytes.length; i++) {
+          if (bytes[i] == 0x1b && bytes[i + 1] == 0x4d && bytes[i + 2] == n) return true;
+        }
+        return false;
+      }
+      expect(hasFontCommand(0), isTrue, reason: 'font A is chosen on every receipt (a printer keeps an older receipt\'s font B)');
+      expect(hasFontCommand(1), isFalse, reason: 'no font B');
       expect(decoded, contains('P.O. Box 123-00100 Nairobi'));
       expect(decoded, contains('Tel: 0700000000'));
       expect(decoded, contains('Email: shop@example.com'));
       expect(decoded, contains('Paybill: 522522  Acc: 1234567'));
       final poweredBy = decoded.indexOf('Powered by NEXAPOS');
-      expect(poweredBy, greaterThan(decoded.indexOf('For installation send WhatsApp')), reason: 'at the bottom, not the top');
-      expect(poweredBy, greaterThan(decoded.lastIndexOf('v0')), reason: 'after the barcode');
+      final whatsApp = decoded.indexOf('For installation send WhatsApp');
+      expect(poweredBy, greaterThan(whatsApp), reason: 'under the WhatsApp line');
+      expect(decoded.substring(whatsApp, poweredBy), isNot(contains('Thank you')),
+          reason: 'the shop\'s own footer comes after it, not in between (2.1.8, owner 2026-12-11)');
+      expect(poweredBy, lessThan(decoded.lastIndexOf('\x1dv0')), reason: 'above the barcode now (GS v 0 = the barcode image)');
       expect(decoded.indexOf('Powered by NEXAPOS'), decoded.lastIndexOf('Powered by NEXAPOS'), reason: 'once');
     });
 
@@ -173,6 +186,95 @@ void main() {
       expect(decoded, isNot(contains('(Manual)')));
       final cash = latin1.decode(await buildThermalReceipt(data), allowInvalid: true);
       expect(cash, isNot(contains('Reference:')), reason: 'no reference line on other sales');
+    });
+  });
+
+  group('2.1.8 receipt (owner, 2026-12-11)', () {
+    ReceiptData chemist({required int paperWidthMm, required List<SaleItem> items}) {
+      final base = buildData(paperWidthMm: paperWidthMm);
+      final total = Money(items.fold(0, (sum, i) => sum + i.lineTotal.cents));
+      return ReceiptData(
+        sale: base.sale.copyWith(subtotal: total, total: total),
+        items: items,
+        settings: base.settings.copyWith(chemistFeatures: true),
+        cashierName: 'Wilson',
+      );
+    }
+
+    SaleItem line(String name, int quantity, int priceCents) => SaleItem(
+          id: 'i-$name',
+          saleId: 'sale-1',
+          itemName: name,
+          quantity: quantity,
+          unitPrice: Money(priceCents),
+          costPrice: const Money(0),
+          lineTotal: Money(priceCents * quantity),
+        );
+
+    test('Name / Qty / Price / Amount over the items, numbers lined up, on 58 mm and 80 mm', () async {
+      for (final (width, chars) in [(58, 32), (80, 48)]) {
+        final data = chemist(paperWidthMm: width, items: [
+          line('cephlexin', 20, 1000),
+          line('Ulgicid Susp 200ml (Pineapple Flavour)', 1, 39000),
+          line('Big Order', 100, 125000),
+        ]);
+        final table = data.itemTable(chars);
+        final all = [...table.header, ...table.lines];
+        for (final l in all) {
+          expect(l.length, lessThanOrEqualTo(chars), reason: '"$l" fits a $width mm line');
+        }
+        expect(table.header.join(' '), allOf(contains('Name'), contains('Qty'), contains('Price'), contains('Amount')));
+        // cephlexin: beside its numbers on 80 mm; on 58 mm the 125,000.00 order leaves its column too narrow, so it
+        // gets its own line with the numbers under it - never cut
+        expect(table.lines.first, width == 80 ? startsWith('cephlexin ') : equals('cephlexin'));
+        final numbers = table.lines.firstWhere((l) => l.endsWith(' 200.00'));
+        expect(numbers, contains(' 20 '));
+        expect(numbers, contains(' 10.00 '));
+        // the long name: whole words, nothing cut, its numbers on the line after it
+        final words = table.lines.join(' ').split(RegExp(r'\s+'));
+        for (final w in ['Ulgicid', 'Susp', '200ml', '(Pineapple', 'Flavour)']) {
+          expect(words, contains(w));
+        }
+        expect(table.lines.any((l) => l.endsWith('125,000.00')), isTrue);
+        // every amount ends at the right edge, the same column as the Amount label
+        expect(table.header.last.length, chars);
+        for (final l in table.lines.where((l) => l.endsWith('.00'))) {
+          expect(l.length, chars);
+        }
+        final decoded = latin1.decode(await buildThermalReceipt(data), allowInvalid: true);
+        for (final l in all) {
+          expect(decoded, contains(l));
+        }
+      }
+    });
+
+    test('a very narrow line puts each name on its own line with the numbers under it', () {
+      final data = chemist(paperWidthMm: 58, items: [line('Panadol Extra', 1000, 9900)]);
+      final table = data.itemTable(24);
+      expect(table.header, ['Name', '   Qty Price    Amount'.padLeft(24)]);
+      expect(table.lines.first, 'Panadol Extra');
+      expect(table.lines[1], endsWith('99,000.00'));
+      expect(table.lines[1].trim(), startsWith('1000'));
+      for (final l in [...table.header, ...table.lines]) {
+        expect(l.length, lessThanOrEqualTo(24));
+      }
+    });
+
+    test('Served by under the payment, and the closing line follows the tick box', () async {
+      final data = chemist(paperWidthMm: 58, items: [line('cephlexin', 20, 1000)]);
+      final thanks = latin1.decode(await buildThermalReceipt(data), allowInvalid: true);
+      expect(thanks, contains('Thank you for shopping with us!'));
+      expect(thanks.indexOf('Served by: Wilson'), greaterThan(thanks.indexOf('Paid: Cash')));
+      final recovery =
+          latin1.decode(await buildThermalReceipt(data.withQuickRecovery(true)), allowInvalid: true);
+      expect(recovery, contains('We wish you a quick recovery!'));
+      expect(recovery, isNot(contains('Thank you for shopping with us!')));
+    });
+
+    test('wrapReceiptText breaks between words, and cuts a word longer than a line', () {
+      expect(wrapReceiptText('Ulgicid Susp 200ml', 8), ['Ulgicid', 'Susp', '200ml']);
+      expect(wrapReceiptText('Amoxicillin', 5), ['Amoxi', 'cilli', 'n']);
+      expect(wrapReceiptText('', 5), ['']);
     });
   });
 
