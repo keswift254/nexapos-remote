@@ -398,23 +398,26 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       ),
     );
     // Chemist features: medicines expiring soon (or expired) - an alert on the dashboard and a count on the button.
-    final expiryAlert = canManageInventory ? ref.watch(expiryAlertProvider).value : null;
+    // Cashiers see Expiring Soon too (owner, 2026-12-11) - only the list, without Write off.
+    final expiryAlert = ref.watch(expiryAlertProvider).value;
     final managementButtons = <Widget>[
-      FilledButton.tonalIcon(
-        onPressed: () => context.push('/products'),
-        icon: const Icon(Icons.inventory_2),
-        label: const Text('Inventory'),
-      ),
-      FilledButton.tonalIcon(
-        onPressed: () => context.push('/categories'),
-        icon: const Icon(Icons.category),
-        label: const Text('Categories'),
-      ),
-      FilledButton.tonalIcon(
-        onPressed: () => context.push('/expenses'),
-        icon: const Icon(Icons.receipt_long),
-        label: const Text('Expenses'),
-      ),
+      if (canManageInventory) ...[
+        FilledButton.tonalIcon(
+          onPressed: () => context.push('/products'),
+          icon: const Icon(Icons.inventory_2),
+          label: const Text('Inventory'),
+        ),
+        FilledButton.tonalIcon(
+          onPressed: () => context.push('/categories'),
+          icon: const Icon(Icons.category),
+          label: const Text('Categories'),
+        ),
+        FilledButton.tonalIcon(
+          onPressed: () => context.push('/expenses'),
+          icon: const Icon(Icons.receipt_long),
+          label: const Text('Expenses'),
+        ),
+      ],
       // Chemist features: the batches that have expired or expire soon (only when the shop has them on). The count on the
       // button is the only alert - the dashboard banner was taken away in 2.1.7 (owner, 2026-12-10); hovering (or a long
       // press) says what the count is.
@@ -557,7 +560,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                             children: [
                               newSaleButton,
                               const SizedBox(width: 24),
-                              if (canManageInventory)
+                              if (managementButtons.isNotEmpty)
                                 Expanded(
                                   child: Wrap(
                                     alignment: WrapAlignment.end,
@@ -572,7 +575,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               newSaleButton,
-                              if (canManageInventory) ...[
+                              if (managementButtons.isNotEmpty) ...[
                                 const SizedBox(height: 12),
                                 Wrap(
                                   alignment: WrapAlignment.center,

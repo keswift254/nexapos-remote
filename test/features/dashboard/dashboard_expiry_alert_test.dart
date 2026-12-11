@@ -82,9 +82,20 @@ void main() {
     expect(find.byKey(const Key('dashboard-expiring-soon')), findsNothing);
   });
 
-  testWidgets('a cashier (who cannot open Expiring Soon) gets no alert', (tester) async {
-    await pump(tester, alert: const ExpiryAlert(expired: 2, expiringSoon: 0, withinDays: 90), role: UserRole.cashier);
+  testWidgets('a cashier sees Expiring Soon with its count (owner, 2026-12-11), but no stock buttons', (tester) async {
+    await pump(tester, alert: const ExpiryAlert(expired: 2, expiringSoon: 1, withinDays: 90), role: UserRole.cashier);
     expect(find.byKey(const Key('dashboard-expiry-alert')), findsNothing);
+    expect(find.byKey(const Key('dashboard-expiring-soon')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('dashboard-expiring-soon-count')), matching: find.text('3')),
+        findsOneWidget);
+    expect(find.text('Inventory'), findsNothing);
+    expect(find.text('Categories'), findsNothing);
+    expect(find.text('Expenses'), findsNothing);
+  });
+
+  testWidgets('a cashier with Chemist features off has no Expiring Soon either', (tester) async {
+    await pump(tester, alert: null, role: UserRole.cashier);
+    expect(find.byKey(const Key('dashboard-expiring-soon')), findsNothing);
   });
 
   test('the alert wording', () {

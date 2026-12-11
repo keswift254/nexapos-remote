@@ -237,6 +237,27 @@ void main() {
       expect((await stored(tester, amoxil)).stockQty, 30);
       expect(find.textContaining('expired 11-2026'), findsNothing);
     });
+
+    testWidgets('a cashier sees the same list but cannot write stock off (owner, 2026-12-11)', (tester) async {
+      await setUpShop(tester, chemistOn: true);
+      final amoxil = await seed(tester, 'Amoxil');
+      await receive(tester, amoxil, 30, batch: 'OLD-1', expiry: '2026-11-30'); // expired
+      await receive(tester, amoxil, 20, batch: 'NEW-2', expiry: '2027-01-15'); // within 90 days
+      final cashier = User(
+          id: owner.id, role: UserRole.cashier, name: 'Cashier', username: 'cashier', passwordHash: '', status: 'active');
+      container = ProviderContainer(overrides: [
+        sessionProvider.overrideWith(() => _Session(cashier)),
+        appDatabaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(_Clock()),
+      ]);
+      addTearDown(container.dispose);
+      await show(tester, const ExpiringSoonScreen());
+
+      expect(find.textContaining('expired 11-2026'), findsOneWidget);
+      expect(find.textContaining('expires 01-2027'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Write off'), findsNothing);
+      expect((await stored(tester, amoxil)).stockQty, 50);
+    });
   });
 
   group('product form', () {

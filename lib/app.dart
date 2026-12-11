@@ -156,7 +156,6 @@ Future<String?> _redirectOrThrow(Ref ref, String location) async {
   const inventoryRoles = {UserRole.admin, UserRole.manager};
   if ((location == '/categories' ||
           location == '/products' ||
-          location == '/expiring-soon' ||
           location == '/expenses' ||
           location.startsWith('/refund/')) &&
       !inventoryRoles.contains(user.role)) {
