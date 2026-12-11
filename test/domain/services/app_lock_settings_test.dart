@@ -24,6 +24,18 @@ void main() {
     },
   );
 
+  test('Never is a supported choice and survives a restart', () async {
+    final first = ProviderContainer();
+    await first.read(appLockSettingsProvider.notifier).setMinutes(appLockNever);
+    expect(first.read(appLockSettingsProvider), appLockNever);
+    first.dispose();
+
+    final restored = ProviderContainer();
+    await restored.read(appLockSettingsProvider.notifier).restore();
+    expect(restored.read(appLockSettingsProvider), appLockNever);
+    restored.dispose();
+  });
+
   test('unsupported lock durations are rejected', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);

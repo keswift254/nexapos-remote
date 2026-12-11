@@ -75,6 +75,10 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
               DropdownMenuItem(value: 1, child: Text('1 minute')),
               DropdownMenuItem(value: 5, child: Text('5 minutes')),
               DropdownMenuItem(value: 30, child: Text('30 minutes')),
+              DropdownMenuItem(
+                value: appLockNever,
+                child: Text('Never (only when closed or signed out)'),
+              ),
             ],
             onChanged: (value) {
               if (value != null) {
@@ -82,6 +86,16 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
               }
             },
           ),
+          if (lockMinutes == appLockNever)
+            Padding(
+              key: const Key('app-lock-never-note'),
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'NexaPOS stays open until it is closed or you sign out. '
+                'Anyone at this device can use it while it is open.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           const SizedBox(height: 24),
           Text('Quick sign in', style: Theme.of(context).textTheme.titleMedium),
           FutureBuilder<bool>(

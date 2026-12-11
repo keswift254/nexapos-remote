@@ -618,7 +618,9 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
     final lastActivity = _lastActivity;
     if (lastActivity == null) return;
     final minutes = ref.read(appLockSettingsProvider);
-    if (minutes == 0) return;
+    // 0 locks on leaving the app (didChangeAppLifecycleState), appLockNever
+    // not at all: neither has an idle timer.
+    if (minutes <= 0) return;
     if (ref.read(clockProvider).now().difference(lastActivity) >=
         Duration(minutes: minutes)) {
       ref.read(sessionProvider.notifier).logout();
