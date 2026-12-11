@@ -28,7 +28,12 @@ SetupIconFile=..\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\nexapos.ico
 Compression=lzma2
 SolidCompression=yes
-CloseApplications=yes
+; Setup closes NexaPOS itself ([Code] below), not through Windows' Restart
+; Manager: with the in-app update's /CLOSEAPPLICATIONS the Restart Manager gives
+; up ("Abort") whenever a NexaPOS was opened again meanwhile. The filter matches
+; no file, so it never takes part, even when /CLOSEAPPLICATIONS is passed.
+CloseApplications=no
+CloseApplicationsFilter=*.nexapos-not-checked
 RestartApplications=no
 WizardStyle=modern
 
@@ -124,18 +129,44 @@ begin
   Result := True;
 end;
 
-// Ends every running NexaPOS. True when one was running.
-function StopRunningNexaPOS: Boolean;
+// Runs taskkill for NexaPOS; returns its exit code: 0 = found and told to
+// close (or ended), 128 = none running, anything else = could not be closed.
+function TaskKillNexaPOS(const Options: String): Integer;
 var
-  ResultCode: Integer;
+  Code: Integer;
 begin
-  // taskkill exits with 0 when it ended something, 128 when nothing ran.
-  Result := Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM {#AppExeName}', '',
-    SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+  if Exec(ExpandConstant('{sys}\taskkill.exe'), Options + ' /IM {#AppExeName}', '',
+      SW_HIDE, ewWaitUntilTerminated, Code) then
+    Result := Code
+  else
+    Result := -1;
+end;
+
+// Ends every running NexaPOS. True when one was running. Gracefully first
+// (like clicking X, for a NexaPOS left open during a manual install), then by force.
+function StopRunningNexaPOS(Gracefully: Boolean): Boolean;
+var
+  Code, Waited: Integer;
+begin
+  Result := False;
+  if Gracefully then
+  begin
+    Waited := 0;
+    Code := TaskKillNexaPOS('');
+    while (Code <> 128) and (Waited < 5000) do
+    begin
+      Result := True;
+      Sleep(250);
+      Waited := Waited + 250;
+      Code := TaskKillNexaPOS('');
+    end;
+  end;
+  if TaskKillNexaPOS('/F /T') = 0 then
+    Result := True;
   if Result then
   begin
     Log('Closed a NexaPOS that was running during the update.');
-    Sleep(500);
+    Sleep(300);
   end;
 end;
 
@@ -168,7 +199,7 @@ begin
   UpdateSignal := CreateMutexW(0, False, UpdateInProgressName);
   if UpdateSignal = 0 then
     Log('Could not raise the update-in-progress signal.');
-  StopRunningNexaPOS;
+  StopRunningNexaPOS(True);
   DeleteOldCopies(ExpandConstant('{app}'));
 end;
 
@@ -178,7 +209,11 @@ var
   Target, Aside: String;
   Attempt, N: Integer;
 begin
-  Target := ExpandConstant(CurrentFileName);
+  try
+    Target := ExpandConstant(CurrentFileName);
+  except
+    Exit; // not copying a file (e.g. a temporary extraction)
+  end;
   if not FileExists(Target) then
     Exit;
   for Attempt := 1 to 40 do
@@ -200,7 +235,7 @@ begin
       Exit;
     end;
     Log(Format('Could not move %s aside (attempt %d); closing NexaPOS.', [Target, Attempt]));
-    StopRunningNexaPOS;
+    StopRunningNexaPOS(False);
     Sleep(250);
   end;
   Log('Could not move ' + Target + ' aside; Setup will try to replace it in place.');
@@ -215,7 +250,7 @@ begin
     Exit;
   UpdateEnded := True;
   // No copy may keep running the old code against the new files.
-  StopRunningNexaPOS;
+  StopRunningNexaPOS(False);
   for I := 0 to MovedTo.Count - 1 do
     if not DeleteFile(MovedTo[I]) then
       Log('Old copy still in use, the next update deletes it: ' + MovedTo[I]);
