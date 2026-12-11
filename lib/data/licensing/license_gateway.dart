@@ -8,7 +8,10 @@ const licenseServerBaseUrl = 'https://license.nexapos.cc/index.php';
 
 class LicenseException implements Exception {
   final String message;
-  const LicenseException(this.message);
+
+  /// The HTTP status the server answered with, when it answered at all.
+  final int? statusCode;
+  const LicenseException(this.message, {this.statusCode});
 
   @override
   String toString() => message;
@@ -352,6 +355,54 @@ class LicenseGateway {
     );
   }
 
+  /// Before paying (2.1.8): emails a 4-digit code to [email], so the receipt and the license go to an address the
+  /// customer really reads. Answers [EmailCodeReply.confirmed] without mailing when nothing needs checking.
+  Future<EmailCodeReply> sendCheckoutEmailCode({
+    required String baseUrl,
+    required String deviceId,
+    required String email,
+  }) async {
+    final Map<String, dynamic> response;
+    try {
+      response = await _call(
+        'POST',
+        'checkout_email_code',
+        baseUrl,
+        body: {'device_id': deviceId, 'email': email},
+      );
+    } on LicenseException catch (e) {
+      // A server that has not been updated yet does not know the step - and does not ask for it at checkout_start
+      // either, so paying goes on exactly as before 2.1.8.
+      if (e.statusCode == 404) return const EmailCodeReply(confirmed: true);
+      rethrow;
+    }
+    if (response['success'] != true) {
+      throw LicenseException(platformResponseMessage(response, 'Could not send the code.'));
+    }
+    return EmailCodeReply(
+      confirmed: response['confirmed'] == true,
+      message: (response['message'] as String? ?? '').trim(),
+    );
+  }
+
+  /// Checks the 4-digit code the customer typed. Throws [LicenseException] in the server's words when it is wrong.
+  Future<void> verifyCheckoutEmailCode({
+    required String baseUrl,
+    required String deviceId,
+    required String email,
+    required String code,
+  }) async {
+    final response = await _call(
+      'POST',
+      'checkout_email_verify',
+      baseUrl,
+      body: {'device_id': deviceId, 'email': email, 'code': code},
+    );
+    if (response['success'] != true || response['confirmed'] != true) {
+      throw LicenseException(platformResponseMessage(response, 'That code is not right.'));
+    }
+  }
+
   /// Has this purchase been paid for? Once it has, the license key comes back
   /// here (the same key every time it is asked).
   Future<PurchaseStatus> checkoutStatus({
@@ -477,7 +528,18 @@ class LicenseGateway {
     } on PaystackOfflineException {
       throw const LicenseOfflineException();
     } on PaystackException catch (e) {
-      throw LicenseException(e.message);
+      throw LicenseException(e.message, statusCode: e.statusCode);
     }
   }
+}
+
+/// The answer to "email me a code" before paying (2.1.8).
+class EmailCodeReply {
+  /// True when no code is needed: this email was confirmed on this device in the last day, or the server does not ask
+  /// for codes yet (a server from before 2.1.8, which answers "Unknown action.").
+  final bool confirmed;
+
+  /// The server's own words ("We sent a 4-digit code to ...").
+  final String message;
+  const EmailCodeReply({required this.confirmed, this.message = ''});
 }

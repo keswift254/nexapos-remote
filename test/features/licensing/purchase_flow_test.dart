@@ -119,12 +119,25 @@ void main() {
     }
   }
 
-  /// Taps a plan, gives an email, and lets the checkout start.
+  /// In the open email box: gives [email], and (2.1.8) the emailed 4-digit code when one is asked for.
+  Future<void> giveEmail(WidgetTester tester, String email) async {
+    await tester.enterText(find.byKey(const Key('purchase-email')), email);
+    await tester.tap(find.byKey(const Key('purchase-continue')));
+    await tester.pump();
+    await tester.pump();
+    if (find.byKey(const Key('purchase-email-code')).evaluate().isNotEmpty) {
+      await tester.enterText(find.byKey(const Key('purchase-email-code')), server.emailCode);
+      await tester.tap(find.byKey(const Key('purchase-confirm-code')));
+      await tester.pump();
+      await tester.pump();
+    }
+  }
+
+  /// Taps a plan, gives an email (and its code), and lets the checkout start.
   Future<void> buy(WidgetTester tester, String planId, {String email = 'buyer@example.com'}) async {
     await tester.tap(find.byKey(Key('pay-$planId')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('purchase-email')), email);
-    await tester.tap(find.byKey(const Key('purchase-continue')));
+    await giveEmail(tester, email);
     await pass(tester, const Duration(seconds: 1));
   }
 
@@ -332,6 +345,179 @@ void main() {
     });
   });
 
+  group('confirm your email before paying (2.1.8)', () {
+    Future<void> openEmailBox(WidgetTester tester, {Size size = const Size(1000, 3000)}) async {
+      await openScreen(tester, size: size);
+      await tester.tap(find.byKey(const Key('pay-m6')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> sendCode(WidgetTester tester, String email) async {
+      await tester.enterText(find.byKey(const Key('purchase-email')), email);
+      await tester.tap(find.byKey(const Key('purchase-continue')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> enterCode(WidgetTester tester, String code) async {
+      await tester.enterText(find.byKey(const Key('purchase-email-code')), code);
+      await tester.tap(find.byKey(const Key('purchase-confirm-code')));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('a code is emailed; a wrong one is explained and starts nothing; the right one goes on to paying',
+        (tester) async {
+      server.requireEmailCode = true;
+      await openEmailBox(tester);
+      await sendCode(tester, 'Buyer@Example.com ');
+
+      expect(server.emailCodeCalls, 1);
+      expect(server.lastEmailCode, {'device_id': 'test-device', 'email': 'Buyer@Example.com'});
+      expect(find.byKey(const Key('purchase-email-code')), findsOneWidget);
+      expect(find.textContaining('We sent a 4-digit code to buyer@example.com'), findsOneWidget);
+      expect(server.startCalls, 0, reason: 'nothing is started before the code');
+
+      await enterCode(tester, '9999');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('purchase-email-error')), findsOneWidget);
+      expect(find.textContaining('That code is not right'), findsOneWidget);
+      expect(server.startCalls, 0);
+      expect(find.byKey(const Key('payment-dialog')), findsNothing);
+
+      await enterCode(tester, server.emailCode);
+      await pass(tester, const Duration(seconds: 1));
+      expect(server.lastEmailVerify, {'device_id': 'test-device', 'email': 'Buyer@Example.com', 'code': '4321'});
+      expect(server.startCalls, 1);
+      expect(server.lastStart!['email'], 'Buyer@Example.com');
+      expect(find.byKey(const Key('payment-dialog')), findsOneWidget);
+      expect(opened.single.toString(), server.paymentUrl);
+
+      await close(tester);
+    });
+
+    testWidgets('an email already confirmed on this device goes straight to paying, no code', (tester) async {
+      server.confirmedEmails.add('buyer@example.com');
+      await openEmailBox(tester);
+      await tester.enterText(find.byKey(const Key('purchase-email')), 'buyer@example.com');
+      await tester.tap(find.byKey(const Key('purchase-continue')));
+      await pass(tester, const Duration(seconds: 1));
+
+      expect(server.emailCodeCalls, 1);
+      expect(server.emailVerifyCalls, 0);
+      expect(find.byKey(const Key('purchase-email-code')), findsNothing);
+      expect(server.startCalls, 1);
+      expect(find.byKey(const Key('payment-dialog')), findsOneWidget);
+
+      await close(tester);
+    });
+
+    testWidgets('a server from before 2.1.8 (no such step) - paying works exactly as before', (tester) async {
+      server.emailCodeSupported = false;
+      await openEmailBox(tester);
+      await tester.enterText(find.byKey(const Key('purchase-email')), 'buyer@example.com');
+      await tester.tap(find.byKey(const Key('purchase-continue')));
+      await pass(tester, const Duration(seconds: 1));
+
+      expect(find.byKey(const Key('purchase-email-code')), findsNothing);
+      expect(find.byKey(const Key('purchase-email-error')), findsNothing);
+      expect(server.startCalls, 1);
+      expect(find.byKey(const Key('payment-dialog')), findsOneWidget);
+
+      await close(tester);
+    });
+
+    testWidgets('a new code can be asked for, and a different email used', (tester) async {
+      await openEmailBox(tester);
+      await sendCode(tester, 'first@example.com');
+      await tester.tap(find.byKey(const Key('purchase-resend-code')));
+      await tester.pumpAndSettle();
+      expect(server.emailCodeCalls, 2);
+      expect(server.lastEmailCode!['email'], 'first@example.com');
+      expect(find.byKey(const Key('purchase-email-code')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('purchase-other-email')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('purchase-email')), findsOneWidget);
+      await sendCode(tester, 'second@example.com');
+      expect(server.lastEmailCode!['email'], 'second@example.com');
+      await enterCode(tester, server.emailCode);
+      await pass(tester, const Duration(seconds: 1));
+      expect(server.lastStart!['email'], 'second@example.com');
+
+      await close(tester);
+    });
+
+    testWidgets('only digits, at most 4; fewer than 4 are not sent', (tester) async {
+      await openEmailBox(tester);
+      await sendCode(tester, 'buyer@example.com');
+      await tester.enterText(find.byKey(const Key('purchase-email-code')), '12ab345');
+      await tester.pump();
+      final field = tester.widget<TextField>(find.byKey(const Key('purchase-email-code')));
+      expect(field.controller!.text, '1234');
+
+      await enterCode(tester, '12');
+      await tester.pumpAndSettle();
+      expect(find.text('Enter the 4-digit code from the email.'), findsOneWidget);
+      expect(server.emailVerifyCalls, 0);
+
+      await close(tester);
+    });
+
+    testWidgets('the server refusing (too many codes, mail trouble) is shown in its words; nothing starts', (tester) async {
+      server.emailCodeAnswer = http.Response(
+          jsonEncode({'success': false, 'message': 'Too many codes asked for. Wait a little while, then try again.'}), 429);
+      await openEmailBox(tester);
+      await sendCode(tester, 'buyer@example.com');
+
+      expect(find.text('Too many codes asked for. Wait a little while, then try again.'), findsOneWidget);
+      expect(find.byKey(const Key('purchase-email')), findsOneWidget, reason: 'still on the email step');
+      expect(server.startCalls, 0);
+
+      await close(tester);
+    });
+
+    testWidgets('no internet when sending the code says so; nothing starts', (tester) async {
+      await openEmailBox(tester);
+      server.offline = true;
+      await sendCode(tester, 'buyer@example.com');
+
+      expect(find.byKey(const Key('purchase-email-error')), findsOneWidget);
+      expect(find.textContaining('internet'), findsWidgets);
+      expect(server.startCalls, 0);
+
+      await close(tester);
+    });
+
+    testWidgets('cancelling at the code step starts nothing', (tester) async {
+      await openEmailBox(tester);
+      await sendCode(tester, 'buyer@example.com');
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(server.startCalls, 0);
+
+      await close(tester);
+    });
+
+    for (final width in [320.0, 360.0]) {
+      testWidgets('both steps fit a ${width.toInt()}-pixel-wide phone', (tester) async {
+        await openEmailBox(tester, size: Size(width, 2400));
+        expect(tester.takeException(), isNull);
+        await sendCode(tester, 'buyer@example.com');
+        expect(find.byKey(const Key('purchase-email-code')), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: 'no overflow on the code step');
+        await tester.enterText(find.byKey(const Key('purchase-email-code')), '9999');
+        await tester.tap(find.byKey(const Key('purchase-confirm-code')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('purchase-email-error')), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: 'no overflow with the error showing');
+
+        await close(tester);
+      });
+    }
+  });
+
   group('a payment that does not complete', () {
     testWidgets('failed: says so, stops asking, and lets the customer choose again', (tester) async {
       server.statusScript = [
@@ -437,8 +623,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'no overflow in the email prompt');
 
-      await tester.enterText(find.byKey(const Key('purchase-email')), 'buyer@example.com');
-      await tester.tap(find.byKey(const Key('purchase-continue')));
+      await giveEmail(tester, 'buyer@example.com');
       await pass(tester, const Duration(seconds: 1));
       expect(find.byKey(const Key('payment-dialog')), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'no overflow in the waiting box');
@@ -486,8 +671,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('pay-m6')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('purchase-email')), 'buyer@example.com');
-      await tester.tap(find.byKey(const Key('purchase-continue')));
+      await giveEmail(tester, 'buyer@example.com');
       await tester.pump(const Duration(seconds: 1));
       expect(find.byType(CircularProgressIndicator), findsOneWidget, reason: 'working, as it should be');
 
