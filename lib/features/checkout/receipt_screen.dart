@@ -482,8 +482,7 @@ class _ReceiptBody extends StatelessWidget {
             Text('Patient: ${sale.patientName ?? ''}'),
             Text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'),
           ],
-          const _SolidDivider(),
-          // Name / Qty / Price / Amount over the items (owner, 2026-12-11)
+          // Name / Qty / Price / Amount over the items (owner, 2026-12-11), above the line (2.1.10, owner 2026-12-11)
           Table(
             key: const Key('receipt-items'),
             columnWidths: const {
@@ -499,6 +498,8 @@ class _ReceiptBody extends StatelessWidget {
                 _cell(ReceiptData.itemColumnLabels.price, bold: true, number: true),
                 _cell(ReceiptData.itemColumnLabels.amount, bold: true, number: true),
               ]),
+              // the line under the labels, one piece per column so it runs across the whole table
+              const TableRow(children: [_SolidDivider(), _SolidDivider(), _SolidDivider(), _SolidDivider()]),
               for (final row in data.itemRows)
                 TableRow(children: [
                   _cell(row.name),

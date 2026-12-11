@@ -23,6 +23,11 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   // receipt chose until it is switched off, and older NexaPOS receipts chose font B.
   bytes.addAll(generator.setGlobalFont(PosFontType.fontA));
   final charsPerLine = paperSize == PaperSize.mm58 ? 32 : 48;
+  // Every line twice as tall, same width (2.1.10, owner 2026-12-11: easier to read for customers with poor
+  // eyesight). Only the height doubles, so a line still holds 32 / 48 characters and the layout stays the same.
+  // The dashed lines stay normal height.
+  const tall = PosStyles(height: PosTextSize.size2);
+  const tallCentered = PosStyles(align: PosAlign.center, height: PosTextSize.size2);
 
   bytes.addAll(
     generator.text(
@@ -44,28 +49,32 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
     );
   }
   for (final line in data.settings.receiptHeaderLines) {
-    bytes.addAll(generator.text(line, styles: const PosStyles(align: PosAlign.center)));
+    bytes.addAll(generator.text(line, styles: tallCentered));
   }
   bytes.addAll(generator.hr());
-  bytes.addAll(generator.text('Receipt #: ${sale.saleNumber}'));
-  bytes.addAll(generator.text(data.dateLine));
+  bytes.addAll(generator.text('Receipt #: ${sale.saleNumber}', styles: tall));
+  bytes.addAll(generator.text(data.dateLine, styles: tall));
   if (sale.isRefund) {
-    if (data.originalSaleNumber != null) bytes.addAll(generator.text('Refund of: ${data.originalSaleNumber}'));
-    if ((sale.refundReason ?? '').isNotEmpty) bytes.addAll(generator.text('Reason: ${sale.refundReason}'));
+    if (data.originalSaleNumber != null) {
+      bytes.addAll(generator.text('Refund of: ${data.originalSaleNumber}', styles: tall));
+    }
+    if ((sale.refundReason ?? '').isNotEmpty) bytes.addAll(generator.text('Reason: ${sale.refundReason}', styles: tall));
   }
   if (sale.hasPrescription) {
-    bytes.addAll(generator.text('Patient: ${sale.patientName ?? ''}'));
-    bytes.addAll(generator.text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'));
+    bytes.addAll(generator.text('Patient: ${sale.patientName ?? ''}', styles: tall));
+    bytes.addAll(
+      generator.text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})', styles: tall),
+    );
   }
-  bytes.addAll(generator.hr());
 
-  // Name / Qty / Price / Amount over the items (owner, 2026-12-11)
+  // Name / Qty / Price / Amount over the items (owner, 2026-12-11), above the dashed line (2.1.10, owner 2026-12-11)
   final table = data.itemTable(charsPerLine);
   for (final line in table.header) {
-    bytes.addAll(generator.text(line, styles: const PosStyles(bold: true)));
+    bytes.addAll(generator.text(line, styles: const PosStyles(bold: true, height: PosTextSize.size2)));
   }
+  bytes.addAll(generator.hr());
   for (final line in table.lines) {
-    bytes.addAll(generator.text(line));
+    bytes.addAll(generator.text(line, styles: tall));
   }
   // no line between the items and the total (owner, 2026-12-10): the double-size TOTAL stands out on its own
   if (data.showsSubtotal) {
@@ -87,7 +96,7 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
   );
   bytes.addAll(generator.hr());
 
-  bytes.addAll(generator.text(data.paymentLine));
+  bytes.addAll(generator.text(data.paymentLine, styles: tall));
   if (sale.isRefund) {
     final split = data.refundSplit;
     if (split != null) {
@@ -115,44 +124,31 @@ Future<Uint8List> buildThermalReceipt(ReceiptData data) async {
       ),
     );
   }
-  bytes.addAll(generator.text(data.servedByLine));
+  bytes.addAll(generator.text(data.servedByLine, styles: tall));
   final saleTypeLine = data.saleTypeLine;
-  if (saleTypeLine != null) bytes.addAll(generator.text(saleTypeLine));
+  if (saleTypeLine != null) bytes.addAll(generator.text(saleTypeLine, styles: tall));
   final statusLine = data.statusLine;
-  if (statusLine != null) bytes.addAll(generator.text(statusLine));
+  if (statusLine != null) bytes.addAll(generator.text(statusLine, styles: tall));
   if (!sale.isRefund) {
     if (data.refundedTotal.cents > 0) {
-      bytes.addAll(generator.text('Refunded: ${data.refundedTotal.format(currency: currency)}'));
+      bytes.addAll(generator.text('Refunded: ${data.refundedTotal.format(currency: currency)}', styles: tall));
     }
   }
   final payTo = data.settings.receiptPaymentLine;
   if (payTo != null) {
     bytes.addAll(generator.hr());
-    bytes.addAll(generator.text(payTo, styles: const PosStyles(align: PosAlign.center, bold: true)));
+    bytes.addAll(
+      generator.text(payTo, styles: const PosStyles(align: PosAlign.center, bold: true, height: PosTextSize.size2)),
+    );
   }
   bytes.addAll(generator.hr());
-  bytes.addAll(
-    generator.text(
-      data.closingLine,
-      styles: const PosStyles(align: PosAlign.center),
-    ),
-  );
-  bytes.addAll(
-    generator.text(
-      supportFooter,
-      styles: const PosStyles(align: PosAlign.center),
-    ),
-  );
+  bytes.addAll(generator.text(data.closingLine, styles: tallCentered));
+  bytes.addAll(generator.text(supportFooter, styles: tallCentered));
   // straight under the WhatsApp line (owner, 2026-12-11; it was under the barcode from 2026-12-07)
-  bytes.addAll(generator.text(poweredByLine, styles: const PosStyles(align: PosAlign.center)));
+  bytes.addAll(generator.text(poweredByLine, styles: tallCentered));
 
   if ((data.settings.receiptFooter ?? '').isNotEmpty) {
-    bytes.addAll(
-      generator.text(
-        data.settings.receiptFooter!,
-        styles: const PosStyles(align: PosAlign.center),
-      ),
-    );
+    bytes.addAll(generator.text(data.settings.receiptFooter!, styles: tallCentered));
   }
 
   bytes.addAll(generator.imageRaster(receiptBarcode(sale.saleNumber)));
@@ -198,8 +194,9 @@ Future<Uint8List> buildTestTicket(int paperWidthMm) async {
 }
 
 /// A label at the left and its amount at the right edge, as one line of exactly [charsPerLine] characters (2.1.8:
-/// columns of the printer's own grid broke "KES 500.00" over two lines once the receipt went back to font A). TOTAL
-/// ([doubleSize]) is printed double size when it fits in half the characters, else just double height.
+/// columns of the printer's own grid broke "KES 500.00" over two lines once the receipt went back to font A), double
+/// height like the rest of the receipt (2.1.10). TOTAL ([doubleSize]) is printed double size when it fits in half the
+/// characters, else just double height.
 List<int> _amountRow(
   Generator generator,
   int charsPerLine,
@@ -215,7 +212,7 @@ List<int> _amountRow(
     '$label${' ' * (gap < 1 ? 1 : gap)}$value',
     styles: PosStyles(
       bold: bold,
-      height: doubleSize ? PosTextSize.size2 : PosTextSize.size1,
+      height: PosTextSize.size2,
       width: wide ? PosTextSize.size2 : PosTextSize.size1,
     ),
   );

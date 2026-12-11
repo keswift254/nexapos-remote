@@ -79,8 +79,7 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
               pw.Text('Patient: ${sale.patientName ?? ''}'),
               pw.Text('Prescription: ${sale.prescriptionNumber} (${sale.prescriberName ?? ''})'),
             ],
-            solidDivider(),
-            // Name / Qty / Price / Amount over the items (owner, 2026-12-11)
+            // Name / Qty / Price / Amount over the items (owner, 2026-12-11), above the line (2.1.10, owner 2026-12-11)
             pw.Table(
               columnWidths: const {
                 0: pw.FlexColumnWidth(),
@@ -95,6 +94,8 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
                   cell(ReceiptData.itemColumnLabels.price, bold: true, number: true),
                   cell(ReceiptData.itemColumnLabels.amount, bold: true, number: true),
                 ]),
+                // the line under the labels, one piece per column so it runs across the whole table
+                pw.TableRow(children: [solidDivider(), solidDivider(), solidDivider(), solidDivider()]),
                 for (final row in data.itemRows)
                   pw.TableRow(children: [
                     cell(row.name),

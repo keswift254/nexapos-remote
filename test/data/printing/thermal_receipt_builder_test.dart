@@ -320,4 +320,104 @@ void main() {
       );
     }
   });
+
+  group('2.1.10 receipt: bigger writing, column labels above the dashed line (owner, 2026-12-11)', () {
+    ReceiptData fullReceipt(int paperWidthMm) {
+      final base = buildData(paperWidthMm: paperWidthMm);
+      return ReceiptData(
+        sale: base.sale.copyWith(cashReceived: const Money(100000)),
+        items: base.items,
+        settings: base.settings.copyWith(
+          chemistFeatures: true,
+          poBox: '100 Town',
+          receiptPaymentType: 'buy_goods',
+          receiptPaymentNumber: '123456',
+        ),
+        cashierName: 'Wilson',
+      ).withQuickRecovery(true);
+    }
+
+    /// Every printed line before the barcode, with the GS ! size it was printed in (0x00 normal, 0x01 double
+    /// height, 0x11 double width and height) and whether it was bold.
+    List<({String text, int size, bool bold})> printedLines(List<int> bytes) {
+      final lines = <({String text, int size, bool bold})>[];
+      var size = 0;
+      var bold = false;
+      final text = StringBuffer();
+      for (var i = 0; i < bytes.length; i++) {
+        final b = bytes[i];
+        if (b == 0x1d && bytes[i + 1] == 0x76) break; // the barcode image
+        if (b == 0x1d && bytes[i + 1] == 0x21) {
+          size = bytes[i + 2];
+          i += 2;
+        } else if (b == 0x1b && bytes[i + 1] == 0x45) {
+          bold = bytes[i + 2] & 1 == 1;
+          i += 2;
+        } else if (b == 0x1b && (bytes[i + 1] == 0x61 || bytes[i + 1] == 0x4d || bytes[i + 1] == 0x74)) {
+          i += 2;
+        } else if (b == 0x1b && bytes[i + 1] == 0x24) {
+          i += 3;
+        } else if (b == 0x1c) {
+          i += 1;
+        } else if (b == 0x0a) {
+          if (text.isNotEmpty) lines.add((text: text.toString(), size: size, bold: bold));
+          text.clear();
+        } else if (b >= 0x20 && b < 0x7f) {
+          text.writeCharCode(b);
+        }
+      }
+      return lines;
+    }
+
+    test('every line is twice as tall, with the same characters to a line; the dashed lines stay thin', () async {
+      for (final (width, chars) in [(58, 32), (80, 48)]) {
+        final data = fullReceipt(width);
+        final lines = printedLines(await buildThermalReceipt(data));
+        final dashes = lines.where((l) => RegExp(r'^-+$').hasMatch(l.text)).toList();
+        expect(dashes, isNotEmpty);
+        for (final d in dashes) {
+          expect(d.text.length, chars, reason: '$width mm dashed line across the paper');
+          expect(d.size, 0x00, reason: '$width mm dashed line normal size');
+        }
+        final words = lines.where((l) => !RegExp(r'^-+$').hasMatch(l.text)).toList();
+        for (final expected in [
+          'P.O. Box 100 Town',
+          'Receipt #: RCPT-0001',
+          'Photocopy',
+          'Cash received',
+          'Paid: Cash',
+          'Served by: Wilson',
+          'Buy Goods Till: 123456',
+          'We wish you a quick recovery!',
+          'Powered by',
+        ]) {
+          expect(words.any((l) => l.text.contains(expected)), isTrue, reason: '$width mm: $expected printed');
+        }
+        for (final l in words) {
+          expect(l.size & 0x0f, greaterThanOrEqualTo(1), reason: '$width mm "${l.text}" double height');
+        }
+        // only the height doubles: only the shop name and (when it fits) TOTAL are double width, as before, so every
+        // other line still holds [chars] characters
+        expect(
+          words.where((l) => l.size >> 4 > 0).map((l) => l.text.split(RegExp(r'\s+')).first),
+          everyElement(isIn(['NAX', 'TOTAL'])),
+        );
+      }
+    });
+
+    test('Name / Qty / Price / Amount sit above the dashed line, the items under it', () async {
+      for (final width in [58, 80]) {
+        final lines = printedLines(await buildThermalReceipt(fullReceipt(width))).map((l) => l.text).toList();
+        final date = lines.indexWhere((l) => l.contains('23 Aug 2026'));
+        final header = lines.indexWhere((l) => l.startsWith('Name') && l.endsWith('Amount'));
+        final item = lines.indexWhere((l) => l.startsWith('Photocopy'));
+        expect(header, date + 1, reason: '$width mm: the labels straight under the date');
+        expect(lines[header + 1], matches(RegExp(r'^-+$')), reason: '$width mm: the dashed line under the labels');
+        expect(item, header + 2, reason: '$width mm: the items under the dashed line');
+      }
+      final lines = printedLines(await buildThermalReceipt(fullReceipt(80)));
+      expect(lines.firstWhere((l) => l.text.startsWith('Name')).bold, isTrue, reason: 'labels stay bold');
+      expect(lines.firstWhere((l) => l.text.startsWith('Photocopy')).bold, isFalse);
+    });
+  });
 }

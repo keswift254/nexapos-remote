@@ -111,6 +111,12 @@ void main() {
     for (final label in ['Name', 'Qty', 'Price', 'Amount', 'cephlexin', '20', '10.00', '200.00']) {
       expect(find.descendant(of: items, matching: find.text(label)), findsOneWidget, reason: label);
     }
+    // the labels above the line, the items under it (2.1.10, owner 2026-12-11)
+    final labelsBottom = tester.getBottomLeft(find.descendant(of: items, matching: find.text('Name'))).dy;
+    final line = tester.getTopLeft(find.descendant(of: items, matching: find.byType(Divider)).first).dy;
+    final firstItem = tester.getTopLeft(find.descendant(of: items, matching: find.text('cephlexin'))).dy;
+    expect(line, greaterThanOrEqualTo(labelsBottom));
+    expect(line, lessThan(firstItem));
     final whatsApp = tester.getBottomLeft(find.textContaining('For installation send WhatsApp')).dy;
     final poweredBy = tester.getTopLeft(find.byKey(const Key('receipt-powered-by'))).dy;
     expect(poweredBy, greaterThanOrEqualTo(whatsApp));
