@@ -4,6 +4,7 @@
 
 #include "flutter_window.h"
 #include "single_instance.h"
+#include "update_guard.h"
 #include "utils.h"
 
 namespace {
@@ -25,6 +26,10 @@ bool ShowExistingWindow() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Setup is replacing the program files: quit before touching anything; Setup
+  // opens NexaPOS itself when it is done (see update_guard.h).
+  if (UpdateInProgress(kUpdateInProgressName)) return EXIT_SUCCESS;
+
   // A browser return activates the waiting app, without opening its database twice.
   const auto arguments = GetCommandLineArguments();
   if (arguments.size() == 1 &&

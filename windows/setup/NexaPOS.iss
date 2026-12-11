@@ -9,6 +9,7 @@
 #ifndef OutputBase
   #error OutputBase must be supplied by the release workflow.
 #endif
+#define AppExeName "nexapos_mobile.exe"
 
 [Setup]
 AppId=NexaPOS
@@ -32,10 +33,15 @@ RestartApplications=no
 WizardStyle=modern
 
 [Files]
-Source: "{#RuntimeDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+; Every file is first moved aside (MoveAsideForUpdate below), so a NexaPOS opened
+; during the update can never stop Setup half way. The program comes first: from
+; then on a NexaPOS started from the shortcut is the new one, which quits while
+; the update runs (windows/runner/update_guard.h).
+Source: "{#RuntimeDir}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: MoveAsideForUpdate
+Source: "{#RuntimeDir}\*"; Excludes: "\{#AppExeName}"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; BeforeInstall: MoveAsideForUpdate
 ; The NexaPOS logo icon for the shortcuts and Apps & features. The Windows 7/8 edition keeps its proven 1.0.52 program
 ; file, whose own icon cannot change, so the shortcuts point at this file rather than at the program.
-Source: "..\runner\resources\app_icon.ico"; DestDir: "{app}"; DestName: "nexapos.ico"; Flags: ignoreversion
+Source: "..\runner\resources\app_icon.ico"; DestDir: "{app}"; DestName: "nexapos.ico"; Flags: ignoreversion; BeforeInstall: MoveAsideForUpdate
 
 [Icons]
 ; Administrative installs use the common desktop. Old C# installers created
@@ -62,7 +68,8 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""N
 ; administrator - on 2026-11-25 such a copy kept running beside a normal one and
 ; the two emptied the shared key file. Explorer hands the start to the user's own
 ; desktop, which runs without administrator rights.
-Filename: "{win}\explorer.exe"; Parameters: """{app}\nexapos_mobile.exe"""; Flags: nowait runasoriginaluser
+; EndUpdate first: the update signal must be gone, or the new NexaPOS would quit.
+Filename: "{win}\explorer.exe"; Parameters: """{app}\{#AppExeName}"""; Flags: nowait runasoriginaluser; BeforeInstall: EndUpdate
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NexaPOS LAN Sync"""; Flags: runhidden waituntilterminated
@@ -81,3 +88,170 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\NexaPOS
 Root: HKLM; Subkey: "Software\Classes\nexapos"; ValueType: string; ValueName: ""; ValueData: "URL:NexaPOS"; Flags: uninsdeletekey
 Root: HKLM; Subkey: "Software\Classes\nexapos"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKLM; Subkey: "Software\Classes\nexapos\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\nexapos_mobile.exe"" ""%1"""
+
+[Code]
+// Updates must replace every file or none. On 2026-12-11 a till was opened
+// again two seconds into a silent update; that copy locked the files Setup had
+// not reached, Setup stopped half way and the till kept running the old screens
+// while its program file already said the new version - so it never offered the
+// update again. Now:
+//  - Setup holds an update-in-progress signal while it copies; a NexaPOS
+//    started meanwhile quits at once (windows/runner/update_guard.h),
+//  - each old file is renamed out of the way before its new copy is written.
+//    Windows allows that even for a running program and its DLLs, so a copy in
+//    use can no longer block the new one. If a file cannot be renamed, any
+//    NexaPOS still running is closed and Setup tries again,
+//  - nothing is left running the old code against the new files, and the old
+//    copies are deleted at the end (or by the next update if still in use).
+const
+  UpdateInProgressName = 'Local\com.nexapos.NexaPOS.update-in-progress';
+  AsideSuffix = '.nexapos-old';
+
+function CreateMutexW(Attributes: THandle; InitialOwner: BOOL; Name: String): THandle;
+  external 'CreateMutexW@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+var
+  UpdateSignal: THandle;
+  UpdateEnded: Boolean;
+  MovedFrom, MovedTo: TStringList;
+
+function InitializeSetup: Boolean;
+begin
+  MovedFrom := TStringList.Create;
+  MovedTo := TStringList.Create;
+  Result := True;
+end;
+
+// Ends every running NexaPOS. True when one was running.
+function StopRunningNexaPOS: Boolean;
+var
+  ResultCode: Integer;
+begin
+  // taskkill exits with 0 when it ended something, 128 when nothing ran.
+  Result := Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM {#AppExeName}', '',
+    SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+  if Result then
+  begin
+    Log('Closed a NexaPOS that was running during the update.');
+    Sleep(500);
+  end;
+end;
+
+// Deletes old copies left by an earlier update (still in use at the time).
+procedure DeleteOldCopies(const Dir: String);
+var
+  FindRec: TFindRec;
+begin
+  if FindFirst(Dir + '\*', FindRec) then
+  try
+    repeat
+      if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+      begin
+        if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+          DeleteOldCopies(Dir + '\' + FindRec.Name)
+        else if Pos(AsideSuffix, FindRec.Name) > 0 then
+        begin
+          if DeleteFile(Dir + '\' + FindRec.Name) then
+            Log('Deleted an old copy: ' + Dir + '\' + FindRec.Name);
+        end;
+      end;
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
+procedure BeginUpdate;
+begin
+  UpdateSignal := CreateMutexW(0, False, UpdateInProgressName);
+  if UpdateSignal = 0 then
+    Log('Could not raise the update-in-progress signal.');
+  StopRunningNexaPOS;
+  DeleteOldCopies(ExpandConstant('{app}'));
+end;
+
+// BeforeInstall of every file: rename the installed copy out of the way.
+procedure MoveAsideForUpdate;
+var
+  Target, Aside: String;
+  Attempt, N: Integer;
+begin
+  Target := ExpandConstant(CurrentFileName);
+  if not FileExists(Target) then
+    Exit;
+  for Attempt := 1 to 40 do
+  begin
+    // A free name for the old copy: an earlier one may still be in use.
+    Aside := Target + AsideSuffix;
+    N := 0;
+    while FileExists(Aside) and (N < 20) do
+    begin
+      if DeleteFile(Aside) then
+        Break;
+      N := N + 1;
+      Aside := Target + AsideSuffix + IntToStr(N);
+    end;
+    if RenameFile(Target, Aside) then
+    begin
+      MovedFrom.Add(Target);
+      MovedTo.Add(Aside);
+      Exit;
+    end;
+    Log(Format('Could not move %s aside (attempt %d); closing NexaPOS.', [Target, Attempt]));
+    StopRunningNexaPOS;
+    Sleep(250);
+  end;
+  Log('Could not move ' + Target + ' aside; Setup will try to replace it in place.');
+end;
+
+// After the last file, before NexaPOS is opened again. Runs once.
+procedure EndUpdate;
+var
+  I: Integer;
+begin
+  if UpdateEnded then
+    Exit;
+  UpdateEnded := True;
+  // No copy may keep running the old code against the new files.
+  StopRunningNexaPOS;
+  for I := 0 to MovedTo.Count - 1 do
+    if not DeleteFile(MovedTo[I]) then
+      Log('Old copy still in use, the next update deletes it: ' + MovedTo[I]);
+  MovedFrom.Clear;
+  MovedTo.Clear;
+  if UpdateSignal <> 0 then
+  begin
+    CloseHandle(UpdateSignal);
+    UpdateSignal := 0;
+  end;
+  Log('Update files in place.');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    BeginUpdate
+  else if CurStep = ssPostInstall then
+    EndUpdate;
+end;
+
+// Setup stopped before the end (error, cancelled): put back every old file
+// whose new copy never arrived, so NexaPOS still opens; the next update
+// replaces everything again.
+procedure DeinitializeSetup;
+var
+  I: Integer;
+begin
+  if (MovedFrom = nil) or UpdateEnded then
+    Exit;
+  for I := 0 to MovedFrom.Count - 1 do
+    if not FileExists(MovedFrom[I]) then
+    begin
+      if RenameFile(MovedTo[I], MovedFrom[I]) then
+        Log('Put back ' + MovedFrom[I])
+      else
+        Log('Could not put back ' + MovedFrom[I]);
+    end;
+end;
