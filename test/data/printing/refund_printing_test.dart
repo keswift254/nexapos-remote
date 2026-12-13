@@ -91,34 +91,35 @@ void main() {
 
   group('the thermal ticket', () {
     test('a refund says REFUND, what it refunds, why and who, with negative amounts, and no sale-only lines', () async {
-      final decoded = latin1.decode(await buildThermalReceipt(refundData()), allowInvalid: true);
+      final decoded = receiptPrintText(refundData());
       expect(decoded, contains('REFUND'));
-      expect(decoded, contains('RFND-0001'));
-      expect(decoded, contains('Refund of: SALE-0001'));
+      expect(decoded, contains('Receipt #: D0001'), reason: 'the last 5 letters / numbers of RFND-0001 (2.1.11)');
+      expect(decoded, contains('Refund of: E0001'), reason: 'SALE-0001, shortened');
       expect(decoded, contains('Reason: Wrong goods'));
       expect(decoded, contains('Refunded by: Otieno'));
       expect(decoded, isNot(contains('Cashier:')));
       expect(decoded, contains('Paid back: Cash'));
-      expect(decoded, contains('-KES 200.00'), reason: 'the subtotal');
-      expect(decoded, contains('-KES 20.00'), reason: 'the discount share');
+      expect(decoded, contains('-KES 200'), reason: 'the subtotal');
+      expect(decoded, isNot(contains('.00')), reason: 'no .00 on whole amounts (2.1.11)');
+      expect(decoded, contains('-KES 20'), reason: 'the discount share');
       expect(decoded, isNot(contains('Status:')));
       expect(decoded, isNot(contains('Sale type:')));
       expect(decoded, isNot(contains('Change due')));
     });
 
     test('a refund of a split sale lists cash back and M-Pesa back', () async {
-      final decoded = latin1.decode(await buildThermalReceipt(refundData(method: 'paystack', cash: -5000)), allowInvalid: true);
+      final decoded = receiptPrintText(refundData(method: 'paystack', cash: -5000));
       expect(decoded, contains('Cash back'));
       expect(decoded, contains('M-Pesa back'));
-      expect(decoded, contains('KES 50.00'));
-      expect(decoded, contains('KES 130.00'));
+      expect(decoded, contains('KES 50'));
+      expect(decoded, contains('KES 130'));
     });
 
     test('a sale with refunds says how much went back; one without is unchanged', () async {
-      final refunded = latin1.decode(await buildThermalReceipt(saleData(refunded: 10000)), allowInvalid: true);
-      expect(refunded, contains('Refunded: KES 100.00'));
+      final refunded = receiptPrintText(saleData(refunded: 10000));
+      expect(refunded, contains('Refunded: KES 100'));
       expect(refunded, isNot(contains('Status:')), reason: 'a paid sale needs no status line (2.1.6)');
-      final plain = latin1.decode(await buildThermalReceipt(saleData()), allowInvalid: true);
+      final plain = receiptPrintText(saleData());
       expect(plain, isNot(contains('Refunded:')));
       expect(plain, isNot(contains('REFUND')));
       expect(plain, contains('Served by: Wanjiru'));

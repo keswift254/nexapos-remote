@@ -134,6 +134,11 @@ flutter:
     # The short "message sent" sound of the Support conversation (the shop owner's own file,
     # converted to a mono 32 kHz WAV, +6 dB with a limiter).
     - assets/sounds/message_sent.wav
+    # The monospaced font the printed receipt is drawn in (2.1.11, owner 2026-12-13: the printer's own letters at
+    # double height printed blurry and stretched) - regular, and bold for the shop name, labels and TOTAL. Roboto
+    # Mono, Apache License 2.0.
+    - assets/fonts/RobotoMono-Regular.ttf
+    - assets/fonts/RobotoMono-Bold.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

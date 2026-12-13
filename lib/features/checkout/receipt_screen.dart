@@ -87,6 +87,13 @@ class ReceiptData {
 
   // ---- a compact receipt (owner, 2026-12-10): the same lines on screen, in the PDF and on the thermal printer ----
 
+  /// The receipt number as the receipt shows it: [shortReceiptNumber] of the sale's number (2.1.11).
+  String get receiptNumberLine => 'Receipt #: ${shortReceiptNumber(sale.saleNumber)}';
+
+  /// "Refund of: 9TJ4W" on a refund receipt, the original sale's short number - null when it is not known.
+  String? get refundOfLine =>
+      originalSaleNumber == null ? null : 'Refund of: ${shortReceiptNumber(originalSaleNumber!)}';
+
   /// The date and time of the sale: "9 Dec 2026 14:44".
   String get dateLine => DateFormat('d MMM yyyy HH:mm').format(sale.createdAt.toLocal());
 
@@ -96,10 +103,11 @@ class ReceiptData {
   /// The column labels over the items (owner, 2026-12-11).
   static const itemColumnLabels = (name: 'Name', qty: 'Qty', price: 'Price', amount: 'Amount');
 
-  /// The items as table rows; the amounts without the currency (the TOTAL carries it): "12,500.00".
+  /// The items as table rows; the amounts without the currency (the TOTAL carries it), and no ".00" on a whole amount
+  /// (2.1.11): "12,500", "12.50".
   List<({String name, String qty, String price, String amount})> get itemRows {
     final mixed = mixesRetailAndWholesale(items);
-    String plain(Money m) => m.format(currency: '').replaceAll(RegExp(r'\s'), '');
+    String plain(Money m) => m.formatForReceipt(currency: '').replaceAll(RegExp(r'\s'), '');
     return [
       for (final item in items)
         (
@@ -114,7 +122,8 @@ class ReceiptData {
   /// The items for a printer of [charsPerLine] characters: [header] (the column labels) and [lines], the numbers
   /// right-aligned in their columns and a name wrapped (between words) within its own column. A name with a word too
   /// long for that column - or any name, on paper too narrow for one beside the numbers - gets its own line(s), across
-  /// the paper, with the numbers under it: a name is never cut.
+  /// the paper, with the numbers under it: a name is never cut. When even the numbers are wider than the line, each
+  /// name is followed by "quantity x price" and the amount (2.1.11).
   ({List<String> header, List<String> lines}) itemTable(int charsPerLine) {
     final rows = itemRows;
     const labels = itemColumnLabels;
@@ -128,6 +137,23 @@ class ReceiptData {
     final gap = charsPerLine - spaced('  ', '', '', '').length >= 10 ? '  ' : ' ';
     String numbers(String qty, String price, String amount) => spaced(gap, qty, price, amount);
     final nameWidth = charsPerLine - numbers('', '', '').length;
+    if (nameWidth < 0) {
+      // The numbers alone are wider than the line (2.1.11: 22 big characters on 58 mm paper, and big amounts): each
+      // name on its own line(s), then "quantity x price" with the amount at the right edge - the amount on a line of
+      // its own when both don't fit. Nothing is ever cut.
+      List<String> leftAndRight(String left, String right) => left.length + 1 + right.length <= charsPerLine
+          ? [left + right.padLeft(charsPerLine - left.length)]
+          : [left, right.padLeft(charsPerLine)];
+      return (
+        header: [labels.name, ...leftAndRight('${labels.qty} x ${labels.price}', labels.amount)],
+        lines: [
+          for (final row in rows) ...[
+            ...wrapReceiptText(row.name, charsPerLine),
+            ...leftAndRight('${row.qty} x ${row.price}', row.amount),
+          ],
+        ],
+      );
+    }
     bool fitsBeside(String name) =>
         nameWidth >= 6 && name.trim().split(RegExp(r'\s+')).every((word) => word.length <= nameWidth);
     return (
@@ -177,6 +203,18 @@ class ReceiptData {
     if (!isRefund || sale.paymentMethod != 'paystack' || cash == null) return null;
     return (cash: Money(-cash.cents), mpesa: Money(-(sale.total.cents - cash.cents)));
   }
+}
+
+/// The receipt number a receipt shows (owner, 2026-12-13: at most 5 letters / numbers): the last five letters and
+/// numbers of the sale's full number - "E71CE7-20261211093149-TJ4W" shows as "9TJ4W", the same characters that end the
+/// full number in Reports. A number of five characters or fewer is shown as it is. The barcode still carries the full
+/// number.
+String shortReceiptNumber(String saleNumber) {
+  final number = saleNumber.trim();
+  if (number.length <= 5) return number;
+  final plain = number.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+  if (plain.isEmpty) return number.substring(number.length - 5);
+  return plain.length <= 5 ? plain : plain.substring(plain.length - 5);
 }
 
 /// [text] in lines of at most [width] characters, broken between words (a word longer than a line is cut).
@@ -472,10 +510,10 @@ class _ReceiptBody extends StatelessWidget {
             ),
           for (final line in data.settings.receiptHeaderLines) Text(line, textAlign: TextAlign.center),
           const _SolidDivider(),
-          Text('Receipt #: ${sale.saleNumber}'),
+          Text(data.receiptNumberLine),
           Text(data.dateLine, key: const Key('receipt-date')),
           if (sale.isRefund) ...[
-            if (data.originalSaleNumber != null) Text('Refund of: ${data.originalSaleNumber}'),
+            if (data.refundOfLine != null) Text(data.refundOfLine!),
             if ((sale.refundReason ?? '').isNotEmpty) Text('Reason: ${sale.refundReason}'),
           ],
           if (sale.hasPrescription) ...[
@@ -513,16 +551,16 @@ class _ReceiptBody extends StatelessWidget {
           if (data.showsSubtotal) ...[
             _AmountRow(
               'Subtotal',
-              sale.subtotal.format(currency: data.settings.currency),
+              sale.subtotal.formatForReceipt(currency: data.settings.currency),
             ),
             _AmountRow(
               'Discount',
-              sale.discount.format(currency: data.settings.currency),
+              sale.discount.formatForReceipt(currency: data.settings.currency),
             ),
           ],
           _AmountRow(
             'Total',
-            sale.total.format(currency: data.settings.currency),
+            sale.total.formatForReceipt(currency: data.settings.currency),
             bold: true,
             prominent: true,
           ),
@@ -530,26 +568,26 @@ class _ReceiptBody extends StatelessWidget {
           Text(data.paymentLine, key: const Key('receipt-payment')),
           if (sale.isRefund) ...[
             if (data.refundSplit case final split?) ...[
-              _AmountRow('Cash back', split.cash.format(currency: data.settings.currency)),
-              _AmountRow('M-Pesa back', split.mpesa.format(currency: data.settings.currency)),
+              _AmountRow('Cash back', split.cash.formatForReceipt(currency: data.settings.currency)),
+              _AmountRow('M-Pesa back', split.mpesa.formatForReceipt(currency: data.settings.currency)),
             ],
           ] else if (sale.isSplitPayment) ...[
             _AmountRow(
               'Cash received',
-              sale.cashReceived!.format(currency: data.settings.currency),
+              sale.cashReceived!.formatForReceipt(currency: data.settings.currency),
             ),
             _AmountRow(
               'Paid via M-Pesa',
-              sale.gatewayPortion.format(currency: data.settings.currency),
+              sale.gatewayPortion.formatForReceipt(currency: data.settings.currency),
             ),
           ] else if (sale.cashReceived != null) ...[
             _AmountRow(
               'Cash received',
-              sale.cashReceived!.format(currency: data.settings.currency),
+              sale.cashReceived!.formatForReceipt(currency: data.settings.currency),
             ),
             _AmountRow(
               sale.cashWasShort ? 'Still owed' : 'Change due',
-              sale.changeDueAbs!.format(currency: data.settings.currency),
+              sale.changeDueAbs!.formatForReceipt(currency: data.settings.currency),
             ),
           ],
           Text(data.servedByLine, key: const Key('receipt-served-by')),
@@ -558,7 +596,7 @@ class _ReceiptBody extends StatelessWidget {
           if (!sale.isRefund) ...[
             if (data.refundedTotal.cents > 0)
               Text(
-                'Refunded: ${data.refundedTotal.format(currency: data.settings.currency)}',
+                'Refunded: ${data.refundedTotal.formatForReceipt(currency: data.settings.currency)}',
                 key: const Key('receipt-refunded-total'),
               ),
           ],

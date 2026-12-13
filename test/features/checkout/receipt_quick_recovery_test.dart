@@ -108,7 +108,7 @@ void main() {
     expect(tester.getTopLeft(find.text('Served by: wilson')).dy,
         greaterThan(tester.getTopLeft(find.byKey(const Key('receipt-payment'))).dy));
     final items = find.byKey(const Key('receipt-items'));
-    for (final label in ['Name', 'Qty', 'Price', 'Amount', 'cephlexin', '20', '10.00', '200.00']) {
+    for (final label in ['Name', 'Qty', 'Price', 'Amount', 'cephlexin', '20', '10', '200']) {
       expect(find.descendant(of: items, matching: find.text(label)), findsOneWidget, reason: label);
     }
     // the labels above the line, the items under it (2.1.10, owner 2026-12-11)

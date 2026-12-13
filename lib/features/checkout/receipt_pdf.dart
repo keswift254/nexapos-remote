@@ -69,10 +69,10 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
               ),
             for (final line in data.settings.receiptHeaderLines) pw.Text(line, textAlign: pw.TextAlign.center),
             solidDivider(),
-            pw.Text('Receipt #: ${sale.saleNumber}'),
+            pw.Text(data.receiptNumberLine),
             pw.Text(data.dateLine),
             if (sale.isRefund) ...[
-              if (data.originalSaleNumber != null) pw.Text('Refund of: ${data.originalSaleNumber}'),
+              if (data.refundOfLine != null) pw.Text(data.refundOfLine!),
               if ((sale.refundReason ?? '').isNotEmpty) pw.Text('Reason: ${sale.refundReason}'),
             ],
             if (sale.hasPrescription) ...[
@@ -109,18 +109,18 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
             if (data.showsSubtotal) ...[
               _amountRow(
                 'Subtotal',
-                sale.subtotal.format(currency: data.settings.currency),
+                sale.subtotal.formatForReceipt(currency: data.settings.currency),
                 font,
               ),
               _amountRow(
                 'Discount',
-                sale.discount.format(currency: data.settings.currency),
+                sale.discount.formatForReceipt(currency: data.settings.currency),
                 font,
               ),
             ],
             _amountRow(
               'Total',
-              sale.total.format(currency: data.settings.currency),
+              sale.total.formatForReceipt(currency: data.settings.currency),
               fontBold,
               prominent: true,
             ),
@@ -128,29 +128,29 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
             pw.Text(data.paymentLine),
             if (sale.isRefund) ...[
               if (data.refundSplit case final split?) ...[
-                _amountRow('Cash back', split.cash.format(currency: data.settings.currency), font),
-                _amountRow('M-Pesa back', split.mpesa.format(currency: data.settings.currency), font),
+                _amountRow('Cash back', split.cash.formatForReceipt(currency: data.settings.currency), font),
+                _amountRow('M-Pesa back', split.mpesa.formatForReceipt(currency: data.settings.currency), font),
               ],
             ] else if (sale.isSplitPayment) ...[
               _amountRow(
                 'Cash received',
-                sale.cashReceived!.format(currency: data.settings.currency),
+                sale.cashReceived!.formatForReceipt(currency: data.settings.currency),
                 font,
               ),
               _amountRow(
                 'Paid via M-Pesa',
-                sale.gatewayPortion.format(currency: data.settings.currency),
+                sale.gatewayPortion.formatForReceipt(currency: data.settings.currency),
                 font,
               ),
             ] else if (sale.cashReceived != null) ...[
               _amountRow(
                 'Cash received',
-                sale.cashReceived!.format(currency: data.settings.currency),
+                sale.cashReceived!.formatForReceipt(currency: data.settings.currency),
                 font,
               ),
               _amountRow(
                 sale.cashWasShort ? 'Still owed' : 'Change due',
-                sale.changeDueAbs!.format(currency: data.settings.currency),
+                sale.changeDueAbs!.formatForReceipt(currency: data.settings.currency),
                 font,
               ),
             ],
@@ -159,7 +159,7 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
             if (data.statusLine case final line?) pw.Text(line),
             if (!sale.isRefund) ...[
               if (data.refundedTotal.cents > 0)
-                pw.Text('Refunded: ${data.refundedTotal.format(currency: data.settings.currency)}'),
+                pw.Text('Refunded: ${data.refundedTotal.formatForReceipt(currency: data.settings.currency)}'),
             ],
             if (data.settings.receiptPaymentLine case final payTo?) ...[
               solidDivider(),
