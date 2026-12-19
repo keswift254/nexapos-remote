@@ -23,6 +23,7 @@ import 'package:nexapos_mobile/domain/services/stock_service.dart';
 import 'package:nexapos_mobile/features/dashboard/dashboard_screen.dart' show expiryAlertProvider;
 import 'package:nexapos_mobile/features/products/expiring_soon_screen.dart';
 import 'package:nexapos_mobile/features/products/expiry_date_field.dart';
+import 'package:nexapos_mobile/domain/services/category_service.dart' show commonMedicineCategories;
 import 'package:nexapos_mobile/features/products/product_form_sheet.dart';
 import 'package:nexapos_mobile/features/products/stock_adjustment_sheet.dart';
 import 'package:nexapos_mobile/features/settings/chemist_settings_screen.dart';
@@ -157,10 +158,20 @@ void main() {
       await tester.enterText(find.byKey(const Key('chemist-warning-days')), '60');
       await tester.tap(find.byKey(const Key('chemist-save')));
       await tester.pumpAndSettle();
-      expect(find.text('Chemist features are on for this shop.'), findsOneWidget);
+      expect(find.textContaining('Chemist features are on for this shop.'), findsOneWidget);
       final row = (await tester.runAsync(() => db.select(db.businessSettings).getSingle()))!;
       expect(row.chemistFeatures, isTrue);
       expect(row.expiryWarningDays, 60);
+
+      // 2.1.14: the usual medicine categories came with it - each once
+      Future<List<String>> names() async =>
+          (await tester.runAsync(() => db.select(db.categories).get()))!.map((c) => c.name).toList();
+      expect(await names(), containsAll(commonMedicineCategories));
+      final count = (await names()).length;
+      await tester.tap(find.byKey(const Key('chemist-add-categories')));
+      await tester.pumpAndSettle();
+      expect(find.text('The shop already has every one of the usual medicine categories.'), findsOneWidget);
+      expect((await names()).length, count, reason: 'nothing is added twice');
     });
 
     testWidgets('2.1.5: the price factors and the fill-in switch are saved for the shop', (tester) async {

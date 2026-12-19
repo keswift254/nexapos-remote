@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/money.dart';
 import '../../domain/services/business_settings_service.dart';
+import '../../domain/services/category_service.dart';
 import '../../domain/services/chemist_pricing.dart';
 import '../../domain/services/chemist_settings.dart';
 
@@ -45,6 +46,21 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
         '${wholesalePrice.toMajorDouble.toStringAsFixed(2)}.';
   }
 
+  /// For a shop that had Chemist features on before 2.1.14: the medicine categories it does not have yet.
+  Future<void> _addCategories() async {
+    setState(() => _saving = true);
+    final added = await ref.read(categoryServiceProvider).addMissing(commonMedicineCategories);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(added == 0
+            ? 'The shop already has every one of the usual medicine categories.'
+            : '$added medicine ${added == 1 ? 'category was' : 'categories were'} added.'),
+      ));
+  }
+
   Future<void> _save() async {
     final days = int.tryParse(_days.text.trim());
     if (days == null) {
@@ -56,6 +72,7 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
       _saving = true;
       _error = null;
     });
+    final wasOn = ref.read(chemistSettingsProvider).value?.enabled ?? false;
     final result = await saveChemistSettings(
       ref.read(businessSettingsServiceProvider),
       enabled: _enabled ?? false,
@@ -65,11 +82,20 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
       wholesaleFactor: parsePriceFactor(_wholesaleFactor.text),
     );
     if (!mounted) return;
+    // turned on now: the usual medicine categories, each only if the shop does not have it yet
+    final added = result.isOk && !wasOn && (_enabled ?? false)
+        ? await ref.read(categoryServiceProvider).addMissing(commonMedicineCategories)
+        : 0;
+    if (!mounted) return;
     result.when(
       ok: (_) {
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text((_enabled ?? false) ? 'Chemist features are on for this shop.' : 'Chemist features are off.')),
+          SnackBar(
+            content: Text((_enabled ?? false)
+                ? 'Chemist features are on for this shop.${added > 0 ? ' $added medicine categories were added.' : ''}'
+                : 'Chemist features are off.'),
+          ),
         );
       },
       failure: (message) => setState(() {
@@ -121,6 +147,19 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
                         'in single units (tablets).'),
                     const _Point('The NexaPOS Lite till (old iPad) does not show prescription-only medicines and sells '
                         'single units only.'),
+                    const _Point('The usual medicine categories (Painkillers, Antibiotics, Antimalarials, Cough & Cold, '
+                        'Vitamins & Supplements, Antacids, First Aid, Skin Care, Baby Care) are added when it is turned '
+                        'on - each only if the shop does not have it yet.'),
+                    if (ref.watch(chemistSettingsProvider).value?.enabled ?? false)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const Key('chemist-add-categories'),
+                          onPressed: _saving ? null : _addCategories,
+                          icon: const Icon(Icons.category_outlined),
+                          label: const Text('Add the usual medicine categories'),
+                        ),
+                      ),
                     const SizedBox(height: 16),
                     TextField(
                       key: const Key('chemist-warning-days'),

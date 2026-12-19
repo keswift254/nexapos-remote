@@ -102,7 +102,7 @@ void main() {
     expect(find.text('None in stock'), findsOneWidget);
   });
 
-  testWidgets('a result already in the cart says so, with how many', (tester) async {
+  testWidgets('a result already in the cart says so, with how many - and still shows its stock', (tester) async {
     await pumpCart(tester, size: const Size(1200, 1600), inCart: 3);
     container.read(cartProvider.notifier).addProduct(products[1]);
     await tester.pump();
@@ -112,7 +112,10 @@ void main() {
     final label = find.byKey(const Key('cart-search-in-cart-p2'));
     expect(label, findsOneWidget);
     expect(find.descendant(of: label, matching: find.text('In cart × 2')), findsOneWidget);
-    expect(find.byKey(const Key('cart-search-in-inventory-p2')), findsNothing);
+    // 2.1.14 (owner, 2026-12-19): its stock stays in sight while it is in the cart
+    final stock = find.byKey(const Key('cart-search-in-inventory-p2'));
+    expect(stock, findsOneWidget);
+    expect(find.descendant(of: stock, matching: find.textContaining('in stock')), findsOneWidget);
   });
 
   testWidgets('picking one that is in the cart adds one more to its line and takes the cashier there, marked',

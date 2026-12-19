@@ -18,7 +18,10 @@ import '../../domain/services/session_service.dart';
 import '../../domain/services/till_sale_service.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../licensing/free_trial.dart';
-import '../products/products_screen.dart' show allProductsProvider;
+import '../../domain/entities/category.dart';
+import '../products/products_screen.dart' show allProductsProvider, productFormCategoriesProvider;
+import '../products/shelf_expiry.dart';
+import '../products/stock_level.dart';
 import 'add_item_actions.dart';
 import 'cart_notifier.dart';
 import 'cart_state.dart';
@@ -364,6 +367,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       if (id != null) inCart[id] = (inCart[id] ?? 0) + item.units;
     }
     final asksForPack = chemistFeaturesOn(ref);
+    final details = _LineDetails.of(context, ref);
     final products = productsAsync.value;
     final shown = _matchesFor(products ?? const [], _query);
     final Widget list;
@@ -396,8 +400,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               key: Key('cart-search-result-${product.id}'),
               dense: true,
               title: Text(product.name),
-              subtitle: Text(product.priceFor(cartState.saleType).format()),
-              trailing: _SearchPlace(productId: product.id, inCart: inCart[product.id], stock: product.stockQty),
+              subtitle: details.line(context, product.priceFor(cartState.saleType).format(), product.id, product.categoryId,
+                  key: Key('cart-search-details-${product.id}')),
+              trailing: _SearchPlace(product: product, inCart: inCart[product.id]),
               // a medicine sold in packs always asks how it is sold this time (Chemist features)
               onTap: () => inCart.containsKey(product.id) && !(asksForPack && product.packs.isNotEmpty)
                   ? _showInCart(product)
@@ -795,6 +800,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
     final productsAsync = ref.watch(allProductsProvider);
     final wide = MediaQuery.sizeOf(context).width >= splitSaleScreenWidth;
+    // each cart line's category, expiry and stock (owner, 2026-12-19)
+    final details = _LineDetails.of(context, ref);
+    final productById = {for (final p in productsAsync.value ?? const <Product>[]) p.id: p};
+    Widget lineDetails(int i) {
+      final item = cartState.items[i];
+      final product = item.productId == null ? null : productById[item.productId];
+      return details.line(context, '${item.unitPrice.format()} each', item.productId, product?.categoryId,
+          stockOf: product, key: Key('cart-line-details-${item.lineId}'));
+    }
 
     final cartList = ListView(
       controller: _cartScroll,
@@ -837,7 +851,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       spacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text('${cartState.items[i].unitPrice.format()} each'),
+                        lineDetails(i),
                         _LinePriceType(
                           key: Key('cart-line-type-${cartState.items[i].lineId}'),
                           wholesale: cartState.items[i].wholesaleIn(cartState.saleType),
@@ -846,7 +860,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                         ),
                       ],
                     )
-                  : Text('${cartState.items[i].unitPrice.format()} each'),
+                  : lineDetails(i),
               leading: IconButton(
                 icon: const Icon(Icons.remove_circle_outline),
                 onPressed: () =>
@@ -1311,30 +1325,88 @@ class _ChangeDueRow extends StatelessWidget {
 
 /// The small label on an item in the items list: the product is already in the cart (how many), or how many are in
 /// stock.
+/// Where a search result stands: "In cart × N" when it is in the cart, and always its stock - green above the reorder
+/// level, red at or below it (owner, 2026-12-19: "when a product is already in cart I can no longer see its stock").
 class _SearchPlace extends StatelessWidget {
-  const _SearchPlace({required this.productId, required this.inCart, required this.stock});
-  final String productId;
+  const _SearchPlace({required this.product, required this.inCart});
+  final Product product;
   final int? inCart;
-  final int stock;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final there = inCart != null;
-    return Container(
-      key: Key(there ? 'cart-search-in-cart-$productId' : 'cart-search-in-inventory-$productId'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: there ? scheme.primary : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        there ? 'In cart × $inCart' : (stock > 0 ? '$stock in stock' : 'None in stock'),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: there ? scheme.onPrimary : (stock > 0 ? scheme.onSurfaceVariant : scheme.error),
-              fontWeight: FontWeight.w600,
+    final label = Theme.of(context).textTheme.labelSmall;
+    final stock = product.stockQty;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (inCart != null)
+          Container(
+            key: Key('cart-search-in-cart-${product.id}'),
+            margin: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)),
+            child: Text('In cart × $inCart',
+                style: label?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w600)),
+          ),
+        Container(
+          key: Key('cart-search-in-inventory-${product.id}'),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: stockLevelColor(context, product).withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            stock > 0 ? '$stock in stock' : 'None in stock',
+            style: label?.copyWith(color: stockLevelColor(context, product), fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The small print under an item's name on New Sale - in the list and on a cart line: its price, its category and
+/// (Chemist features) the batch that sells next with its expiry and batch number (owner, 2026-12-19).
+class _LineDetails {
+  _LineDetails._(this.categoryNames, this.expiries, this.today);
+
+  factory _LineDetails.of(BuildContext context, WidgetRef ref) {
+    final categories = ref.watch(productFormCategoriesProvider).value ?? const <Category>[];
+    final expiries = chemistFeaturesOn(ref)
+        ? (ref.watch(shelfExpiryProvider).value ?? const <String, ShelfExpiry>{})
+        : const <String, ShelfExpiry>{};
+    return _LineDetails._({for (final c in categories) c.id: c.name}, expiries, shelfToday(ref));
+  }
+
+  final Map<String, String> categoryNames;
+  final Map<String, ShelfExpiry> expiries;
+  final String today;
+
+  /// [stockOf]: also the product's stock, green above its reorder level and red at or below it (on a cart line).
+  Widget line(BuildContext context, String price, String? productId, String? categoryId,
+      {Product? stockOf, Key? key}) {
+    final category = categoryId == null ? null : categoryNames[categoryId];
+    final expiry = productId == null ? null : expiries[productId];
+    return Text.rich(
+      TextSpan(
+        text: price,
+        children: [
+          if (category != null) TextSpan(text: ' · $category'),
+          if (expiry != null) ...[
+            const TextSpan(text: ' · '),
+            TextSpan(text: expiry.label(today: today), style: shelfExpiryStyle(context, expiry, today)),
+          ],
+          if (stockOf != null) ...[
+            const TextSpan(text: ' · '),
+            TextSpan(
+              text: stockOf.stockQty > 0 ? '${stockOf.stockQty} in stock' : 'None in stock',
+              style: TextStyle(color: stockLevelColor(context, stockOf), fontWeight: FontWeight.w600),
             ),
+          ],
+        ],
       ),
+      key: key,
     );
   }
 }

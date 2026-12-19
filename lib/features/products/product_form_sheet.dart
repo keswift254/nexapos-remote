@@ -13,9 +13,12 @@ import '../../data/local/database.dart' show AppDatabase;
 import '../../domain/entities/product.dart';
 import '../../domain/services/chemist_pricing.dart';
 import '../../domain/services/chemist_settings.dart';
+import '../../domain/entities/category.dart';
+import '../../domain/services/category_service.dart';
 import '../../domain/services/product_service.dart';
 import '../../domain/services/stock_service.dart' show expiryDateForStorage;
 import 'expiry_date_field.dart';
+import 'shelf_expiry.dart';
 import 'products_screen.dart';
 
 /// One pack being edited on the product form (Chemist features).
@@ -129,6 +132,44 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
   }
 
   /// setState that also keeps the draft up to date.
+  /// Makes a new category from the form and picks it. A name already there (also a disabled one, or in other capitals)
+  /// is picked instead of made twice - two categories of one name would both sync to every till.
+  Future<void> _newCategory(List<Category> categories) async {
+    final name = await showDialog<String>(context: context, builder: (_) => const _NewCategoryDialog());
+    if (!mounted || name == null || name.trim().isEmpty) return;
+    final wanted = name.trim().toLowerCase();
+    final service = ref.read(categoryServiceProvider);
+    Category? match;
+    for (final c in categories) {
+      if (c.name.trim().toLowerCase() == wanted) match = c;
+    }
+    String? message;
+    if (match != null) {
+      if (!match.isActive) await service.setActive(match.id, true);
+      message = '"${match.name}" is already a category - it is picked.';
+    } else {
+      final result = await service.create(name);
+      if (!mounted) return;
+      result.when(
+        ok: (category) => match = category,
+        failure: (error) => message = error,
+      );
+    }
+    if (!mounted) return;
+    ref.invalidate(productFormCategoriesProvider);
+    if (match != null) {
+      final picked = match!;
+      _change(() {
+        _categoryId = picked.id;
+        _restoreCount++;
+        _error = null;
+      });
+    }
+    if (message != null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message!)));
+    }
+  }
+
   void _change(VoidCallback fn) {
     setState(fn);
     _draftChanged();
@@ -592,15 +633,33 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
               categoriesAsync.when(
                 loading: () => const LinearProgressIndicator(),
                 error: (e, _) => Text('Failed to load categories: $e'),
-                data: (categories) => DropdownButtonFormField<String>(
-                  key: ValueKey('product-category-$_restoreCount'),
-                  initialValue: categories.any((c) => c.isActive && c.id == _categoryId) ? _categoryId : null,
-                  decoration: const InputDecoration(labelText: 'Category'),
-                  items: categories
-                      .where((c) => c.isActive)
-                      .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
-                      .toList(),
-                  onChanged: (id) => _change(() => _categoryId = id),
+                data: (categories) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey('product-category-$_restoreCount'),
+                        initialValue: categories.any((c) => c.isActive && c.id == _categoryId) ? _categoryId : null,
+                        decoration: const InputDecoration(labelText: 'Category'),
+                        items: categories
+                            .where((c) => c.isActive)
+                            .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
+                            .toList(),
+                        onChanged: (id) => _change(() => _categoryId = id),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // a category that is not listed yet is made right here (owner, 2026-12-19)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: IconButton.filledTonal(
+                        key: const Key('product-category-new'),
+                        tooltip: 'New category',
+                        icon: const Icon(Icons.add),
+                        onPressed: _submitting ? null : () => _newCategory(categories),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 12),
@@ -690,6 +749,10 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
                   ),
                 ],
               ],
+              if (_isEdit && chemistOn) ...[
+                const SizedBox(height: 12),
+                ShelfBatchesPanel(productId: widget.existing!.id),
+              ],
               if (chemistOn) ..._chemistFields(context),
               if (_error != null) ...[
                 const SizedBox(height: 12),
@@ -708,4 +771,44 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
       ),
     );
   }
+}
+
+/// Asks for a new category's name. Its own state, so the text field lives exactly as long as the dialog (also while it
+/// closes).
+class _NewCategoryDialog extends StatefulWidget {
+  const _NewCategoryDialog();
+
+  @override
+  State<_NewCategoryDialog> createState() => _NewCategoryDialogState();
+}
+
+class _NewCategoryDialogState extends State<_NewCategoryDialog> {
+  final _name = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('New category'),
+        content: TextField(
+          key: const Key('new-category-name'),
+          controller: _name,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Category name'),
+          onSubmitted: (value) => Navigator.pop(context, value),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(
+            key: const Key('new-category-save'),
+            onPressed: () => Navigator.pop(context, _name.text),
+            child: const Text('Add'),
+          ),
+        ],
+      );
 }
