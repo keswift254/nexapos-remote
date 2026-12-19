@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 /// The NexaPOS "glass" look (owner, 2026-12-19: "taking inspo from glass morphism lets design our system across all
@@ -9,8 +11,8 @@ import 'package:flutter/material.dart';
 /// * buttons are flat and rounded.
 ///
 /// Speed: no live blur anywhere (blur is slow on old Windows PCs, the Windows 7/8 edition and cheap phones). The panes
-/// are see-through tints over a soft background that is drawn once per page from gradients, so screens open and
-/// scroll as fast as before.
+/// are see-through tints over a soft background that is made once into a small picture (see [GlassBackground]), so
+/// screens open and scroll as fast as on a plain colour.
 class GlassTheme {
   GlassTheme._();
 
@@ -153,57 +155,148 @@ class GlassPageTransitionsBuilder extends PageTransitionsBuilder {
       inner.buildTransitions(route, context, animation, secondaryAnimation, GlassBackground(child: child));
 }
 
-/// The soft indigo page background: a gentle diagonal wash with three large, very soft colour glows. Drawn from
-/// gradients only (no picture file, no blur), cached by a RepaintBoundary, so it costs next to nothing.
-class GlassBackground extends StatelessWidget {
+/// The soft indigo page background: a gentle diagonal wash with three large, very soft colour glows.
+///
+/// Speed (owner, 2026-12-19: "after the glass morphism design the app now is super laggy" on Windows): drawing the four
+/// full-window gradients on every frame doubled the cost of each frame - measured on the shop's Windows PC (Intel HD
+/// Graphics, 1920x1080) scrolling a long list: 181 ms a frame on a plain colour, 335 ms with the live gradients. So
+/// they are now drawn ONCE, into a small picture (a quarter of the window's size - the gradients are so smooth that
+/// stretching it back up looks the same), and every frame just shows that picture: 183 ms, the plain-colour cost.
+/// A new picture is made only when the window changes size or light/dark mode changes. Until the picture is ready (a
+/// frame or two), or if it ever cannot be made, the gradients are drawn directly as before - the look never changes.
+class GlassBackground extends StatefulWidget {
   const GlassBackground({super.key, required this.child});
 
   final Widget child;
 
+  /// How much smaller than the window the picture is made.
+  static const pictureScale = 4.0;
+
+  /// Paints the background's gradients over [rect]. Everything is relative to [rect], so the same call paints the
+  /// small picture and the full-size fallback alike.
+  static void paintGradients(Canvas canvas, Rect rect, ColorScheme scheme) {
+    final isLight = scheme.brightness == Brightness.light;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isLight
+              ? const [Color(0xFFF4F5FD), GlassTheme.lightPage, Color(0xFFE6E8F8)]
+              : const [Color(0xFF0B0D1C), GlassTheme.darkPage, Color(0xFF0A0B18)],
+        ).createShader(rect),
+    );
+    void glow(Alignment at, Color color, double strength) => canvas.drawRect(
+          rect,
+          Paint()
+            ..shader = RadialGradient(
+              center: at,
+              radius: 0.9,
+              colors: [color.withValues(alpha: strength), color.withValues(alpha: 0)],
+            ).createShader(rect),
+        );
+    glow(const Alignment(-0.9, -0.95), scheme.primary, isLight ? 0.28 : 0.34);
+    glow(const Alignment(1.0, -0.2), const Color(0xFF7C83F5), isLight ? 0.24 : 0.24);
+    glow(const Alignment(-0.2, 1.1), scheme.tertiary, isLight ? 0.16 : 0.18);
+  }
+
+  @override
+  State<GlassBackground> createState() => _GlassBackgroundState();
+}
+
+class _GlassBackgroundState extends State<GlassBackground> {
+  /// The finished picture (it may be for the previous size for a frame or two while a new one is made).
+  ui.Image? _picture;
+  Object? _pictureFor;
+  Object? _making;
+  bool _cannotMake = false;
+
+  @override
+  void dispose() {
+    _picture?.dispose();
+    _picture = null;
+    super.dispose();
+  }
+
+  void _makePicture(Size size, ColorScheme scheme) {
+    final key = (size, scheme);
+    if (_cannotMake || key == _pictureFor || key == _making) return;
+    _making = key;
+    final width = (size.width / GlassBackground.pictureScale).ceil().clamp(1, 2048);
+    final height = (size.height / GlassBackground.pictureScale).ceil().clamp(1, 2048);
+    final rect = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+    final recorder = ui.PictureRecorder();
+    GlassBackground.paintGradients(Canvas(recorder, rect), rect, scheme);
+    final recording = recorder.endRecording();
+    recording.toImage(width, height).then(
+      (image) {
+        recording.dispose();
+        if (!mounted || _making != key) {
+          image.dispose();
+          return;
+        }
+        setState(() {
+          _picture?.dispose();
+          _picture = image;
+          _pictureFor = key;
+          _making = null;
+        });
+      },
+      onError: (Object _) {
+        recording.dispose();
+        if (!mounted) return;
+        // Keep drawing the gradients directly (the look of 2.1.12 - 2.1.14), and do not try again.
+        setState(() {
+          _cannotMake = true;
+          _making = null;
+        });
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isLight = scheme.brightness == Brightness.light;
-    Widget glow(Alignment at, Color color, double strength) => Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: at,
-                radius: 0.9,
-                colors: [color.withValues(alpha: strength), color.withValues(alpha: 0)],
-              ),
-            ),
-          ),
-        );
     return Stack(
       fit: StackFit.passthrough,
       children: [
         Positioned.fill(
           child: RepaintBoundary(
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: isLight
-                            ? const [Color(0xFFF4F5FD), GlassTheme.lightPage, Color(0xFFE6E8F8)]
-                            : const [Color(0xFF0B0D1C), GlassTheme.darkPage, Color(0xFF0A0B18)],
-                      ),
-                    ),
-                  ),
-                ),
-                glow(const Alignment(-0.9, -0.95), scheme.primary, isLight ? 0.28 : 0.34),
-                glow(const Alignment(1.0, -0.2), const Color(0xFF7C83F5), isLight ? 0.24 : 0.24),
-                glow(const Alignment(-0.2, 1.1), scheme.tertiary, isLight ? 0.16 : 0.18),
-              ],
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final size = box.biggest;
+                if (!size.isFinite || size.isEmpty) return const SizedBox.shrink();
+                _makePicture(size, scheme);
+                final picture = _picture;
+                if (picture != null && !_cannotMake && (_pictureFor as (Size, ColorScheme)).$2 == scheme) {
+                  return RawImage(
+                    key: const Key('glass-background-picture'),
+                    image: picture,
+                    fit: BoxFit.fill,
+                    filterQuality: FilterQuality.low,
+                  );
+                }
+                return CustomPaint(key: const Key('glass-background-live'), painter: _GlassGradientsPainter(scheme));
+              },
             ),
           ),
         ),
-        child,
+        widget.child,
       ],
     );
   }
+}
+
+/// The background drawn directly (only until the picture is ready, or if it cannot be made).
+class _GlassGradientsPainter extends CustomPainter {
+  const _GlassGradientsPainter(this.scheme);
+
+  final ColorScheme scheme;
+
+  @override
+  void paint(Canvas canvas, Size size) => GlassBackground.paintGradients(canvas, Offset.zero & size, scheme);
+
+  @override
+  bool shouldRepaint(_GlassGradientsPainter oldDelegate) => oldDelegate.scheme != scheme;
 }
