@@ -129,6 +129,23 @@ final urlOpenerProvider = Provider<Future<bool> Function(Uri)>(
 /// confirmed. Everything that matters (price, length, whether the payment
 /// really happened, the license itself) is decided by the license server - see
 /// its Purchases service. This just carries the customer through it.
+/// What came of asking for, or checking, the email code before paying (2.1.8).
+class EmailCheckOutcome {
+  /// The server answered (a code is on its way, or the email is confirmed).
+  final bool ok;
+
+  /// The email is confirmed: go on to paying.
+  final bool confirmed;
+
+  /// Fit to show: the server's own words, or what went wrong.
+  final String? message;
+
+  const EmailCheckOutcome.ok({required this.confirmed, this.message}) : ok = true;
+  const EmailCheckOutcome.failed(String this.message)
+      : ok = false,
+        confirmed = false;
+}
+
 class LicensePurchaseService {
   LicensePurchaseService(
     this._ref, {
@@ -220,6 +237,42 @@ class LicensePurchaseService {
       return null;
     }
     return purchase;
+  }
+
+  /// Before paying (2.1.8), step 1: emails a 4-digit code to [email]. [EmailCheckOutcome.confirmed] means no code is
+  /// needed (confirmed on this device in the last day, or a server that does not ask yet): go straight to paying.
+  Future<EmailCheckOutcome> sendEmailCode(String email) async {
+    final trimmed = email.trim();
+    try {
+      final deviceId = await _deviceId();
+      final reply = await _ref
+          .read(licenseGatewayProvider)
+          .sendCheckoutEmailCode(baseUrl: licenseServerBaseUrl, deviceId: deviceId, email: trimmed);
+      await _remember(_emailKey, trimmed);
+      return EmailCheckOutcome.ok(confirmed: reply.confirmed, message: reply.message.isEmpty ? null : reply.message);
+    } on LicenseOfflineException {
+      return const EmailCheckOutcome.failed(_offlineMessage);
+    } on LicenseException catch (e) {
+      return EmailCheckOutcome.failed(e.message);
+    }
+  }
+
+  /// Step 2: the code from the email. [EmailCheckOutcome.confirmed] once it is right.
+  Future<EmailCheckOutcome> confirmEmailCode(String email, String code) async {
+    try {
+      final deviceId = await _deviceId();
+      await _ref.read(licenseGatewayProvider).verifyCheckoutEmailCode(
+            baseUrl: licenseServerBaseUrl,
+            deviceId: deviceId,
+            email: email.trim(),
+            code: code.trim(),
+          );
+      return const EmailCheckOutcome.ok(confirmed: true);
+    } on LicenseOfflineException {
+      return const EmailCheckOutcome.failed(_offlineMessage);
+    } on LicenseException catch (e) {
+      return EmailCheckOutcome.failed(e.message);
+    }
   }
 
   /// Asks the server for a checkout page and remembers the purchase. Throws

@@ -13,6 +13,7 @@ import '../../data/sync/platform_sync_gateway.dart';
 import '../../data/sync/server_reachability.dart';
 import '../../data/sync/sync_table_registry.dart';
 import '../../data/payments/platform_onboarding_gateway.dart';
+import '../entities/business_settings.dart' show maxPriceFactor, minPriceFactor, receiptPaymentTypes;
 import '../entities/product_pack.dart';
 import 'stock_service.dart' show isExpiryDate;
 import 'paystack_credentials_service.dart';
@@ -1626,22 +1627,24 @@ class SyncService {
       _progress('Receiving newer shop changes', completed: received);
       if (!result.hasMore) break;
     }
-    await _fillInChemistFieldsOnce(baseUrl, apiKey);
+    await _fillInChemistFieldsOnce(baseUrl, apiKey, _chemistFieldsFilledFlag, chemistPayloadKeys.keys);
+    // 2.1.5 added fields to the business settings (the receipt's P.O. Box, email and payment details, the Chemist
+    // pricing): a till that had already asked once asks again for that one record.
+    await _fillInChemistFieldsOnce(baseUrl, apiKey, _businessFieldsFilledFlag, const ['business_settings']);
   }
 
   static const _chemistFieldsFilledFlag = 'chemist_fields_filled';
+  static const _businessFieldsFilledFlag = 'business_fields_filled_2_1_5';
 
   /// Chemist features (1.0.100), once per till: a till that ran an older version while other tills used the features
   /// dropped the fields from everything it pulled, and nothing makes the shop send those rows again. So it asks the shop
   /// once what it knows and fills in what it does not have. Until the shop server can answer (an older one) or while
   /// the internet is down, it is simply asked again on the next sync - nothing else waits for it.
-  Future<void> _fillInChemistFieldsOnce(String baseUrl, String apiKey) async {
-    final done = await _db
-        .customSelect("SELECT 1 FROM local_safety_state WHERE id = '$_chemistFieldsFilledFlag'")
-        .get();
+  Future<void> _fillInChemistFieldsOnce(String baseUrl, String apiKey, String flag, Iterable<String> tables) async {
+    final done = await _db.customSelect("SELECT 1 FROM local_safety_state WHERE id = '$flag'").get();
     if (done.isNotEmpty) return;
     try {
-      for (final table in chemistPayloadKeys.keys) {
+      for (final table in tables) {
         var after = 0;
         while (true) {
           final page = await _gateway.chemistFields(baseUrl: baseUrl, apiKey: apiKey, table: table, after: after);
@@ -1655,7 +1658,7 @@ class SyncService {
       return;
     }
     await _db.customStatement(
-      "INSERT OR REPLACE INTO local_safety_state(id, value) VALUES('$_chemistFieldsFilledFlag', '1')",
+      "INSERT OR REPLACE INTO local_safety_state(id, value) VALUES('$flag', '1')",
     );
   }
 
@@ -1696,6 +1699,14 @@ class SyncService {
     'expiryDate': 'expiry_date',
     'chemistFeatures': 'chemist_features',
     'expiryWarningDays': 'expiry_warning_days',
+    'poBox': 'po_box',
+    'email': 'email',
+    'receiptPaymentType': 'receipt_payment_type',
+    'receiptPaymentNumber': 'receipt_payment_number',
+    'receiptPaymentAccount': 'receipt_payment_account',
+    'autoPrices': 'auto_prices',
+    'costFactor': 'cost_factor',
+    'wholesaleFactor': 'wholesale_factor',
   };
 
   /// [value] as the column stores it, or null when it is not a value of the right kind for [key].
@@ -1703,7 +1714,13 @@ class SyncService {
     switch (key) {
       case 'prescriptionOnly':
       case 'chemistFeatures':
+      case 'autoPrices':
         return value is bool ? (value ? 1 : 0) : null;
+      case 'costFactor':
+      case 'wholesaleFactor':
+        return value is int && value >= minPriceFactor && value <= maxPriceFactor ? value : null;
+      case 'receiptPaymentType':
+        return receiptPaymentTypes.contains(value) ? value : null;
       case 'packUnits':
         return value is int && value >= 2 && value <= ProductPack.maxUnits ? value : null;
       case 'expiryWarningDays':

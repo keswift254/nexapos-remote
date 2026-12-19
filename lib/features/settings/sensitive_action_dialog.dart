@@ -177,7 +177,13 @@ class _ApprovalDialogState extends ConsumerState<_ApprovalDialog> {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Expanded(child: SelectableText(secret!)),
+                    Expanded(
+                      child: SelectableText(
+                        groupedAuthenticatorKey(secret!),
+                        key: const Key('authenticator-setup-key'),
+                        style: const TextStyle(fontFamily: 'monospace', fontSize: 16, letterSpacing: 1),
+                      ),
+                    ),
                     IconButton(
                       tooltip: 'Copy setup key',
                       onPressed: () async {

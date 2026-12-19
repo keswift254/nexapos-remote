@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/entities/user_role.dart';
 import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/expiry_service.dart';
 import '../../domain/services/session_service.dart';
 import '../../domain/services/stock_service.dart' show expiryDateLabel;
 
-/// Expiring soon (Chemist features; administrators and managers): every batch with stock left that has expired or
+/// Expiring soon (Chemist features; every role - a cashier sees the list but cannot write stock off): every batch with stock left that has expired or
 /// expires within the shop's warning days, the earliest first. An expired batch can be written off - an ordinary stock
 /// adjustment of what is left of it, with a note naming the batch.
 class ExpiringSoonScreen extends ConsumerStatefulWidget {
@@ -26,7 +27,10 @@ class _ExpiringSoonScreenState extends ConsumerState<ExpiringSoonScreen> {
     _batches = ref.read(expiryServiceProvider).expiringSoon(withinDays: days);
   }
 
+  bool get _canWriteOff => ref.read(sessionProvider.notifier).can(const {UserRole.admin, UserRole.manager});
+
   Future<void> _writeOff(StockBatch batch) async {
+    if (!_canWriteOff) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -116,6 +120,7 @@ class _ExpiringSoonScreenState extends ConsumerState<ExpiringSoonScreen> {
                             _BatchTile(
                               batch: batch,
                               expired: batch.isExpiredOn(today),
+                              canWriteOff: _canWriteOff,
                               onWriteOff: _writingOff ? null : () => _writeOff(batch),
                             ),
                         ],
@@ -128,10 +133,11 @@ class _ExpiringSoonScreenState extends ConsumerState<ExpiringSoonScreen> {
 }
 
 class _BatchTile extends StatelessWidget {
-  const _BatchTile({required this.batch, required this.expired, required this.onWriteOff});
+  const _BatchTile({required this.batch, required this.expired, required this.canWriteOff, required this.onWriteOff});
 
   final StockBatch batch;
   final bool expired;
+  final bool canWriteOff;
   final VoidCallback? onWriteOff;
 
   @override
@@ -148,7 +154,7 @@ class _BatchTile extends StatelessWidget {
         ),
         isThreeLine: true,
         leading: Icon(expired ? Icons.error : Icons.schedule, color: expired ? scheme.error : scheme.tertiary),
-        trailing: expired
+        trailing: expired && canWriteOff
             ? OutlinedButton(onPressed: onWriteOff, child: const Text('Write off'))
             : null,
       ),

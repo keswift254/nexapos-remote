@@ -595,8 +595,10 @@ class _PlanCard extends StatelessWidget {
 }
 
 /// Paystack sends the receipt to an email address, so one is needed. Offers the
-/// address last paid with.
-class _EmailDialog extends StatefulWidget {
+/// address last paid with. From 2.1.8 the address is checked first: a 4-digit code
+/// is emailed to it and typed here (skipped when this email was confirmed on this
+/// device in the last day). Pops the confirmed email, or null when cancelled.
+class _EmailDialog extends ConsumerStatefulWidget {
   const _EmailDialog({
     required this.plan,
     required this.initialEmail,
@@ -608,14 +610,21 @@ class _EmailDialog extends StatefulWidget {
   final Future<String?> lastEmail;
 
   @override
-  State<_EmailDialog> createState() => _EmailDialogState();
+  ConsumerState<_EmailDialog> createState() => _EmailDialogState();
 }
 
-class _EmailDialogState extends State<_EmailDialog> {
+class _EmailDialogState extends ConsumerState<_EmailDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _controller = TextEditingController(
     text: widget.initialEmail ?? '',
   );
+  final _codeController = TextEditingController();
+
+  /// False while asking for the email, true once a code has been sent to it.
+  bool _codeSent = false;
+  bool _busy = false;
+  String? _error;
+  String? _notice;
 
   @override
   void initState() {
@@ -629,85 +638,199 @@ class _EmailDialogState extends State<_EmailDialog> {
   @override
   void dispose() {
     _controller.dispose();
+    _codeController.dispose();
     super.dispose();
   }
 
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
-    Navigator.pop(context, _controller.text.trim());
+  Future<void> _sendCode() async {
+    if (!_codeSent && !_formKey.currentState!.validate()) return;
+    final email = _controller.text.trim();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final outcome = await ref.read(licensePurchaseServiceProvider).sendEmailCode(email);
+    if (!mounted) return;
+    if (outcome.ok && outcome.confirmed) {
+      Navigator.pop(context, email);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      if (outcome.ok) {
+        _codeSent = true;
+        _codeController.clear();
+        _notice = outcome.message;
+      } else {
+        _error = outcome.message;
+      }
+    });
+  }
+
+  Future<void> _confirmCode() async {
+    final code = _codeController.text.trim();
+    if (code.length != 4) {
+      setState(() => _error = 'Enter the 4-digit code from the email.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final email = _controller.text.trim();
+    final outcome = await ref.read(licensePurchaseServiceProvider).confirmEmailCode(email, code);
+    if (!mounted) return;
+    if (outcome.ok && outcome.confirmed) {
+      Navigator.pop(context, email);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = outcome.message;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return AlertDialog(
       title: Text('${widget.plan.label} - ${_shillings(widget.plan.amountKes)}'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Where should we send your receipt? You will pay on the '
-              'next page, by card or M-Pesa.',
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              key: const Key('purchase-email'),
-              controller: _controller,
-              keyboardType: TextInputType.emailAddress,
-              enableInteractiveSelection: true,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: 'Email address',
-                suffixIcon: IconButton(
-                  tooltip: 'Paste email',
-                  icon: const Icon(Icons.content_paste),
-                  onPressed: () async {
-                    final messenger = ScaffoldMessenger.of(context);
-                    try {
-                      final data = await Clipboard.getData(Clipboard.kTextPlain);
-                      if (!mounted || data?.text == null) return;
-                      final email = data!.text!.trim();
-                      _controller.value = TextEditingValue(
-                        text: email,
-                        selection: TextSelection.collapsed(offset: email.length),
-                      );
-                    } catch (_) {
-                      if (!mounted) return;
-                      messenger.showSnackBar(
-                        const SnackBar(content: Text('Clipboard unavailable. Try long-pressing the email field.')),
-                      );
-                    }
-                  },
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!_codeSent) ...[
+                const Text(
+                  'Where should we send your receipt? We email a 4-digit code to '
+                  'check the address, then you pay on the next page, by card or M-Pesa.',
                 ),
-              ),
-              validator: (value) {
-                final text = (value ?? '').trim();
-                if (text.isEmpty) return 'Enter your email address';
-                if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(text)) {
-                  return 'Enter a valid email address';
-                }
-                return null;
-              },
-              onFieldSubmitted: (_) => _submit(),
-            ),
-          ],
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const Key('purchase-email'),
+                  controller: _controller,
+                  keyboardType: TextInputType.emailAddress,
+                  enableInteractiveSelection: true,
+                  autofocus: true,
+                  enabled: !_busy,
+                  decoration: InputDecoration(
+                    labelText: 'Email address',
+                    suffixIcon: IconButton(
+                      tooltip: 'Paste email',
+                      icon: const Icon(Icons.content_paste),
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        try {
+                          final data = await Clipboard.getData(Clipboard.kTextPlain);
+                          if (!mounted || data?.text == null) return;
+                          final email = data!.text!.trim();
+                          _controller.value = TextEditingValue(
+                            text: email,
+                            selection: TextSelection.collapsed(offset: email.length),
+                          );
+                        } catch (_) {
+                          if (!mounted) return;
+                          messenger.showSnackBar(
+                            const SnackBar(content: Text('Clipboard unavailable. Try long-pressing the email field.')),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                  validator: (value) {
+                    final text = (value ?? '').trim();
+                    if (text.isEmpty) return 'Enter your email address';
+                    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(text)) {
+                      return 'Enter a valid email address';
+                    }
+                    return null;
+                  },
+                  onFieldSubmitted: (_) => _busy ? null : _sendCode(),
+                ),
+              ] else ...[
+                Text(
+                  _notice ?? 'We sent a 4-digit code to ${_controller.text.trim()}. Check your spam folder too.',
+                  key: const Key('purchase-code-info'),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Sent to ${_controller.text.trim()}. The code works for 15 minutes.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('purchase-email-code'),
+                  controller: _codeController,
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  enabled: !_busy,
+                  maxLength: 4,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(labelText: '4-digit code'),
+                  onSubmitted: (_) => _busy ? null : _confirmCode(),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  key: const Key('purchase-email-error'),
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: _busy ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          key: const Key('purchase-continue'),
-          onPressed: _submit,
-          child: const Text('Continue to payment'),
-        ),
+        if (_codeSent) ...[
+          TextButton(
+            key: const Key('purchase-resend-code'),
+            onPressed: _busy ? null : _sendCode,
+            child: const Text('Send a new code'),
+          ),
+          TextButton(
+            key: const Key('purchase-other-email'),
+            onPressed: _busy
+                ? null
+                : () => setState(() {
+                      _codeSent = false;
+                      _error = null;
+                      _notice = null;
+                    }),
+            child: const Text('Different email'),
+          ),
+          FilledButton(
+            key: const Key('purchase-confirm-code'),
+            onPressed: _busy ? null : _confirmCode,
+            child: _busy ? const _DialogSpinner() : const Text('Continue to payment'),
+          ),
+        ] else
+          FilledButton(
+            key: const Key('purchase-continue'),
+            onPressed: _busy ? null : _sendCode,
+            child: _busy ? const _DialogSpinner() : const Text('Continue'),
+          ),
       ],
     );
   }
+}
+
+class _DialogSpinner extends StatelessWidget {
+  const _DialogSpinner();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+        height: 18,
+        width: 18,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
 }
 
 /// Watches a payment until it is settled: opens Paystack's page, then asks the

@@ -180,7 +180,7 @@ void main() {
     expect(find.text('Print'), findsNothing);
     expect(find.text('Export PDF'), findsNothing);
     expect(find.widgetWithText(ChoiceChip, 'Daily Sales'), findsOneWidget);
-    expect(find.text('View Report'), findsOneWidget);
+    expect(find.text('Report date'), findsOneWidget, reason: 'the day can still be chosen (it shows at once - no View Report button)');
   });
 
   testWidgets('a cashier can still open a receipt from the list (to reprint or refund it)', (tester) async {

@@ -131,7 +131,7 @@ void main() {
     }
     final check = raw.sqlite3.open(file.path);
     try {
-      expect(check.select('PRAGMA user_version').single.values.single, 8);
+      expect(check.select('PRAGMA user_version').single.values.single, 9);
       for (final entry in chemistColumns.entries) {
         final columns = {for (final row in check.select('PRAGMA table_info("${entry.key}")')) row['name']};
         expect(columns, containsAll(entry.value), reason: entry.key);
@@ -168,7 +168,51 @@ void main() {
     expect(after['sale_items']!.single['price_type'], isNull, reason: 'an existing line is not given one');
     final check = raw.sqlite3.open(file.path);
     try {
-      expect(check.select('PRAGMA user_version').single.values.single, 8);
+      expect(check.select('PRAGMA user_version').single.values.single, 9);
+    } finally {
+      check.close();
+    }
+  });
+
+  test('a database from 2.1.4 gains the receipt details and Chemist pricing, empty, and nothing else changes', () async {
+    const added = [
+      'po_box',
+      'email',
+      'receipt_payment_type',
+      'receipt_payment_number',
+      'receipt_payment_account',
+      'auto_prices',
+      'cost_factor',
+      'wholesale_factor',
+    ];
+    final before = read();
+    // As 2.1.4 left it: schema 8, none of the business settings columns 2.1.5 added.
+    final db = raw.sqlite3.open(file.path);
+    for (final column in added) {
+      db.execute('ALTER TABLE "business_settings" DROP COLUMN "$column"');
+    }
+    db.execute('PRAGMA user_version = 8');
+    db.close();
+
+    await open();
+
+    List<Map<String, Object?>>? withoutAdded(String table, List<Map<String, Object?>>? rows) => rows == null
+        ? null
+        : [
+            for (final row in rows)
+              {...row}..removeWhere((column, _) => table == 'business_settings' && added.contains(column)),
+          ];
+    final after = read();
+    for (final table in before.keys) {
+      expect(withoutAdded(table, after[table]), withoutAdded(table, before[table]), reason: 'the update changed $table');
+    }
+    for (final column in added) {
+      expect(after['business_settings']!.single.containsKey(column), isTrue, reason: column);
+      expect(after['business_settings']!.single[column], isNull, reason: '$column: nothing is filled in');
+    }
+    final check = raw.sqlite3.open(file.path);
+    try {
+      expect(check.select('PRAGMA user_version').single.values.single, 9);
     } finally {
       check.close();
     }

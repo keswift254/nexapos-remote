@@ -43,6 +43,27 @@ class FakeLicenseServer {
   /// The key restore_confirm hands back when the code is right.
   static const restoredLicenseCode = 'REST234567';
 
+  /// "Confirm your email" before paying (2.1.8). False plays a server from before it (404 "Unknown action.").
+  bool emailCodeSupported = true;
+
+  /// The one code checkout_email_verify accepts.
+  String emailCode = '4321';
+
+  /// Emails confirmed on this (fake) server: checkout_email_code answers confirmed for them without a code.
+  final Set<String> confirmedEmails = {};
+
+  /// Overrides the answers to checkout_email_code / checkout_email_verify (e.g. a 429 or 502).
+  http.Response? emailCodeAnswer;
+  http.Response? emailVerifyAnswer;
+
+  /// When true, checkout_start refuses an email that was not confirmed (the server's require_email_code.flag).
+  bool requireEmailCode = false;
+
+  int emailCodeCalls = 0;
+  int emailVerifyCalls = 0;
+  Map<String, dynamic>? lastEmailCode;
+  Map<String, dynamic>? lastEmailVerify;
+
   int plansCalls = 0;
   int restoreStartCalls = 0;
   int restoreConfirmCalls = 0;
@@ -70,11 +91,43 @@ class FakeLicenseServer {
       case 'plans':
         plansCalls++;
         return _json({'success': true, 'purchasing_enabled': purchasingEnabled, 'currency': 'KES', 'plans': plans});
+      case 'checkout_email_code':
+        if (!emailCodeSupported) break;
+        emailCodeCalls++;
+        lastEmailCode = body;
+        final codeAnswer = emailCodeAnswer;
+        if (codeAnswer != null) return codeAnswer;
+        final email = (body['email'] as String? ?? '').toLowerCase();
+        if (confirmedEmails.contains(email)) {
+          return _json({'success': true, 'confirmed': true, 'message': 'This email is already confirmed on this device.'});
+        }
+        return _json({
+          'success': true,
+          'confirmed': false,
+          'message': 'We sent a 4-digit code to $email. Check your spam folder too.',
+        });
+      case 'checkout_email_verify':
+        if (!emailCodeSupported) break;
+        emailVerifyCalls++;
+        lastEmailVerify = body;
+        final verifyAnswer = emailVerifyAnswer;
+        if (verifyAnswer != null) return verifyAnswer;
+        if (body['code'] != emailCode) {
+          return _json({
+            'success': false,
+            'message': 'That code is not right, or it has expired. Check the email, or send a new code.',
+          }, 422);
+        }
+        confirmedEmails.add((body['email'] as String? ?? '').toLowerCase());
+        return _json({'success': true, 'confirmed': true, 'message': 'Email confirmed.'});
       case 'checkout_start':
         startCalls++;
         lastStart = body;
         final answer = startAnswer;
         if (answer != null) return answer;
+        if (requireEmailCode && !confirmedEmails.contains((body['email'] as String? ?? '').toLowerCase())) {
+          return _json({'success': false, 'email_code_required': true, 'message': 'Confirm your email first.'}, 422);
+        }
         final plan = plans.firstWhere((p) => p['id'] == body['plan_id'], orElse: () => plans.first);
         return _json({'success': true, 'reference': reference, 'authorization_url': paymentUrl, 'plan': plan});
       case 'checkout_status':

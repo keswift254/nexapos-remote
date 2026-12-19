@@ -66,6 +66,10 @@ class LatestVersionInfo {
   final String? windowsLegacyInstallerPatchSha256;
   final String? patchApplierUrl;
   final String? patchApplierSha256;
+  // Base64 Ed25519 signature over update_signature.dart's releaseSigningText,
+  // made on the vendor's own PC. A Windows install refuses a release without a
+  // valid one (see UpdateService._installWindows).
+  final String? releaseSignature;
 
   const LatestVersionInfo({
     required this.version,
@@ -85,6 +89,7 @@ class LatestVersionInfo {
     this.windowsLegacyInstallerPatchSha256,
     this.patchApplierUrl,
     this.patchApplierSha256,
+    this.releaseSignature,
   });
 }
 
@@ -158,6 +163,7 @@ class UpdateGateway {
       windowsLegacyInstallerPatchSha256: clean('windows_legacy_installer_patch_sha256'),
       patchApplierUrl: clean('patch_applier_url'),
       patchApplierSha256: clean('patch_applier_sha256'),
+      releaseSignature: clean('release_signature'),
     );
   }
 

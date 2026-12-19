@@ -73,22 +73,26 @@ void main() {
     }
   });
 
-  test('an expiry date is shown and typed DD-MM-YYYY, and stored YYYY-MM-DD', () {
-    expect(expiryDateLabel('2027-01-05'), '05-01-2027');
-    expect(expiryDateLabel('2028-12-31'), '31-12-2028');
+  test('an expiry is shown and typed as month and year (MM-YYYY), and stored as the month\'s last day', () {
+    expect(expiryDateLabel('2027-01-31'), '01-2027');
+    expect(expiryDateLabel('2027-01-05'), '01-2027', reason: 'a 2.1.5 date with another day shows its month');
     expect(expiryDateLabel('not a date'), 'not a date');
-    expect(expiryDateForStorage('05-01-2027'), '2027-01-05');
-    expect(expiryDateForStorage(' 5-1-2027 '), '2027-01-05');
-    expect(expiryDateForStorage('29/02/2028'), '2028-02-29');
-    expect(expiryDateForStorage('31.12.2028'), '2028-12-31');
+    expect(expiryDateForStorage('01-2027'), '2027-01-31');
+    expect(expiryDateForStorage(' 1/2027 '), '2027-01-31');
+    expect(expiryDateForStorage('02.2028'), '2028-02-29', reason: 'leap year');
+    expect(expiryDateForStorage('02 2027'), '2027-02-28');
+    expect(expiryDateForStorage('12-2026'), '2026-12-31');
+    expect(expiryDateForStorage('05-01-2027'), '2027-01-31', reason: 'a full date (as 2.1.5 took) counts as its month');
     expect(expiryDateForStorage(''), '');
-    expect(expiryDateForStorage('2027-01-05'), '2027-01-05', reason: 'the stored form is taken as it is');
-    for (final bad in ['31-02-2027', '29-02-2027', '13-13-2027', '05-01-27', '2027']) {
+    expect(expiryDateForStorage('2027-01-31'), '2027-01-31', reason: 'the stored form is taken as it is');
+    for (final bad in ['13-2027', '00-2027', '31-02-2027', '05-01-27', '2027']) {
       expect(isExpiryDate(expiryDateForStorage(bad)), isFalse, reason: bad);
     }
-    for (final stored in ['2027-01-05', '2028-02-29', '2026-12-31']) {
-      expect(expiryDateForStorage(expiryDateLabel(stored)), stored, reason: 'shown and typed back is the same date');
+    for (final stored in ['2027-01-31', '2028-02-29', '2026-12-31']) {
+      expect(expiryDateForStorage(expiryDateLabel(stored)), stored, reason: 'shown and typed back is the same month');
     }
+    expect(endOfMonthExpiry(2026, 12), '2026-12-31');
+    expect(endOfMonthExpiry(2027, 4), '2027-04-30');
   });
 
   group('what is left of each batch', () {
@@ -162,7 +166,7 @@ void main() {
       for (final bad in ['2027-02-30', '01/03/2027']) {
         final result = await shop.stock
             .applyMovement(productId: panadol, movementType: 'adjustment', delta: 5, expiryDate: bad);
-        expect(result.when(ok: (_) => null, failure: (m) => m), 'Enter the expiry date as a real date, DD-MM-YYYY.');
+        expect(result.when(ok: (_) => null, failure: (m) => m), 'Enter the expiry as month and year, MM-YYYY (like 12-2027).');
       }
       final long = await shop.stock.applyMovement(
           productId: panadol, movementType: 'adjustment', delta: 5, batchNumber: 'B' * 41, expiryDate: '2027-03-01');
@@ -207,6 +211,44 @@ void main() {
       expect([for (final b in after) '${b.productName} ${b.batchNumber}'], ['Ibuprofen I1']);
     });
 
+    test('changing only the expiry gives all the stock on the shelf the new date, quantity unchanged', () async {
+      await receive(10, 'A', '2027-12-31'); // the owner's report: picked a year too late
+      await receive(5, null, null); // and some without a date
+      expect(await expiry.expiringSoon(withinDays: 30), isEmpty);
+
+      clock.value = clock.value.add(const Duration(minutes: 1));
+      final result = await shop.stock
+          .redateShelfStock(productId: panadol, expiryDate: '2027-01-31', batchNumber: 'A');
+      expect(result.when(ok: (n) => n, failure: (m) => m), 15);
+      expect(await stockOf(panadol), 15, reason: 'the quantity does not change');
+      final batches = await expiry.batches();
+      expect([for (final b in batches) '${b.batchNumber} ${b.expiryDate} ${b.received} ${b.remaining}'],
+          ['A 2027-01-31 15 15'], reason: 'the old batch is gone; all 15 now have the new date');
+      expect([for (final b in await expiry.expiringSoon(withinDays: 30)) b.remaining], [15]);
+
+      // stock received afterwards is a batch of its own again; selling takes the earliest first
+      clock.value = clock.value.add(const Duration(minutes: 5));
+      await receive(6, 'B', '2028-06-30');
+      await shop.sell(panadol, 4);
+      final after = {for (final b in await expiry.batches()) b.batchNumber: b.remaining};
+      expect(after, {'A': 11, 'B': 6});
+      // both movements are ordinary adjustments that add up to nothing
+      final redates = await (shop.db.select(shop.db.stockMovements)
+            ..where((m) => m.note.like('Expiry changed to 01-2027%')))
+          .get();
+      expect([for (final m in redates) m.quantity]..sort(), [-15, 15]);
+      expect(redates.every((m) => m.movementType == 'adjustment' && m.expiryDate == '2027-01-31'), isTrue);
+    });
+
+    test('changing only the expiry needs stock and a real date', () async {
+      final none = await shop.stock.redateShelfStock(productId: panadol, expiryDate: '2027-01-31');
+      expect(none.when(ok: (_) => null, failure: (m) => m), contains('no stock'));
+      await receive(3, null, null);
+      final bad = await shop.stock.redateShelfStock(productId: panadol, expiryDate: '13-2027');
+      expect(bad.when(ok: (_) => null, failure: (m) => m), contains('MM-YYYY'));
+      expect(await stockOf(panadol), 3);
+    });
+
     test('a disabled or deleted product is not listed', () async {
       await receive(10, 'OLD', '2027-01-10');
       final product = (await shop.products.findById(panadol))!;
@@ -231,7 +273,7 @@ void main() {
           .getSingle();
       expect(last.quantity, -6);
       expect(last.movementType, 'adjustment');
-      expect(last.note, 'Expired stock written off (batch OLD, expired 10-01-2027)');
+      expect(last.note, 'Expired stock written off (batch OLD, expired 01-2027)');
       expect(await expiry.expiringSoon(withinDays: 30), isEmpty);
 
       // Twice is refused: nothing of it is left.
@@ -341,6 +383,53 @@ void main() {
       expect(settings.businessName, 'Afya Chemist');
       expect(settings.chemistFeatures, isTrue);
       expect(settings.expiryWarningDays, 60);
+    });
+
+    test('2.1.5: the receipt details and the pricing stay when an older till saves the business details', () async {
+      final repository = BusinessSettingsRepositoryImpl(till.db, till.db.businessSettingsDao, till.meta, till.clock);
+      await repository.updateChemistPricing(autoPrices: false, costFactor: 8000, wholesaleFactor: 12000);
+      await repository.update((await repository.get()).copyWith(
+        poBox: '123-00100',
+        email: 'afya@example.com',
+        receiptPaymentType: 'pochi',
+        receiptPaymentNumber: '0712345678',
+      ));
+      final row = await till.db.select(till.db.businessSettings).getSingle();
+      final older = fromOlderTill('business_settings', row.toJson())..['businessName'] = 'Afya Chemist';
+      for (final key in chemistPayloadKeys['business_settings']!) {
+        expect(older.containsKey(key), isFalse, reason: '$key: an older till does not know it');
+      }
+      await syncTableAdapters['business_settings']!.applyPayload(till.db, older);
+      final settings = await repository.get();
+      expect(settings.businessName, 'Afya Chemist');
+      expect([settings.poBox, settings.email, settings.receiptPaymentType, settings.receiptPaymentNumber],
+          ['123-00100', 'afya@example.com', 'pochi', '0712345678']);
+      expect([settings.autoPrices, settings.costFactor, settings.wholesaleFactor], [false, 8000, 12000]);
+    });
+
+    test('2.1.5: a receipt detail taken away is sent as taken away; one this till never knew is not sent', () async {
+      final repository = BusinessSettingsRepositoryImpl(till.db, till.db.businessSettingsDao, till.meta, till.clock);
+      Future<Map<String, dynamic>> sent() async {
+        final rows = await syncTableAdapters['business_settings']!.pendingRowsJson(till.db, till.id, 0);
+        return rows.single;
+      }
+
+      // never set: left out, so it cannot wipe what another till set
+      await repository.update((await repository.get()).copyWith(businessName: 'Afya'));
+      expect((await sent()).containsKey('poBox'), isFalse);
+      expect((await sent()).containsKey('email'), isFalse);
+
+      await repository.update((await repository.get()).copyWith(poBox: '55', email: 'a@b.co'));
+      expect((await sent())['poBox'], '55');
+
+      // taken away: sent empty, and read back as none
+      await repository.update((await repository.get()).copyWith(poBox: null, email: ''));
+      expect((await sent())['poBox'], '');
+      expect((await sent())['email'], '');
+      final settings = await repository.get();
+      expect(settings.poBox, isNull);
+      expect(settings.email, isNull);
+      expect(settings.receiptHeaderLines, isEmpty);
     });
 
     test('saving the business details on this till never touches the switch', () async {
@@ -500,6 +589,32 @@ void main() {
       await late_.products.update((await late_.products.findById(amoxil))!.copyWith(prescriptionOnly: false));
       await late_.syncWithCloud();
       expect((await late_.products.findById(amoxil))!.prescriptionOnly, isFalse);
+    });
+
+    test('2.1.5: a till that had already asked once asks again for the new business settings fields', () async {
+      await first.syncWithCloud();
+      await late_.syncWithCloud();
+      await BusinessSettingsRepositoryImpl(first.db, first.db.businessSettingsDao, first.meta, clock)
+          .updateChemistPricing(autoPrices: false, costFactor: 8000, wholesaleFactor: 12000);
+      clock.value = clock.value.add(const Duration(minutes: 1));
+      final firstSettings = BusinessSettingsRepositoryImpl(first.db, first.db.businessSettingsDao, first.meta, clock);
+      await firstSettings.update((await firstSettings.get()).copyWith(poBox: '42-00200'));
+      await first.syncWithCloud();
+      await late_.syncWithCloud();
+      // As 2.1.4 left the laptop: it pulled them and dropped what it did not know, and had already asked once.
+      await late_.db.applyingShopChanges(() => late_.db.keepingUpdatedAt(() => late_.db.customStatement(
+          'UPDATE business_settings SET po_box = NULL, auto_prices = NULL, cost_factor = NULL, wholesale_factor = NULL')));
+      await late_.db.customStatement("DELETE FROM local_safety_state WHERE id = 'business_fields_filled_2_1_5'");
+      expect(
+          (await late_.db.customSelect("SELECT 1 FROM local_safety_state WHERE id = 'chemist_fields_filled'").get()),
+          isNotEmpty);
+
+      await late_.syncWithCloud();
+      final settings =
+          await BusinessSettingsRepositoryImpl(late_.db, late_.db.businessSettingsDao, late_.meta, clock).get();
+      expect(settings.poBox, '42-00200');
+      expect([settings.autoPrices, settings.costFactor, settings.wholesaleFactor], [false, 8000, 12000]);
+      expect(await late_.waiting(), 0, reason: 'filling in is not an edit of its own');
     });
 
     test('a shop server that cannot answer yet is asked again on the next sync', () async {

@@ -4,6 +4,7 @@
 
 #include "flutter_window.h"
 #include "single_instance.h"
+#include "update_guard.h"
 #include "utils.h"
 
 namespace {
@@ -25,6 +26,10 @@ bool ShowExistingWindow() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Setup is replacing the program files: quit before touching anything; Setup
+  // opens NexaPOS itself when it is done (see update_guard.h).
+  if (UpdateInProgress(kUpdateInProgressName)) return EXIT_SUCCESS;
+
   // A browser return activates the waiting app, without opening its database twice.
   const auto arguments = GetCommandLineArguments();
   if (arguments.size() == 1 &&
@@ -59,15 +64,20 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-#ifdef NEXAPOS_LEGACY_WINDOWS
-  // Windows 7/8 edition only (the legacy build defines this; the Windows 10/11
-  // build does not, so nothing changes there). Flutter now uses Impeller by
-  // default, and Impeller refuses to run without a GPU surface ("Impeller
-  // backend does not support software rendering"). The patched engine below
-  // Windows 10 deliberately draws in software, so on those systems the older
-  // renderer must be used or the engine gives up and the app never opens.
+  // Both editions draw with Flutter's older renderer (Skia), not Impeller.
+  //
+  // Windows 7/8 edition (since 1.0.40): Impeller refuses to run without a GPU
+  // surface ("Impeller backend does not support software rendering"). The
+  // patched engine below Windows 10 deliberately draws in software, so on those
+  // systems the older renderer must be used or the app never opens.
+  //
+  // Windows 10/11 edition (since 2.1.15): owner, 2026-12-19: "on windows ...
+  // the app now is super laggy". Measured on the shop's PC (Intel HD Graphics,
+  // 1920x1080, Flutter 3.47.1) scrolling a long list: Impeller took 181 ms a
+  // frame (5 frames a second) where Skia took 17 ms (48 frames a second) - the
+  // same screen, ten times faster. Skia was Flutter's renderer on Windows for
+  // years and is what the Windows 7/8 edition has always used.
   project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
-#endif
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);

@@ -100,6 +100,37 @@ void main() {
     },
   );
 
+  testWidgets(
+    'never mode: hours without a tap and leaving the app do not lock it',
+    (tester) async {
+      final clock = await pumpLoggedIn(tester, lockMinutes: appLockNever);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(NexaPosApp)),
+      );
+
+      clock.advance(const Duration(hours: 10));
+      await tester.pump(_checkInterval);
+      await tester.pumpAndSettle();
+      expect(container.read(sessionProvider), isNotNull);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pumpAndSettle();
+      clock.advance(const Duration(hours: 3));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(container.read(sessionProvider), isNotNull);
+      expect(find.text('Felix Owner'), findsOneWidget);
+
+      // Signing out still signs out.
+      await container.read(sessionProvider.notifier).logout();
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in'), findsOneWidget);
+    },
+  );
+
   testWidgets('immediate mode locks when the app is left', (tester) async {
     await pumpLoggedIn(tester, lockMinutes: 0);
     final container = ProviderScope.containerOf(

@@ -38,7 +38,7 @@ void main() {
 
     final version = await second.customSelect('PRAGMA user_version').getSingle();
     expect(version.read<int>('user_version'), second.schemaVersion);
-    expect(second.schemaVersion, 8);
+    expect(second.schemaVersion, 9);
   });
 
   test('an old database that genuinely lacks the column still gets it added', () async {

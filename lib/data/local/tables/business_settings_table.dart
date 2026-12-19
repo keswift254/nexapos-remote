@@ -21,4 +21,19 @@ class BusinessSettings extends Table with SyncedColumns {
   // "Expiring soon" list looks (null = 90).
   BoolColumn get chemistFeatures => boolean().nullable()();
   IntColumn get expiryWarningDays => integer().nullable()();
+
+  // 2.1.5, all nullable (null = not set; a detail that was taken away is stored as '' so the removal syncs - see
+  // chemistPayloadKeys). The receipt's P.O. Box and email, and where a customer can pay the shop: the kind
+  // ('paybill', 'buy_goods' or 'pochi'), its number, and the account number (Paybill only).
+  TextColumn get poBox => text().nullable()();
+  TextColumn get email => text().nullable()();
+  TextColumn get receiptPaymentType => text().nullable()();
+  TextColumn get receiptPaymentNumber => text().nullable()();
+  TextColumn get receiptPaymentAccount => text().nullable()();
+  // Chemist features: the product form fills the cost and the wholesale price in from the retail price (null = on);
+  // cost = retail x costFactor, wholesale = cost x wholesaleFactor rounded to the nearest 5. Both factors are stored
+  // in ten-thousandths (7500 = 0.75, 11110 = 1.111; null = those).
+  BoolColumn get autoPrices => boolean().nullable()();
+  IntColumn get costFactor => integer().nullable()();
+  IntColumn get wholesaleFactor => integer().nullable()();
 }

@@ -44,7 +44,7 @@ void main() {
       child: const MaterialApp(home: Scaffold(body: SupportRecoveryDialog()))));
     await tester.pumpAndSettle();
     expect(find.text('Cashier One (cashier-one)'), findsNothing);
-    await tester.enterText(find.widgetWithText(TextField, 'One-time support password'), 'approved-password');
+    await tester.enterText(find.byKey(const Key('support-code')), 'approved-password');
     await tester.runAsync(() async {
       await tester.tap(find.text('Authorize recovery'));
       for (var attempt = 0; attempt < 100; attempt++) {

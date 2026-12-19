@@ -37,6 +37,11 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
   }
 
   Future<void> _submit() async {
+    // Chemist features: no quantity but an expiry = give the stock on the shelf that expiry (2.1.6)
+    if (_deltaController.text.trim().isEmpty && chemistFeaturesOn(ref) && _expiryController.text.trim().isNotEmpty) {
+      await _redate();
+      return;
+    }
     final delta = int.tryParse(_deltaController.text.trim());
     if (delta == null || delta == 0) {
       setState(() => _error = 'Enter a nonzero whole number (use a minus sign to reduce stock).');
@@ -72,6 +77,28 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
     );
   }
 
+  Future<void> _redate() async {
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    final result = await ref.read(stockServiceProvider).redateShelfStock(
+          productId: widget.product.id,
+          expiryDate: expiryDateForStorage(_expiryController.text),
+          batchNumber: _batchController.text,
+          userId: ref.read(sessionProvider)?.id,
+        );
+    result.when(
+      ok: (_) {
+        if (mounted) Navigator.of(context).pop();
+      },
+      failure: (message) => setState(() {
+        _submitting = false;
+        _error = message;
+      }),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -91,9 +118,13 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
           const SizedBox(height: 16),
           TextField(
             controller: _deltaController,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Change in quantity',
-              helperText: 'Positive to add stock, negative to remove (e.g. -3)',
+              helperText: chemistFeaturesOn(ref)
+                  ? 'Positive to add stock, negative to remove (e.g. -3).\n'
+                      'Leave empty to only change the expiry of the ${widget.product.stockQty} in stock.'
+                  : 'Positive to add stock, negative to remove (e.g. -3)',
+              helperMaxLines: 2,
             ),
             keyboardType: const TextInputType.numberWithOptions(signed: true),
             autofocus: true,
@@ -114,7 +145,7 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
                     controller: _batchController,
                     decoration: const InputDecoration(
                       labelText: 'Batch number (optional)',
-                      helperText: 'For stock coming in',
+                      helperText: 'Of the stock coming in, or on the shelf',
                     ),
                   ),
                 ),

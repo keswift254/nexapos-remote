@@ -17,8 +17,8 @@ import 'package:nexapos_mobile/features/checkout/cart_screen.dart';
 import 'package:nexapos_mobile/features/products/products_screen.dart';
 
 /// The cart's search: it stays at the top while a long cart scrolls under it; each result says whether the product is
-/// already in the cart or only in the inventory; and picking one that is in the cart takes the cashier to its line instead
-/// of adding it a second time.
+/// already in the cart or only in the inventory; and picking one that is in the cart adds one more to its line and takes
+/// the cashier to that line (owner, 2026-12-19: "clicking it again will increase the quantity" and keep the highlight).
 class _Session extends SessionNotifier {
   @override
   User? build() => const User(
@@ -102,7 +102,7 @@ void main() {
     expect(find.text('None in stock'), findsOneWidget);
   });
 
-  testWidgets('a result already in the cart says so, with how many', (tester) async {
+  testWidgets('a result already in the cart says so, with how many - and still shows its stock', (tester) async {
     await pumpCart(tester, size: const Size(1200, 1600), inCart: 3);
     container.read(cartProvider.notifier).addProduct(products[1]);
     await tester.pump();
@@ -112,10 +112,13 @@ void main() {
     final label = find.byKey(const Key('cart-search-in-cart-p2'));
     expect(label, findsOneWidget);
     expect(find.descendant(of: label, matching: find.text('In cart × 2')), findsOneWidget);
-    expect(find.byKey(const Key('cart-search-in-inventory-p2')), findsNothing);
+    // 2.1.14 (owner, 2026-12-19): its stock stays in sight while it is in the cart
+    final stock = find.byKey(const Key('cart-search-in-inventory-p2'));
+    expect(stock, findsOneWidget);
+    expect(find.descendant(of: stock, matching: find.textContaining('in stock')), findsOneWidget);
   });
 
-  testWidgets('picking one that is in the cart takes the cashier to its line - it is not added a second time',
+  testWidgets('picking one that is in the cart adds one more to its line and takes the cashier there, marked',
       (tester) async {
     // a phone: thirty items, so the first one is far out of sight once the cart is scrolled to the end
     await pumpCart(tester, size: const Size(400, 800), inCart: 30);
@@ -128,8 +131,8 @@ void main() {
     await tester.tap(find.byKey(const Key('cart-search-result-p1')));
     await tester.pumpAndSettle();
 
-    expect(quantityOf('p1'), 1, reason: 'not added again');
-    expect(container.read(cartProvider).items, hasLength(30));
+    expect(quantityOf('p1'), 2, reason: 'one more');
+    expect(container.read(cartProvider).items, hasLength(30), reason: 'on the same line, not a new one');
     expect(find.byKey(const Key('cart-line-plus-p1')).hitTestable(), findsOneWidget, reason: 'its line is in sight');
     final plus = tester.widget<IconButton>(find.byKey(const Key('cart-line-plus-p1')));
     expect(plus.focusNode!.hasFocus, isTrue, reason: 'the cursor is on its +: Enter adds one more');
@@ -139,7 +142,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
-    expect(quantityOf('p1'), 2, reason: 'Enter on its + adds one more');
+    expect(quantityOf('p1'), 3, reason: 'Enter on its + adds another');
 
     await tester.pump(const Duration(seconds: 4));
     final later = tester.widget<Card>(find.ancestor(of: find.byKey(const Key('cart-line-plus-p1')), matching: find.byType(Card)));

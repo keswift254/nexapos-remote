@@ -18,7 +18,10 @@ import '../../domain/services/session_service.dart';
 import '../../domain/services/till_sale_service.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../licensing/free_trial.dart';
-import '../products/products_screen.dart' show allProductsProvider;
+import '../../domain/entities/category.dart';
+import '../products/products_screen.dart' show allProductsProvider, productFormCategoriesProvider;
+import '../products/shelf_expiry.dart';
+import '../products/stock_level.dart';
 import 'add_item_actions.dart';
 import 'cart_notifier.dart';
 import 'cart_state.dart';
@@ -49,6 +52,9 @@ const safaricomGreen = Color(0xFF43B02A);
 
 /// The same green, darker: white writing on it, and green writing on a light background, stay easy to read.
 const safaricomGreenDeep = Color(0xFF2E7D1D);
+
+/// Chemist features: the one-tap discount on the sale screen (owner, 2026-12-07: "auto discount of 10%").
+const quickDiscountPercent = 10;
 
 /// From this width the sale screen is split in two, side by side: the shop's items (the search and the list) on the left,
 /// the cart, totals, discount and payment on the right. Narrower (a phone), the items are on top and the cart under them.
@@ -109,7 +115,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   void initState() {
     super.initState();
     final cart = ref.read(cartProvider);
-    _discountController.text = cart.discount.cents == 0 ? '' : cart.discount.toMajorDouble.toStringAsFixed(2);
+    _discountController.text = cart.appliedDiscount.cents == 0 ? '' : cart.appliedDiscount.toMajorDouble.toStringAsFixed(2);
     _cashReceivedController.text = cart.cashReceived.cents == 0 ? '' : cart.cashReceived.toMajorDouble.toStringAsFixed(2);
     _phoneController.text = cart.customerPhone;
     CartShortcuts.register(
@@ -204,7 +210,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// A genuine, entered-but-insufficient cash amount - not simply "nothing typed in" (cents == 0), which is the
   /// existing "didn't bother recording it" case and completes as an ordinary cash sale.
   static bool _isCashShortfall(CartState state) {
-    final total = state.discount > state.subtotal ? const Money.zero() : state.subtotal - state.discount;
+    final total = state.appliedDiscount > state.subtotal ? const Money.zero() : state.subtotal - state.appliedDiscount;
     return state.paymentMethod == 'cash' && state.cashReceived.cents > 0 && state.cashReceived < total;
   }
 
@@ -249,8 +255,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// value the cashier is typing already matches the cart, so their cursor is left alone.
   void _syncControllers(CartState next) {
     final typedDiscount = Money.fromMajor(double.tryParse(_discountController.text.trim()) ?? 0);
-    if (typedDiscount != next.discount) {
-      _discountController.text = next.discount.cents == 0 ? '' : next.discount.toMajorDouble.toStringAsFixed(2);
+    if (typedDiscount != next.appliedDiscount) {
+      _discountController.text =
+          next.appliedDiscount.cents == 0 ? '' : next.appliedDiscount.toMajorDouble.toStringAsFixed(2);
     }
     final typedCash = Money.fromMajor(double.tryParse(_cashReceivedController.text.trim()) ?? 0);
     if (typedCash != next.cashReceived) {
@@ -298,11 +305,23 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
-  /// [product] is already in the cart: rather than adding it a second time, its line is brought into sight, marked for a
-  /// moment, and given the cursor - on its + button, so Enter adds one more if that is what the customer wants.
+  /// [product] is already in the cart: one more goes on its line (owner, 2026-12-19: "clicking it again will increase the
+  /// quantity"), and the line is still brought into sight, marked for a moment, and given the cursor - on its + button,
+  /// so Enter adds another.
   void _showInCart(Product product) {
     _searchController.clear();
     _shownTimer?.cancel();
+    final items = ref.read(cartProvider).items;
+    final index = items.indexWhere((item) => item.productId == product.id);
+    if (index >= 0) {
+      ref.read(cartProvider.notifier).updateQuantity(index, items[index].quantity + 1);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Added one more "${product.name}" (${items[index].quantity + 1} on that line).'),
+          duration: const Duration(seconds: 1),
+        ),
+      );
+    }
     setState(() {
       _query = '';
       _shownProductId = product.id;
@@ -327,8 +346,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   }
 
   /// The items side: the search box, made to stand out, at the top, and the shop's items under it - every item on sale,
-  /// or those whose name has what is typed. Tapping an item puts it in the cart; one already there is shown in the cart
-  /// instead of being added a second time.
+  /// or those whose name has what is typed. Tapping an item puts it in the cart; tapping one already there adds one more
+  /// to its line and shows that line.
   Widget _itemsPane(
     BuildContext context,
     CartNotifier cart,
@@ -348,6 +367,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       if (id != null) inCart[id] = (inCart[id] ?? 0) + item.units;
     }
     final asksForPack = chemistFeaturesOn(ref);
+    final details = _LineDetails.of(context, ref);
     final products = productsAsync.value;
     final shown = _matchesFor(products ?? const [], _query);
     final Widget list;
@@ -380,8 +400,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               key: Key('cart-search-result-${product.id}'),
               dense: true,
               title: Text(product.name),
-              subtitle: Text(product.priceFor(cartState.saleType).format()),
-              trailing: _SearchPlace(productId: product.id, inCart: inCart[product.id], stock: product.stockQty),
+              subtitle: details.line(context, product.priceFor(cartState.saleType).format(), product.id, product.categoryId,
+                  key: Key('cart-search-details-${product.id}')),
+              trailing: _SearchPlace(product: product, inCart: inCart[product.id]),
               // a medicine sold in packs always asks how it is sold this time (Chemist features)
               onTap: () => inCart.containsKey(product.id) && !(asksForPack && product.packs.isNotEmpty)
                   ? _showInCart(product)
@@ -397,7 +418,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         Material(
           key: const Key('cart-search-bar'),
           elevation: 3,
-          color: theme.scaffoldBackgroundColor,
+          // solid: the glass theme's page colour (the Scaffold itself is see-through since 2026-12-19)
+          color: theme.canvasColor,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
             child: Row(
@@ -562,7 +584,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final state = ref.read(cartProvider);
       final result = await service.start(
         cart: state.items,
-        discount: state.discount,
+        discount: state.appliedDiscount,
         saleType: state.saleType,
         userId: userId,
         mpesaPhone: usePaymentPage ? '' : state.customerPhone,
@@ -588,7 +610,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final state = ref.read(cartProvider);
     final result = await service.checkout(
       cart: state.items,
-      discount: state.discount,
+      discount: state.appliedDiscount,
       saleType: state.saleType,
       paymentMethod: paymentMethod,
       referenceNote: '',
@@ -642,7 +664,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final state = ref.read(cartProvider);
     final result = await service.start(
       cart: state.items,
-      discount: state.discount,
+      discount: state.appliedDiscount,
       saleType: state.saleType,
       userId: userId,
       cashReceived: cashReceived,
@@ -687,7 +709,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final state = ref.read(cartProvider);
     final outcome = await ref.read(tillSaleServiceProvider).complete(
       cart: state.items,
-      discount: state.discount,
+      discount: state.appliedDiscount,
       saleType: state.saleType,
       userId: userId,
       typedCode: _tillCodeController.text,
@@ -762,7 +784,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final cart = ref.read(cartProvider.notifier);
     final userId = ref.watch(sessionProvider)?.id;
     final heldCount = ref.watch(heldSalesProvider).length;
-    final discount = cartState.discount;
+    final discount = cartState.appliedDiscount;
     final total = discount > cartState.subtotal
         ? const Money.zero()
         : cartState.subtotal - discount;
@@ -778,6 +800,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
     final productsAsync = ref.watch(allProductsProvider);
     final wide = MediaQuery.sizeOf(context).width >= splitSaleScreenWidth;
+    // each cart line's category, expiry and stock (owner, 2026-12-19)
+    final details = _LineDetails.of(context, ref);
+    final productById = {for (final p in productsAsync.value ?? const <Product>[]) p.id: p};
+    Widget lineDetails(int i) {
+      final item = cartState.items[i];
+      final product = item.productId == null ? null : productById[item.productId];
+      return details.line(context, '${item.unitPrice.format()} each', item.productId, product?.categoryId,
+          stockOf: product, key: Key('cart-line-details-${item.lineId}'));
+    }
 
     final cartList = ListView(
       controller: _cartScroll,
@@ -820,7 +851,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       spacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text('${cartState.items[i].unitPrice.format()} each'),
+                        lineDetails(i),
                         _LinePriceType(
                           key: Key('cart-line-type-${cartState.items[i].lineId}'),
                           wholesale: cartState.items[i].wholesaleIn(cartState.saleType),
@@ -829,7 +860,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                         ),
                       ],
                     )
-                  : Text('${cartState.items[i].unitPrice.format()} each'),
+                  : lineDetails(i),
               leading: IconButton(
                 icon: const Icon(Icons.remove_circle_outline),
                 onPressed: () =>
@@ -963,13 +994,34 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           ),
         ],
         const SizedBox(height: 16),
-        TextField(
-          controller: _discountController,
-          decoration: const InputDecoration(labelText: 'Discount'),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          onChanged: (value) => cart.setDiscount(
-            Money.fromMajor(double.tryParse(value.trim()) ?? 0),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('cart-discount'),
+                controller: _discountController,
+                decoration: InputDecoration(
+                  labelText: cartState.discountPercent > 0 ? 'Discount (${cartState.discountPercent}%)' : 'Discount',
+                ),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                // typing an amount is the manual discount (it ends a percent discount)
+                onChanged: (value) => cart.setDiscount(
+                  Money.fromMajor(double.tryParse(value.trim()) ?? 0),
+                ),
+              ),
+            ),
+            // Chemist features (owner, 2026-12-07): besides typing a discount, one tap gives 10% off - it follows the
+            // cart as lines are added. Tapped again, the discount is back to typing one in.
+            if (chemistFeaturesOn(ref) || cartState.discountPercent > 0) ...[
+              const SizedBox(width: 12),
+              FilterChip(
+                key: const Key('cart-discount-10'),
+                label: const Text('10% off'),
+                selected: cartState.discountPercent == quickDiscountPercent,
+                onSelected: (on) => cart.setDiscountPercent(on ? quickDiscountPercent : 0),
+              ),
+            ],
+          ],
         ),
         const SizedBox(height: 16),
         _TotalsRow(label: 'Subtotal', value: cartState.subtotal),
@@ -1273,30 +1325,88 @@ class _ChangeDueRow extends StatelessWidget {
 
 /// The small label on an item in the items list: the product is already in the cart (how many), or how many are in
 /// stock.
+/// Where a search result stands: "In cart × N" when it is in the cart, and always its stock - green above the reorder
+/// level, red at or below it (owner, 2026-12-19: "when a product is already in cart I can no longer see its stock").
 class _SearchPlace extends StatelessWidget {
-  const _SearchPlace({required this.productId, required this.inCart, required this.stock});
-  final String productId;
+  const _SearchPlace({required this.product, required this.inCart});
+  final Product product;
   final int? inCart;
-  final int stock;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final there = inCart != null;
-    return Container(
-      key: Key(there ? 'cart-search-in-cart-$productId' : 'cart-search-in-inventory-$productId'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: there ? scheme.primary : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        there ? 'In cart × $inCart' : (stock > 0 ? '$stock in stock' : 'None in stock'),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: there ? scheme.onPrimary : (stock > 0 ? scheme.onSurfaceVariant : scheme.error),
-              fontWeight: FontWeight.w600,
+    final label = Theme.of(context).textTheme.labelSmall;
+    final stock = product.stockQty;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (inCart != null)
+          Container(
+            key: Key('cart-search-in-cart-${product.id}'),
+            margin: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)),
+            child: Text('In cart × $inCart',
+                style: label?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w600)),
+          ),
+        Container(
+          key: Key('cart-search-in-inventory-${product.id}'),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: stockLevelColor(context, product).withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            stock > 0 ? '$stock in stock' : 'None in stock',
+            style: label?.copyWith(color: stockLevelColor(context, product), fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The small print under an item's name on New Sale - in the list and on a cart line: its price, its category and
+/// (Chemist features) the batch that sells next with its expiry and batch number (owner, 2026-12-19).
+class _LineDetails {
+  _LineDetails._(this.categoryNames, this.expiries, this.today);
+
+  factory _LineDetails.of(BuildContext context, WidgetRef ref) {
+    final categories = ref.watch(productFormCategoriesProvider).value ?? const <Category>[];
+    final expiries = chemistFeaturesOn(ref)
+        ? (ref.watch(shelfExpiryProvider).value ?? const <String, ShelfExpiry>{})
+        : const <String, ShelfExpiry>{};
+    return _LineDetails._({for (final c in categories) c.id: c.name}, expiries, shelfToday(ref));
+  }
+
+  final Map<String, String> categoryNames;
+  final Map<String, ShelfExpiry> expiries;
+  final String today;
+
+  /// [stockOf]: also the product's stock, green above its reorder level and red at or below it (on a cart line).
+  Widget line(BuildContext context, String price, String? productId, String? categoryId,
+      {Product? stockOf, Key? key}) {
+    final category = categoryId == null ? null : categoryNames[categoryId];
+    final expiry = productId == null ? null : expiries[productId];
+    return Text.rich(
+      TextSpan(
+        text: price,
+        children: [
+          if (category != null) TextSpan(text: ' · $category'),
+          if (expiry != null) ...[
+            const TextSpan(text: ' · '),
+            TextSpan(text: expiry.label(today: today), style: shelfExpiryStyle(context, expiry, today)),
+          ],
+          if (stockOf != null) ...[
+            const TextSpan(text: ' · '),
+            TextSpan(
+              text: stockOf.stockQty > 0 ? '${stockOf.stockQty} in stock' : 'None in stock',
+              style: TextStyle(color: stockLevelColor(context, stockOf), fontWeight: FontWeight.w600),
             ),
+          ],
+        ],
       ),
+      key: key,
     );
   }
 }

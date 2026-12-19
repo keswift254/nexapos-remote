@@ -111,14 +111,18 @@ void main() {
       await _show(tester, refundData());
       expect(find.byKey(const Key('receipt-refund-title')), findsOneWidget);
       expect(find.text('REFUND'), findsOneWidget);
-      expect(find.text('Refund of: SALE-1'), findsOneWidget);
+      expect(find.text('Refund of: SALE1'), findsOneWidget, reason: 'SALE-1: its 5 letters / numbers (2.1.11)');
       expect(find.text('Reason: Wrong goods'), findsOneWidget);
-      expect(find.text('Refunded by: Otieno'), findsOneWidget);
-      expect(find.text('Cashier: Otieno'), findsNothing);
-      expect(find.text('Paid back via: Cash'), findsOneWidget);
-      expect(find.textContaining('-2 x KES 100.00'), findsOneWidget);
-      expect(find.text('-KES 200.00'), findsWidgets);
-      expect(find.text('-KES 180.00'), findsOneWidget, reason: 'the total, after the discount share');
+      expect(find.textContaining('Refunded by: Otieno'), findsOneWidget);
+      expect(find.textContaining('| Otieno'), findsNothing);
+      expect(find.text('Paid back: Cash'), findsOneWidget);
+      // the items table (2.1.8): Qty -2, Price 100, Amount -200 (2.1.11: no .00 on whole amounts)
+      final items = find.byKey(const Key('receipt-items'));
+      expect(find.descendant(of: items, matching: find.text('-2')), findsOneWidget);
+      expect(find.descendant(of: items, matching: find.text('100')), findsOneWidget);
+      expect(find.descendant(of: items, matching: find.text('-200')), findsOneWidget);
+      expect(find.text('-KES 200'), findsWidgets);
+      expect(find.text('-KES 180'), findsOneWidget, reason: 'the total, after the discount share');
     });
 
     testWidgets('has none of the lines that only make sense for a sale: status, sale type, cash received, change', (tester) async {
@@ -134,13 +138,13 @@ void main() {
       await _show(tester, refundData(method: 'paystack', cash: -5000));
       expect(find.text('Cash back'), findsOneWidget);
       expect(find.text('M-Pesa back'), findsOneWidget);
-      expect(find.text('KES 50.00'), findsOneWidget);
-      expect(find.text('KES 130.00'), findsOneWidget);
+      expect(find.text('KES 50'), findsOneWidget);
+      expect(find.text('KES 130'), findsOneWidget);
     });
 
     testWidgets('an M-Pesa refund says it was paid back via M-Pesa', (tester) async {
       await _show(tester, refundData(method: 'mpesa_manual'));
-      expect(find.text('Paid back via: M-Pesa (Manual)'), findsOneWidget);
+      expect(find.textContaining('Paid back: M-Pesa'), findsOneWidget);
     });
   });
 
@@ -153,20 +157,24 @@ void main() {
           refundedTotal: Money(refunded),
         );
 
-    testWidgets('an ordinary sale looks as it always did', (tester) async {
+    testWidgets('an ordinary sale: the compact receipt (owner, 2026-12-10)', (tester) async {
       await _show(tester, saleData());
-      expect(find.text('Cashier: Wanjiru'), findsOneWidget);
-      expect(find.text('Status: PAID'), findsOneWidget);
-      expect(find.text('Sale type: Retail'), findsOneWidget);
-      expect(find.text('Payment: Cash'), findsOneWidget);
+      expect(find.textContaining('Served by: Wanjiru'), findsOneWidget, reason: 'who served, under the payment (2.1.8)');
+      expect(find.textContaining('Date:'), findsNothing);
+      expect(find.textContaining('Status:'), findsNothing, reason: 'a paid sale needs no status');
+      expect(find.textContaining('Sale type:'), findsNothing, reason: 'retail is the usual');
+      expect(find.text('Subtotal'), findsNothing, reason: 'no discount');
+      expect(find.text('Discount'), findsNothing);
+      expect(find.text('TOTAL'), findsOneWidget);
+      expect(find.text('Paid: Cash'), findsOneWidget);
+      expect(find.text('For installation send WhatsApp: 0768415017'), findsOneWidget, reason: 'kept (owner)');
       expect(find.text('REFUND'), findsNothing);
       expect(find.byKey(const Key('receipt-refunded-total')), findsNothing);
     });
 
     testWidgets('shows how much has been given back', (tester) async {
       await _show(tester, saleData(refunded: 10000));
-      expect(find.text('Refunded: KES 100.00'), findsOneWidget);
-      expect(find.text('Status: PAID'), findsOneWidget);
+      expect(find.text('Refunded: KES 100'), findsOneWidget);
     });
 
     testWidgets('a manager and an administrator get a Refund button; a cashier does not; nobody logged in does not', (tester) async {

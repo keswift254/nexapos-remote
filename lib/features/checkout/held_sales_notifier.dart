@@ -32,7 +32,8 @@ class HeldSale {
 
   Money get total {
     final subtotal = cart.subtotal;
-    return cart.discount > subtotal ? const Money.zero() : subtotal - cart.discount;
+    final discount = cart.appliedDiscount;
+    return discount > subtotal ? const Money.zero() : subtotal - discount;
   }
 
   Map<String, dynamic> toJson() => {

@@ -75,12 +75,12 @@ class FakeShopCloud {
   }
 
   /// What the shop knows of [table]'s Chemist fields (the server's ChemistFields::known): nothing unless the switch was
-  /// ever on; each record whose current version (newest updatedAt, then the larger device id; the first for a record
+  /// ever on (the business settings excepted: since 2.1.5 they also carry the receipt details); each record whose current version (newest updatedAt, then the larger device id; the first for a record
   /// that never changes) has one set, with the ones that are set.
   List<Map<String, dynamic>> chemistFieldsKnown(String table) {
     final fields = chemistPayloadKeys[table] ?? const <String>[];
     final everUsed = changes.any((c) => c['table_name'] == 'business_settings' && (c['payload'] as Map)['chemistFeatures'] == true);
-    if (!everUsed) return const [];
+    if (!everUsed && table != 'business_settings') return const [];
     final changing = const {'products', 'sales', 'business_settings'}.contains(table);
     final current = <String, Map<String, dynamic>>{};
     for (final change in changes.where((c) => c['table_name'] == table)) {

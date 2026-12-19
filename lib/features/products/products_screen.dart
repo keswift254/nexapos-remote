@@ -14,6 +14,8 @@ import '../../domain/services/category_service.dart';
 import '../../domain/services/product_service.dart';
 import '../../domain/services/session_service.dart';
 import 'product_form_sheet.dart';
+import 'shelf_expiry.dart';
+import 'stock_level.dart';
 import 'stock_adjustment_sheet.dart';
 import 'shop_transfer_dialog.dart';
 import '../../domain/entities/user_role.dart';
@@ -242,6 +244,9 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
             error: (_, _) => const <Category>[],
           );
           final categoryNames = {for (final c in categories) c.id: c.name};
+          // Chemist features: the batch that sells next, beside the price (owner, 2026-12-19)
+          final shelfExpiry = ref.watch(shelfExpiryProvider).value ?? const <String, ShelfExpiry>{};
+          final today = shelfToday(ref);
           final scoped = widget.lowStockOnly
               ? products.where((p) => p.isLowStock).toList()
               : products;
@@ -282,10 +287,21 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                             if (product.prescriptionOnly) 'Prescription only',
                             for (final pack in product.packs) '${pack.label} ${pack.retailPrice.format()}',
                           ].map((note) => ' · $note').join();
+                    final expiry = chemistOn ? shelfExpiry[product.id] : null;
                     return ListTile(
                       title: Text(product.name),
-                      subtitle: Text(
-                        '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}$chemistNote',
+                      subtitle: Text.rich(
+                        TextSpan(
+                          text: '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}',
+                          children: [
+                            if (expiry != null) ...[
+                              const TextSpan(text: ' · '),
+                              TextSpan(text: expiry.label(today: today), style: shelfExpiryStyle(context, expiry, today)),
+                            ],
+                            TextSpan(text: chemistNote),
+                          ],
+                        ),
+                        key: Key('inventory-subtitle-${product.id}'),
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -296,13 +312,8 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                             children: [
                               Text(
                                 '${product.stockQty} in stock',
-                                style: product.isLowStock
-                                    ? TextStyle(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error,
-                                      )
-                                    : null,
+                                // green above the reorder level, red at or below it (owner, 2026-12-19)
+                                style: TextStyle(color: stockLevelColor(context, product), fontWeight: FontWeight.w600),
                               ),
                               if (!product.isActive)
                                 Text(

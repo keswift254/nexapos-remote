@@ -35,6 +35,11 @@ class _BusinessSettingsScreenState
   final _addressController = TextEditingController();
   final _phoneController = TextEditingController();
   final _footerController = TextEditingController();
+  final _poBoxController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _paymentNumberController = TextEditingController();
+  final _paymentAccountController = TextEditingController();
+  String? _paymentType; // null = no payment details on the receipt
   final _currencyController = TextEditingController();
   final _printerIpController = TextEditingController();
   final _windowsPrinterNameController = TextEditingController();
@@ -72,6 +77,10 @@ class _BusinessSettingsScreenState
     _addressController.dispose();
     _phoneController.dispose();
     _footerController.dispose();
+    _poBoxController.dispose();
+    _emailController.dispose();
+    _paymentNumberController.dispose();
+    _paymentAccountController.dispose();
     _currencyController.dispose();
     _printerIpController.dispose();
     _windowsPrinterNameController.dispose();
@@ -159,6 +168,11 @@ class _BusinessSettingsScreenState
     _addressController.text = settings.address ?? '';
     _phoneController.text = settings.phone ?? '';
     _footerController.text = settings.receiptFooter ?? '';
+    _poBoxController.text = settings.poBox ?? '';
+    _emailController.text = settings.email ?? '';
+    _paymentType = receiptPaymentTypes.contains(settings.receiptPaymentType) ? settings.receiptPaymentType : null;
+    _paymentNumberController.text = settings.receiptPaymentNumber ?? '';
+    _paymentAccountController.text = settings.receiptPaymentAccount ?? '';
     _currencyController.text = settings.currency;
     _paperWidthMm = settings.paperWidthMm;
   }
@@ -176,6 +190,11 @@ class _BusinessSettingsScreenState
           receiptFooter: _footerController.text,
           currency: _currencyController.text,
           paperWidthMm: _paperWidthMm,
+          poBox: _poBoxController.text,
+          email: _emailController.text,
+          receiptPaymentType: _paymentType,
+          receiptPaymentNumber: _paymentNumberController.text,
+          receiptPaymentAccount: _paymentAccountController.text,
         );
 
     if (!mounted) return;
@@ -261,12 +280,73 @@ class _BusinessSettingsScreenState
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  key: const Key('business-po-box'),
+                  controller: _poBoxController,
+                  decoration: const InputDecoration(
+                    labelText: 'P.O. Box (optional)',
+                    hintText: '123-00100 Nairobi',
+                    helperText: 'Printed as "P.O. Box 123-00100 Nairobi".',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
                   controller: _phoneController,
                   decoration: const InputDecoration(
                     labelText: 'Phone (optional)',
+                    helperText: 'Printed as "Tel: ...".',
                   ),
                   keyboardType: TextInputType.phone,
                 ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const Key('business-email'),
+                  controller: _emailController,
+                  decoration: const InputDecoration(
+                    labelText: 'Company email (optional)',
+                  ),
+                  keyboardType: TextInputType.emailAddress,
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Payment details on the receipt',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String?>(
+                  key: const Key('business-payment-type'),
+                  initialValue: _paymentType,
+                  decoration: const InputDecoration(labelText: 'Customers can pay by'),
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('None')),
+                    DropdownMenuItem(value: 'paybill', child: Text('Paybill (with account number)')),
+                    DropdownMenuItem(value: 'buy_goods', child: Text('Buy Goods (till number)')),
+                    DropdownMenuItem(value: 'pochi', child: Text('Pochi la Biashara')),
+                  ],
+                  onChanged: (type) => setState(() => _paymentType = type),
+                ),
+                if (_paymentType != null) ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    key: const Key('business-payment-number'),
+                    controller: _paymentNumberController,
+                    decoration: InputDecoration(
+                      labelText: switch (_paymentType) {
+                        'paybill' => 'Paybill number',
+                        'buy_goods' => 'Till number',
+                        _ => 'Pochi phone number',
+                      },
+                    ),
+                    keyboardType: TextInputType.number,
+                  ),
+                  if (_paymentType == 'paybill') ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const Key('business-payment-account'),
+                      controller: _paymentAccountController,
+                      decoration: const InputDecoration(labelText: 'Account number'),
+                    ),
+                  ],
+                ],
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _footerController,

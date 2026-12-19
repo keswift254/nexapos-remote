@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart' as cg;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -10,10 +12,35 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:nexapos_mobile/core/result.dart';
 import 'package:nexapos_mobile/data/update/update_gateway.dart';
+import 'package:nexapos_mobile/data/update/update_signature.dart';
 import 'package:nexapos_mobile/domain/services/update_service.dart';
+
+// Releases in these tests are signed with a key made here (the real private
+// keys never leave the vendor's PC); UpdateService is told to trust only it.
+late cg.SimpleKeyPair _testKey;
+late String _testPublicKey;
+
+/// [published] plus a valid release_signature over exactly what the app reads from it.
+Future<Map<String, Object?>> _signed(Map<String, Object?> published) async {
+  final info = await UpdateGateway(
+    MockClient(
+      (_) async => http.Response(jsonEncode({'success': true, ...published}), 200),
+    ),
+  ).fetchLatestVersion();
+  final signature = await cg.Ed25519().sign(
+    utf8.encode(releaseSigningText(info!)),
+    keyPair: _testKey,
+  );
+  return {...published, 'release_signature': base64.encode(signature.bytes)};
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    _testKey = await cg.Ed25519().newKeyPair();
+    _testPublicKey = base64.encode((await _testKey.extractPublicKey()).bytes);
+  });
 
   setUp(() {
     PackageInfo.setMockInitialValues(
@@ -99,6 +126,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           legacyWindowsEditionProvider.overrideWithValue(legacyEdition),
+          releaseSigningKeysProvider.overrideWithValue([_testPublicKey]),
           updateGatewayProvider.overrideWith(
             (ref) => UpdateGateway(
               MockClient(
@@ -152,7 +180,7 @@ void main() {
     });
 
     test('install() in the legacy edition refuses to fall back to the Windows 10 installer', () async {
-      final container = buildContainer(modernOnly, legacyEdition: true);
+      final container = buildContainer(await _signed(modernOnly), legacyEdition: true);
       final info = (await container.read(updateServiceProvider).checkForUpdate()).latest!;
 
       final result = await container.read(updateServiceProvider).install(info);
@@ -179,6 +207,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           legacyWindowsEditionProvider.overrideWithValue(false),
+          releaseSigningKeysProvider.overrideWithValue([_testPublicKey]),
           updateGatewayProvider.overrideWith(
             (ref) => UpdateGateway(
               MockClient(
@@ -210,7 +239,7 @@ void main() {
     test(
       'no patch fields published: falls through to the full-installer flow without attempting a patch',
       () async {
-        final result = await install(buildContainer(baseInfo));
+        final result = await install(buildContainer(await _signed(baseInfo)));
         expect(result.isFailure, isTrue);
       },
     );
@@ -227,7 +256,7 @@ void main() {
           'patch_applier_url': 'https://example.com/apply.exe',
           'patch_applier_sha256': List.filled(64, 'b').join(),
         };
-        final result = await install(buildContainer(published));
+        final result = await install(buildContainer(await _signed(published)));
         expect(result.isFailure, isTrue);
       },
     );
@@ -245,7 +274,7 @@ void main() {
           'patch_applier_url': 'https://example.com/apply.exe',
           'patch_applier_sha256': List.filled(64, 'b').join(),
         };
-        final result = await install(buildContainer(published));
+        final result = await install(buildContainer(await _signed(published)));
         expect(result.isFailure, isTrue);
       },
     );
@@ -283,8 +312,9 @@ void main() {
           'patch_applier_sha256': applierSha256,
         };
 
+        final signedPublished = await _signed(published);
         final container = buildContainer(
-          published,
+          signedPublished,
           handler: (request) async {
             final url = request.url.toString();
             if (url.contains('bundle.nxbundle')) {
@@ -293,7 +323,7 @@ void main() {
             if (url.contains('apply.exe')) {
               return http.Response.bytes(applierBytes, 200);
             }
-            return http.Response(jsonEncode({'success': true, ...published}), 200);
+            return http.Response(jsonEncode({'success': true, ...signedPublished}), 200);
           },
         );
 
@@ -301,6 +331,103 @@ void main() {
         expect(result.isFailure, isTrue);
       },
     );
+  });
+
+  group('signed releases (2.1.8): a Windows install checks the signature first', () {
+    const release = {
+      'version': '1.0.46',
+      'windows_installer_url': 'https://example.com/setup.exe',
+      'android_url': 'https://example.com/app.apk',
+      'patch_from_version': '1.0.0',
+      'windows_installer_patch_url': 'https://example.com/bundle.nxbundle',
+      'windows_installer_patch_sha256':
+          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      'patch_applier_url': 'https://example.com/apply.exe',
+      'patch_applier_sha256':
+          'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+    };
+
+    /// Installs what the server answers, and counts every file download.
+    Future<(Result<void>, int)> installFrom(Map<String, Object?> published) async {
+      var downloads = 0;
+      final container = ProviderContainer(
+        overrides: [
+          legacyWindowsEditionProvider.overrideWithValue(false),
+          releaseSigningKeysProvider.overrideWithValue([_testPublicKey]),
+          updateGatewayProvider.overrideWith(
+            (ref) => UpdateGateway(
+              MockClient((request) async {
+                if (request.url.query.contains('latest_version')) {
+                  return http.Response(jsonEncode({'success': true, ...published}), 200);
+                }
+                downloads++;
+                return http.Response.bytes([1, 2, 3], 200);
+              }),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final info = (await container.read(updateServiceProvider).checkForUpdate()).latest!;
+      final result = await container.read(updateServiceProvider).install(info);
+      return (result, downloads);
+    }
+
+    String messageOf(Result<void> result) => (result as Failure<void>).message;
+
+    test('an unsigned release is refused before anything is downloaded', () async {
+      final (result, downloads) = await installFrom(release);
+      expect(result.isFailure, isTrue);
+      if (Platform.isWindows) {
+        expect(messageOf(result), contains('not signed by NexaPOS'));
+        expect(downloads, 0);
+      }
+    });
+
+    test('a release changed after signing is refused before anything is downloaded', () async {
+      final signed = await _signed(release);
+      final (result, downloads) = await installFrom({
+        ...signed,
+        'windows_installer_url': 'https://evil.example/setup.exe',
+      });
+      expect(result.isFailure, isTrue);
+      if (Platform.isWindows) {
+        expect(messageOf(result), contains('not signed by NexaPOS'));
+        expect(downloads, 0);
+      }
+    });
+
+    test('a signature by a key the app does not trust is refused', () async {
+      final stranger = await cg.Ed25519().newKeyPair();
+      final signed = await _signed(release);
+      final info = await UpdateGateway(
+        MockClient((_) async => http.Response(jsonEncode({'success': true, ...signed}), 200)),
+      ).fetchLatestVersion();
+      final strangerSignature = await cg.Ed25519().sign(
+        utf8.encode(releaseSigningText(info!)),
+        keyPair: stranger,
+      );
+      final (result, downloads) = await installFrom({
+        ...release,
+        'release_signature': base64.encode(strangerSignature.bytes),
+      });
+      expect(result.isFailure, isTrue);
+      if (Platform.isWindows) {
+        expect(messageOf(result), contains('not signed by NexaPOS'));
+        expect(downloads, 0);
+      }
+    });
+
+    test('a properly signed release gets past the check (and on to the patch download)', () async {
+      final (result, downloads) = await installFrom(await _signed(release));
+      // Still a failure - the fake bundle does not match its SHA-256 and there is
+      // no installer checksum - but not because of the signature.
+      expect(result.isFailure, isTrue);
+      if (Platform.isWindows) {
+        expect(messageOf(result), isNot(contains('not signed')));
+        expect(downloads, greaterThan(0));
+      }
+    });
   });
 
   group('UpdateService.checkForUpdate', () {

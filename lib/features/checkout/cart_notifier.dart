@@ -210,7 +210,12 @@ class CartNotifier extends _$CartNotifier {
     state = state.copyWith(items: items);
   }
 
-  void setDiscount(Money discount) => state = state.copyWith(discount: discount);
+  /// A discount typed in (an amount) - also ends a percent discount.
+  void setDiscount(Money discount) => state = state.copyWith(discount: discount, discountPercent: 0);
+
+  /// Chemist features: a discount of [percent] of the subtotal, following the cart (0 = none: back to typing one in).
+  void setDiscountPercent(int percent) =>
+      state = state.copyWith(discount: const Money.zero(), discountPercent: percent.clamp(0, 100));
 
   void setPaymentMethod(String method) {
     // 'intasend' and 'mpesa' are retired - no cashier can select them anymore (cart_screen.dart's picker no longer offers
@@ -250,6 +255,7 @@ Map<String, dynamic> cartStateToJson(CartState state) => {
   'paymentMethod': state.paymentMethod,
   'referenceNote': state.referenceNote,
   'cashReceived': state.cashReceived.cents,
+  'discountPercent': state.discountPercent,
 };
 
 CartState cartStateFromJson(Map<String, dynamic> json) => CartState(
@@ -263,6 +269,8 @@ CartState cartStateFromJson(Map<String, dynamic> json) => CartState(
   paymentMethod: json['paymentMethod'] as String,
   referenceNote: json['referenceNote'] as String,
   cashReceived: Money(json['cashReceived'] as int),
+  // (a cart saved by a version before 2.1.5 has none)
+  discountPercent: json['discountPercent'] is int ? json['discountPercent'] as int : 0,
 );
 
 Map<String, dynamic> cartItemToJson(CartItem item) => {

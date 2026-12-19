@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'core/glass_theme.dart';
 import 'core/providers.dart';
 import 'core/cart_shortcuts.dart';
 import 'core/keyboard_back.dart';
@@ -156,7 +157,6 @@ Future<String?> _redirectOrThrow(Ref ref, String location) async {
   const inventoryRoles = {UserRole.admin, UserRole.manager};
   if ((location == '/categories' ||
           location == '/products' ||
-          location == '/expiring-soon' ||
           location == '/expenses' ||
           location.startsWith('/refund/')) &&
       !inventoryRoles.contains(user.role)) {
@@ -618,7 +618,9 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
     final lastActivity = _lastActivity;
     if (lastActivity == null) return;
     final minutes = ref.read(appLockSettingsProvider);
-    if (minutes == 0) return;
+    // 0 locks on leaving the app (didChangeAppLifecycleState), appLockNever
+    // not at all: neither has an idle timer.
+    if (minutes <= 0) return;
     if (ref.read(clockProvider).now().difference(lastActivity) >=
         Duration(minutes: minutes)) {
       ref.read(sessionProvider.notifier).logout();
@@ -635,16 +637,9 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
       behavior: HitTestBehavior.translucent,
       child: MaterialApp.router(
         title: 'NexaPOS',
-        theme: ThemeData(
-          colorSchemeSeed: Colors.indigo,
-          brightness: Brightness.light,
-          useMaterial3: true,
-        ),
-        darkTheme: ThemeData(
-          colorSchemeSeed: Colors.indigo,
-          brightness: Brightness.dark,
-          useMaterial3: true,
-        ),
+        // The glass look (2026-12-19): same indigo colours, frosted surfaces - see core/glass_theme.dart.
+        theme: GlassTheme.light(),
+        darkTheme: GlassTheme.dark(),
         themeMode: themeMode,
         routerConfig: router,
         builder: (context, child) => CallbackShortcuts(
@@ -682,9 +677,14 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
               );
             },
           },
-          child: FocusTraversalGroup(
-            policy: ReadingOrderTraversalPolicy(),
-            child: child ?? const SizedBox.shrink(),
+          // The glass background is painted here, once, behind every screen: go_router builds its pages without the
+          // theme's page transitions, so a background added there was never drawn and the see-through screens showed
+          // the window's black (owner's screenshots, 2026-12-19).
+          child: GlassBackground(
+            child: FocusTraversalGroup(
+              policy: ReadingOrderTraversalPolicy(),
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),

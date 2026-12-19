@@ -1,0 +1,53 @@
+name: Installer update test
+
+# A NexaPOS opened during a silent update must not leave the till half updated
+# (2026-12-11). Runs the real setup script against stand-in programs on a
+# throwaway Windows machine - never run these installers on a shop PC.
+on:
+  push:
+    paths:
+      - 'windows/setup/**'
+      - 'windows/runner/update_guard.h'
+      - 'windows/runner/main.cpp'
+      - 'test/installer/**'
+      - '.github/workflows/installer-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-race:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install the setup compiler
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install Inno Setup.' }
+
+      - name: Build stand-in NexaPOS (before and after the fix)
+        shell: pwsh
+        run: test/installer/build_fakes.ps1
+
+      - name: Control - the 2.1.8 setup is left half done
+        shell: pwsh
+        run: |
+          git show 34892d3:windows/setup/NexaPOS.iss | Set-Content windows/setup/NexaPOS-2.1.8.iss
+          test/installer/update_race_test.ps1 -Iss windows/setup/NexaPOS-2.1.8.iss -Label old -ExpectBroken
+
+      - name: Fixed setup updates every file
+        shell: pwsh
+        run: test/installer/update_race_test.ps1 -Iss windows/setup/NexaPOS.iss -Label new -Rounds 3
+
+      - name: Keep the setup logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-update-test-logs
+          path: ${{ runner.temp }}/update-race-*/*.log
