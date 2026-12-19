@@ -677,9 +677,14 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
               );
             },
           },
-          child: FocusTraversalGroup(
-            policy: ReadingOrderTraversalPolicy(),
-            child: child ?? const SizedBox.shrink(),
+          // The glass background is painted here, once, behind every screen: go_router builds its pages without the
+          // theme's page transitions, so a background added there was never drawn and the see-through screens showed
+          // the window's black (owner's screenshots, 2026-12-19).
+          child: GlassBackground(
+            child: FocusTraversalGroup(
+              policy: ReadingOrderTraversalPolicy(),
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),
