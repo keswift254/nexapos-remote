@@ -302,11 +302,23 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
-  /// [product] is already in the cart: rather than adding it a second time, its line is brought into sight, marked for a
-  /// moment, and given the cursor - on its + button, so Enter adds one more if that is what the customer wants.
+  /// [product] is already in the cart: one more goes on its line (owner, 2026-12-19: "clicking it again will increase the
+  /// quantity"), and the line is still brought into sight, marked for a moment, and given the cursor - on its + button,
+  /// so Enter adds another.
   void _showInCart(Product product) {
     _searchController.clear();
     _shownTimer?.cancel();
+    final items = ref.read(cartProvider).items;
+    final index = items.indexWhere((item) => item.productId == product.id);
+    if (index >= 0) {
+      ref.read(cartProvider.notifier).updateQuantity(index, items[index].quantity + 1);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Added one more "${product.name}" (${items[index].quantity + 1} on that line).'),
+          duration: const Duration(seconds: 1),
+        ),
+      );
+    }
     setState(() {
       _query = '';
       _shownProductId = product.id;
@@ -331,8 +343,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   }
 
   /// The items side: the search box, made to stand out, at the top, and the shop's items under it - every item on sale,
-  /// or those whose name has what is typed. Tapping an item puts it in the cart; one already there is shown in the cart
-  /// instead of being added a second time.
+  /// or those whose name has what is typed. Tapping an item puts it in the cart; tapping one already there adds one more
+  /// to its line and shows that line.
   Widget _itemsPane(
     BuildContext context,
     CartNotifier cart,
@@ -401,7 +413,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         Material(
           key: const Key('cart-search-bar'),
           elevation: 3,
-          color: theme.scaffoldBackgroundColor,
+          // solid: the glass theme's page colour (the Scaffold itself is see-through since 2026-12-19)
+          color: theme.canvasColor,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
             child: Row(

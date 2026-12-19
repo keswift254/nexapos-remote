@@ -176,18 +176,20 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
     if (picked != null) {
       setState(() => _draftDate = picked);
+      _apply(); // the report shows at once (owner, 2026-12-19) - no View Report press
     }
   }
 
+  /// Only the year and the twelve months, no days (owner, 2026-12-19: "I don't want to see the dates JUST WANT ONLY TO
+  /// SELECT THE months and year"); the report shows as soon as a month is picked.
   Future<void> _pickDraftMonth() async {
-    final picked = await showDatePicker(
+    final picked = await showDialog<DateTime>(
       context: context,
-      initialDate: _draftMonth,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
+      builder: (_) => MonthYearPickerDialog(initial: _draftMonth, first: DateTime(2020), last: DateTime.now()),
     );
     if (picked != null) {
       setState(() => _draftMonth = DateTime(picked.year, picked.month, 1));
+      _apply();
     }
   }
 
@@ -200,6 +202,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
     if (picked != null) {
       setState(() => _draftRangeStart = picked);
+      _apply();
     }
   }
 
@@ -212,10 +215,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
     if (picked != null) {
       setState(() => _draftRangeEnd = picked);
+      _apply();
     }
   }
 
-  Widget _dateField(String label, DateTime value, VoidCallback onTap) {
+  Widget _dateField(String label, DateTime value, VoidCallback onTap, {String format = 'd MMM yyyy'}) {
     return InkWell(
       onTap: onTap,
       child: InputDecorator(
@@ -224,7 +228,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           border: const OutlineInputBorder(),
           isDense: true,
         ),
-        child: Text(DateFormat('d MMM yyyy').format(value)),
+        child: Text(DateFormat(format).format(value)),
       ),
     );
   }
@@ -340,6 +344,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     'Report month',
                     _draftMonth,
                     _pickDraftMonth,
+                    format: 'MMMM yyyy',
                   ),
                 ),
               if (_mode == 'range') ...[
@@ -394,7 +399,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              FilledButton(onPressed: _apply, child: const Text('View Report')),
               if (showTotals) ...[
                 dataAsync.maybeWhen(
                   data: (data) => OutlinedButton.icon(
@@ -978,6 +982,86 @@ class _GrandTotalRow extends StatelessWidget {
           Text(value, style: style),
         ],
       ),
+    );
+  }
+}
+
+/// Picks a month: the year with arrows either side, and the twelve months under it. Months before [first] or after [last]
+/// cannot be picked. Returns the first day of the chosen month.
+class MonthYearPickerDialog extends StatefulWidget {
+  const MonthYearPickerDialog({super.key, required this.initial, required this.first, required this.last});
+
+  final DateTime initial;
+  final DateTime first;
+  final DateTime last;
+
+  @override
+  State<MonthYearPickerDialog> createState() => _MonthYearPickerDialogState();
+}
+
+class _MonthYearPickerDialogState extends State<MonthYearPickerDialog> {
+  late int _year = widget.initial.year.clamp(widget.first.year, widget.last.year);
+
+  bool _allowed(int month) {
+    final key = _year * 12 + month;
+    return key >= widget.first.year * 12 + widget.first.month && key <= widget.last.year * 12 + widget.last.month;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Choose the month'),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  key: const Key('month-picker-previous-year'),
+                  tooltip: 'Previous year',
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: _year > widget.first.year ? () => setState(() => _year--) : null,
+                ),
+                Text('$_year', key: const Key('month-picker-year'), style: Theme.of(context).textTheme.titleLarge),
+                IconButton(
+                  key: const Key('month-picker-next-year'),
+                  tooltip: 'Next year',
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: _year < widget.last.year ? () => setState(() => _year++) : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var month = 1; month <= 12; month++)
+                  SizedBox(
+                    width: 96,
+                    child: _year == widget.initial.year && month == widget.initial.month
+                        ? FilledButton(
+                            key: Key('month-picker-$month'),
+                            onPressed: _allowed(month) ? () => Navigator.pop(context, DateTime(_year, month)) : null,
+                            child: Text(DateFormat('MMM').format(DateTime(2000, month))),
+                          )
+                        : OutlinedButton(
+                            key: Key('month-picker-$month'),
+                            style: OutlinedButton.styleFrom(side: BorderSide(color: scheme.outlineVariant)),
+                            onPressed: _allowed(month) ? () => Navigator.pop(context, DateTime(_year, month)) : null,
+                            child: Text(DateFormat('MMM').format(DateTime(2000, month))),
+                          ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))],
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'core/glass_theme.dart';
 import 'core/providers.dart';
 import 'core/cart_shortcuts.dart';
 import 'core/keyboard_back.dart';
@@ -636,16 +637,9 @@ class _NexaPosAppState extends ConsumerState<NexaPosApp>
       behavior: HitTestBehavior.translucent,
       child: MaterialApp.router(
         title: 'NexaPOS',
-        theme: ThemeData(
-          colorSchemeSeed: Colors.indigo,
-          brightness: Brightness.light,
-          useMaterial3: true,
-        ),
-        darkTheme: ThemeData(
-          colorSchemeSeed: Colors.indigo,
-          brightness: Brightness.dark,
-          useMaterial3: true,
-        ),
+        // The glass look (2026-12-19): same indigo colours, frosted surfaces - see core/glass_theme.dart.
+        theme: GlassTheme.light(),
+        darkTheme: GlassTheme.dark(),
         themeMode: themeMode,
         routerConfig: router,
         builder: (context, child) => CallbackShortcuts(
