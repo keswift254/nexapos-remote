@@ -42,6 +42,7 @@ import 'features/settings/payment_settings_screen.dart'
     show currentPaymentCredentialsProvider, PaymentSettingsScreen;
 import 'features/settings/business_settings_screen.dart';
 import 'features/settings/chemist_settings_screen.dart';
+import 'features/settings/shop_sections_screen.dart';
 import 'features/products/expiring_soon_screen.dart';
 import 'features/reports/prescription_register_screen.dart';
 import 'features/settings/device_management_screen.dart'
@@ -165,6 +166,7 @@ Future<String?> _redirectOrThrow(Ref ref, String location) async {
   if ((location == '/payment-settings' ||
           location == '/business-settings' ||
           location == '/chemist-settings' ||
+          location == '/shop-sections' ||
           location == '/device-sync' ||
           location == '/connected-devices' ||
           location == '/region-time' ||
@@ -260,6 +262,10 @@ GoRouter router(Ref ref) {
       GoRoute(
         path: '/chemist-settings',
         builder: (context, state) => const ChemistSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/shop-sections',
+        builder: (context, state) => const ShopSectionsScreen(),
       ),
       GoRoute(
         path: '/expiring-soon',

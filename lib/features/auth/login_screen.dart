@@ -92,16 +92,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(
-                    Icons.point_of_sale,
-                    size: 48,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'NexaPOS',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                    textAlign: TextAlign.center,
+                  // The NexaPOS logo (2.1.16, was a plain till icon and the name): on a white rounded tile, since the
+                  // logo has a white background and the screen may be dark.
+                  Center(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: Image.asset(
+                        'assets/branding/nexapos_logo.png',
+                        key: const ValueKey('loginLogo'),
+                        width: 140,
+                        height: 140,
+                        semanticLabel: 'NexaPOS',
+                        errorBuilder: (_, _, _) => Icon(
+                          Icons.point_of_sale,
+                          size: 48,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 24),
                   TextFormField(

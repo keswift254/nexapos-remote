@@ -74,14 +74,20 @@ class FakeShopCloud {
     return canonical(held['payload'] as Map<String, dynamic>) == canonical(sent['payload'] as Map<String, dynamic>);
   }
 
+  /// Records that change after they are made (the server's ChemistFields CARRIED/CHANGING): a new version without one
+  /// of the fields takes it from the version before. 2.1.16 added categories and expenses (their section).
+  static const _changing = {'products', 'sales', 'business_settings', 'categories', 'expenses'};
+
   /// What the shop knows of [table]'s Chemist fields (the server's ChemistFields::known): nothing unless the switch was
   /// ever on (the business settings excepted: since 2.1.5 they also carry the receipt details); each record whose current version (newest updatedAt, then the larger device id; the first for a record
   /// that never changes) has one set, with the ones that are set.
   List<Map<String, dynamic>> chemistFieldsKnown(String table) {
     final fields = chemistPayloadKeys[table] ?? const <String>[];
-    final everUsed = changes.any((c) => c['table_name'] == 'business_settings' && (c['payload'] as Map)['chemistFeatures'] == true);
+    // 2.1.16: a category's and an expense's section are asked for once Shop sections were ever on
+    final switchField = const {'categories', 'expenses'}.contains(table) ? 'categorySections' : 'chemistFeatures';
+    final everUsed = changes.any((c) => c['table_name'] == 'business_settings' && (c['payload'] as Map)[switchField] == true);
     if (!everUsed && table != 'business_settings') return const [];
-    final changing = const {'products', 'sales', 'business_settings'}.contains(table);
+    final changing = _changing.contains(table);
     final current = <String, Map<String, dynamic>>{};
     for (final change in changes.where((c) => c['table_name'] == table)) {
       final id = change['row_id'] as String;
@@ -187,7 +193,7 @@ class FakeShopCloud {
         for (final entry in fresh.entries) {
           final table = entry.value['table_name'] as String;
           final fields = chemistPayloadKeys[table] ?? const <String>[];
-          if (const {'products', 'sales', 'business_settings'}.contains(table)) {
+          if (_changing.contains(table)) {
             final payload = {...entry.value['payload'] as Map<String, dynamic>};
             final previous = latest(table, entry.value['row_id'] as String);
             for (final field in fields) {

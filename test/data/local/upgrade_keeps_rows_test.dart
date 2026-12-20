@@ -131,7 +131,7 @@ void main() {
     }
     final check = raw.sqlite3.open(file.path);
     try {
-      expect(check.select('PRAGMA user_version').single.values.single, 9);
+      expect(check.select('PRAGMA user_version').single.values.single, 10);
       for (final entry in chemistColumns.entries) {
         final columns = {for (final row in check.select('PRAGMA table_info("${entry.key}")')) row['name']};
         expect(columns, containsAll(entry.value), reason: entry.key);
@@ -168,7 +168,7 @@ void main() {
     expect(after['sale_items']!.single['price_type'], isNull, reason: 'an existing line is not given one');
     final check = raw.sqlite3.open(file.path);
     try {
-      expect(check.select('PRAGMA user_version').single.values.single, 9);
+      expect(check.select('PRAGMA user_version').single.values.single, 10);
     } finally {
       check.close();
     }
@@ -212,7 +212,52 @@ void main() {
     }
     final check = raw.sqlite3.open(file.path);
     try {
-      expect(check.select('PRAGMA user_version').single.values.single, 9);
+      expect(check.select('PRAGMA user_version').single.values.single, 10);
+    } finally {
+      check.close();
+    }
+  });
+
+  test('a database from 2.1.15 gains Shop sections, empty, and nothing else changes', () async {
+    const added = {
+      'categories': ['section'],
+      'expenses': ['section'],
+      'business_settings': ['category_sections'],
+    };
+    final before = read();
+    // As 2.1.15 left it: schema 9, no sections anywhere.
+    final db = raw.sqlite3.open(file.path);
+    for (final entry in added.entries) {
+      for (final column in entry.value) {
+        db.execute('ALTER TABLE "${entry.key}" DROP COLUMN "$column"');
+      }
+    }
+    db.execute('PRAGMA user_version = 9');
+    db.close();
+
+    await open();
+
+    List<Map<String, Object?>>? withoutAdded(String table, List<Map<String, Object?>>? rows) => rows == null
+        ? null
+        : [
+            for (final row in rows) {...row}..removeWhere((column, _) => added[table]?.contains(column) ?? false),
+          ];
+    final after = read();
+    for (final table in before.keys) {
+      expect(withoutAdded(table, after[table]), withoutAdded(table, before[table]), reason: 'the update changed $table');
+    }
+    for (final entry in added.entries) {
+      expect(after[entry.key], isNotEmpty, reason: '${entry.key} has a record to check');
+      for (final row in after[entry.key]!) {
+        for (final column in entry.value) {
+          expect(row.containsKey(column), isTrue, reason: '${entry.key}.$column');
+          expect(row[column], isNull, reason: '${entry.key}.$column: nothing is filled in');
+        }
+      }
+    }
+    final check = raw.sqlite3.open(file.path);
+    try {
+      expect(check.select('PRAGMA user_version').single.values.single, 10);
     } finally {
       check.close();
     }

@@ -13,5 +13,7 @@ abstract class Expense with _$Expense {
     required Money amount,
     String? note,
     required DateTime createdAt,
+    // 2.1.16, Shop sections: 'pharmacy', 'cosmetics', 'general' or 'shop' (null = the whole shop).
+    String? section,
   }) = _Expense;
 }

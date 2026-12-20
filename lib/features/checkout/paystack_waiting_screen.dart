@@ -87,6 +87,9 @@ class _PaystackWaitingScreenState extends ConsumerState<PaystackWaitingScreen>
 
   /// The M-Pesa prompt is over without being paid (the customer cancelled it or it ran out of time).
   bool _ended = false;
+
+  /// The gateway's reason the prompt ended (Safaricom's words for M-Pesa Daraja); empty when it gave none.
+  String _endedReason = '';
   bool _retrying = false;
 
   bool get _web => widget.forWeb ?? isWeb;
@@ -198,6 +201,7 @@ class _PaystackWaitingScreenState extends ConsumerState<PaystackWaitingScreen>
       setState(() {
         _checkingNow = false;
         _ended = true;
+        _endedReason = outcome.reason;
       });
       return;
     }
@@ -334,7 +338,24 @@ class _PaystackWaitingScreenState extends ConsumerState<PaystackWaitingScreen>
                 const SizedBox(height: 24),
                 if (!_ended) const CircularProgressIndicator() else const Icon(Icons.phone_disabled, size: 40),
                 const SizedBox(height: 24),
-                if (_viaPrompt && _ended)
+                if (_viaPrompt && _ended && _endedReason.isNotEmpty) ...[
+                  // The gateway said why (e.g. Safaricom: "Request cancelled by user", "DS timeout user cannot be
+                  // reached"): show its words, not a guess.
+                  const Text(
+                    'The M-Pesa payment did not go through.',
+                    key: Key('prompt-ended'),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'M-Pesa says: $_endedReason',
+                    key: const Key('prompt-ended-reason'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('Send it again (check the number first), or cancel the sale.', textAlign: TextAlign.center),
+                ] else if (_viaPrompt && _ended)
                   const Text(
                     'The customer did not approve the prompt (they cancelled it, or it ran out of time). '
                     'Send it again (check the number first), or cancel the sale.',

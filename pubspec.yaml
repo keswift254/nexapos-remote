@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.1.15+117
+version: 2.1.17+119
 
 environment:
   sdk: ^3.13.1
@@ -134,6 +134,8 @@ flutter:
     # The short "message sent" sound of the Support conversation (the shop owner's own file,
     # converted to a mono 32 kHz WAV, +6 dB with a limiter).
     - assets/sounds/message_sent.wav
+    # The NexaPOS logo on the sign-in screen (2.1.16): branding/nexapos-logo.png cropped to a square.
+    - assets/branding/nexapos_logo.png
     # The monospaced font the printed receipt is drawn in (2.1.11, owner 2026-12-13: the printer's own letters at
     # double height printed blurry and stretched) - regular, and bold for the shop name, labels and TOTAL. Roboto
     # Mono, Apache License 2.0.

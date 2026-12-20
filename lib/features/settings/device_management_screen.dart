@@ -33,7 +33,7 @@ class ConnectedDevicesEntryScreen extends ConsumerWidget {
                 child: Padding(
                   padding: EdgeInsets.all(24),
                   child: Text(
-                    'This device isn\'t registered with a shop yet - set that up first from Payments & Payouts or Sync & Invites.',
+                    'This device isn\'t registered with a shop yet - set that up first from Payment Settings or Sync & Invites.',
                     textAlign: TextAlign.center,
                   ),
                 ),

@@ -72,7 +72,12 @@ const chemistPayloadKeys = <String, List<String>>{
     'autoPrices',
     'costFactor',
     'wholesaleFactor',
+    // 2.1.16: the Shop sections switch
+    'categorySections',
   ],
+  // 2.1.16, Shop sections: the section a category is in and the one an expense is for - older tills do not know them.
+  'categories': ['section'],
+  'expenses': ['section'],
 };
 
 /// [json] (a row of [table] as this till sends it) without the chemist fields it does not know.
@@ -127,13 +132,16 @@ final Map<String, SyncTableAdapter> syncTableAdapters = {
     isAppendOnly: false,
     pendingRowsJson: (db, deviceId, sinceRev) => _pending(
       db.select(db.categories)..where((t) => t.createdByDeviceId.equals(deviceId) & t.localRev.isBiggerThanValue(sinceRev)),
-      (row) => row.toJson(),
+      (row) => withoutUnknownChemistFields('categories', row.toJson()),
     ),
     findLocalMeta: (db, id) async {
       final row = await (db.select(db.categories)..where((t) => t.id.equals(id))).getSingleOrNull();
       return row == null ? null : (updatedAt: row.updatedAt, deviceId: row.createdByDeviceId);
     },
-    applyPayload: (db, json) => db.into(db.categories).insertOnConflictUpdate(Category.fromJson(json).toCompanion(false)),
+    applyPayload: (db, json) {
+      final row = Category.fromJson(json).toCompanion(false);
+      return db.into(db.categories).insertOnConflictUpdate(row.copyWith(section: _ifSent(json, 'section', row.section)));
+    },
   ),
   'products': SyncTableAdapter(
     tableName: 'products',
@@ -200,13 +208,16 @@ final Map<String, SyncTableAdapter> syncTableAdapters = {
     isAppendOnly: false,
     pendingRowsJson: (db, deviceId, sinceRev) => _pending(
       db.select(db.expenses)..where((t) => t.createdByDeviceId.equals(deviceId) & t.localRev.isBiggerThanValue(sinceRev)),
-      (row) => row.toJson(),
+      (row) => withoutUnknownChemistFields('expenses', row.toJson()),
     ),
     findLocalMeta: (db, id) async {
       final row = await (db.select(db.expenses)..where((t) => t.id.equals(id))).getSingleOrNull();
       return row == null ? null : (updatedAt: row.updatedAt, deviceId: row.createdByDeviceId);
     },
-    applyPayload: (db, json) => db.into(db.expenses).insertOnConflictUpdate(Expense.fromJson(json).toCompanion(false)),
+    applyPayload: (db, json) {
+      final row = Expense.fromJson(json).toCompanion(false);
+      return db.into(db.expenses).insertOnConflictUpdate(row.copyWith(section: _ifSent(json, 'section', row.section)));
+    },
   ),
   // stock_movements: append-only by construction (StockMovementsDao
   // exposes insert only) - see stock_movements_table.dart. products
@@ -263,6 +274,7 @@ final Map<String, SyncTableAdapter> syncTableAdapters = {
               autoPrices: _ifSent(json, 'autoPrices', row.autoPrices),
               costFactor: _ifSent(json, 'costFactor', row.costFactor),
               wholesaleFactor: _ifSent(json, 'wholesaleFactor', row.wholesaleFactor),
+              categorySections: _ifSent(json, 'categorySections', row.categorySections),
             ),
           );
     },

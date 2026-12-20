@@ -160,6 +160,9 @@ class ReportExpenseRow {
   final String createdAt;
   final String enteredByName;
 
+  /// Shop sections (2.1.16): what the expense is for - a section's code, 'shop', or null (the whole shop).
+  final String? section;
+
   const ReportExpenseRow({
     required this.id,
     required this.title,
@@ -167,6 +170,65 @@ class ReportExpenseRow {
     required this.amountCents,
     required this.createdAt,
     required this.enteredByName,
+    this.section,
+  });
+}
+
+/// Shop sections (2.1.16): one line of a paid sale or refund, with what the section report needs of its sale and of its
+/// product's category (as the category is now).
+class ReportSectionLine {
+  final String saleId;
+  final String saleNumber;
+
+  /// 'retail', 'wholesale' or 'refund'.
+  final String saleType;
+  final String paymentMethod;
+  final String status;
+  final String createdAt;
+  final String userName;
+
+  /// The sale's own total (after its discount) and the cash the cashier recorded for it, as for the whole-shop report.
+  final int saleTotalCents;
+  final int? cashReceivedCents;
+
+  /// A refund: the sale it gives back, its number, and the reason.
+  final String? refundOfSaleId;
+  final String? originalSaleNumber;
+  final String? refundReason;
+
+  /// "Panadol Strip (10)" - the item name with its pack.
+  final String itemName;
+  final int quantity;
+  final int lineTotalCents;
+  final int costPriceCents;
+  final String? priceType;
+
+  /// The product's category now (null for an item typed in at the till, or a product with no category).
+  final String? categoryId;
+  final String? categoryName;
+  final String? categorySection;
+
+  const ReportSectionLine({
+    required this.saleId,
+    required this.saleNumber,
+    required this.saleType,
+    required this.paymentMethod,
+    required this.status,
+    required this.createdAt,
+    required this.userName,
+    required this.saleTotalCents,
+    required this.cashReceivedCents,
+    required this.refundOfSaleId,
+    required this.originalSaleNumber,
+    required this.refundReason,
+    required this.itemName,
+    required this.quantity,
+    required this.lineTotalCents,
+    required this.costPriceCents,
+    required this.priceType,
+    required this.categoryId,
+    required this.categoryName,
+    required this.categorySection,
   });
 }
 
@@ -392,7 +454,8 @@ class ReportsDao extends DatabaseAccessor<AppDatabase> with _$ReportsDaoMixin {
         e.note AS note,
         e.amount_cents AS amount_cents,
         e.created_at AS created_at,
-        COALESCE(u.name, 'System Admin') AS entered_by_name
+        COALESCE(u.name, 'System Admin') AS entered_by_name,
+        e.section AS section
       FROM expenses e
       LEFT JOIN users u ON u.id = e.user_id
       WHERE e.expense_date >= ?1 AND e.expense_date < ?2 AND e.deleted_at IS NULL
@@ -409,7 +472,78 @@ class ReportsDao extends DatabaseAccessor<AppDatabase> with _$ReportsDaoMixin {
               amountCents: row.read<int>('amount_cents'),
               createdAt: row.read<String>('created_at'),
               enteredByName: row.read<String>('entered_by_name'),
+              section: row.readNullable<String>('section'),
             ))
         .toList();
+  }
+
+  static const _sectionLineSelect = '''
+      SELECT
+        s.id AS sale_id, s.sale_number AS sale_number, s.sale_type AS sale_type, s.payment_method AS payment_method,
+        s.status AS status, s.created_at AS created_at, u.name AS user_name, s.total_cents AS sale_total_cents,
+        s.cash_received_cents AS cash_received_cents, s.refund_of_sale_id AS refund_of_sale_id,
+        o.sale_number AS original_sale_number, s.refund_reason AS refund_reason,
+        si.item_name || $_packLabelSql AS item_name, si.quantity AS quantity, si.line_total_cents AS line_total_cents,
+        si.cost_price_cents AS cost_price_cents, si.price_type AS price_type,
+        c.id AS category_id, c.name AS category_name, c.section AS category_section
+      FROM sales s
+      JOIN users u ON u.id = s.user_id
+      JOIN sale_items si ON si.sale_id = s.id AND si.deleted_at IS NULL
+      LEFT JOIN products p ON p.id = si.product_id
+      LEFT JOIN categories c ON c.id = p.category_id
+      LEFT JOIN sales o ON o.id = s.refund_of_sale_id''';
+
+  ReportSectionLine _sectionLine(QueryRow row) => ReportSectionLine(
+        saleId: row.read<String>('sale_id'),
+        saleNumber: row.read<String>('sale_number'),
+        saleType: row.read<String>('sale_type'),
+        paymentMethod: row.read<String>('payment_method'),
+        status: row.read<String>('status'),
+        createdAt: row.read<String>('created_at'),
+        userName: row.read<String>('user_name'),
+        saleTotalCents: row.read<int>('sale_total_cents'),
+        cashReceivedCents: row.readNullable<int>('cash_received_cents'),
+        refundOfSaleId: row.readNullable<String>('refund_of_sale_id'),
+        originalSaleNumber: row.readNullable<String>('original_sale_number'),
+        refundReason: row.readNullable<String>('refund_reason'),
+        itemName: row.read<String>('item_name'),
+        quantity: row.read<int>('quantity'),
+        lineTotalCents: row.read<int>('line_total_cents'),
+        costPriceCents: row.read<int>('cost_price_cents'),
+        priceType: row.readNullable<String>('price_type'),
+        categoryId: row.readNullable<String>('category_id'),
+        categoryName: row.readNullable<String>('category_name'),
+        categorySection: row.readNullable<String>('category_section'),
+      );
+
+  /// Shop sections (2.1.16): every line of every paid sale and refund in the period (the same sales the whole-shop
+  /// report counts), newest sale first, the lines of a sale in the order they were rung up.
+  Future<List<ReportSectionLine>> sectionLinesForRange(String startIsoUtc, String endIsoUtc) async {
+    final rows = await customSelect(
+      '''
+      $_sectionLineSelect
+      WHERE s.status = 'paid' AND s.created_at >= ?1 AND s.created_at < ?2 AND s.deleted_at IS NULL
+      ORDER BY s.created_at DESC, s.id, si.rowid
+      ''',
+      variables: [Variable.withString(startIsoUtc), Variable.withString(endIsoUtc)],
+      readsFrom: {sales, saleItems, users, attachedDatabase.products, attachedDatabase.categories},
+    ).get();
+    return rows.map(_sectionLine).toList();
+  }
+
+  /// Shop sections: the lines of every refund (whenever it was made) of a paid sale made in the period - for each sale's
+  /// "refunded" / "part refunded" status in a section report.
+  Future<List<ReportSectionLine>> sectionRefundLinesOfSalesInRange(String startIsoUtc, String endIsoUtc) async {
+    final rows = await customSelect(
+      '''
+      $_sectionLineSelect
+      WHERE s.sale_type = 'refund' AND s.status = 'paid' AND s.deleted_at IS NULL
+        AND s.refund_of_sale_id IN (SELECT id FROM sales WHERE status = 'paid' AND sale_type <> 'refund'
+          AND created_at >= ?1 AND created_at < ?2 AND deleted_at IS NULL)
+      ''',
+      variables: [Variable.withString(startIsoUtc), Variable.withString(endIsoUtc)],
+      readsFrom: {sales, saleItems, users, attachedDatabase.products, attachedDatabase.categories},
+    ).get();
+    return rows.map(_sectionLine).toList();
   }
 }

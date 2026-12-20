@@ -15,6 +15,7 @@ import '../../data/sync/sync_table_registry.dart';
 import '../../data/payments/platform_onboarding_gateway.dart';
 import '../entities/business_settings.dart' show maxPriceFactor, minPriceFactor, receiptPaymentTypes;
 import '../entities/product_pack.dart';
+import 'shop_sections.dart' show categorySectionCodes, expenseSectionCodes;
 import 'stock_service.dart' show isExpiryDate;
 import 'paystack_credentials_service.dart';
 import 'license_service.dart';
@@ -1631,10 +1632,14 @@ class SyncService {
     // 2.1.5 added fields to the business settings (the receipt's P.O. Box, email and payment details, the Chemist
     // pricing): a till that had already asked once asks again for that one record.
     await _fillInChemistFieldsOnce(baseUrl, apiKey, _businessFieldsFilledFlag, const ['business_settings']);
+    // 2.1.16 added the Shop sections fields: the switch, a category's section and an expense's.
+    await _fillInChemistFieldsOnce(
+        baseUrl, apiKey, _sectionFieldsFilledFlag, const ['business_settings', 'categories', 'expenses']);
   }
 
   static const _chemistFieldsFilledFlag = 'chemist_fields_filled';
   static const _businessFieldsFilledFlag = 'business_fields_filled_2_1_5';
+  static const _sectionFieldsFilledFlag = 'section_fields_filled_2_1_16';
 
   /// Chemist features (1.0.100), once per till: a till that ran an older version while other tills used the features
   /// dropped the fields from everything it pulled, and nothing makes the shop send those rows again. So it asks the shop
@@ -1674,7 +1679,7 @@ class SyncService {
             final id = record['id'];
             if (id is! String || id.isEmpty) continue;
             for (final key in keys) {
-              final value = _chemistColumnValue(key, record[key]);
+              final value = _chemistColumnValue(key, record[key], table: table);
               if (value == null) continue;
               final column = _chemistColumns[key]!;
               await _db.customStatement(
@@ -1707,14 +1712,17 @@ class SyncService {
     'autoPrices': 'auto_prices',
     'costFactor': 'cost_factor',
     'wholesaleFactor': 'wholesale_factor',
+    'categorySections': 'category_sections',
+    'section': 'section',
   };
 
   /// [value] as the column stores it, or null when it is not a value of the right kind for [key].
-  static Object? _chemistColumnValue(String key, Object? value) {
+  static Object? _chemistColumnValue(String key, Object? value, {String? table}) {
     switch (key) {
       case 'prescriptionOnly':
       case 'chemistFeatures':
       case 'autoPrices':
+      case 'categorySections':
         return value is bool ? (value ? 1 : 0) : null;
       case 'costFactor':
       case 'wholesaleFactor':
@@ -1731,6 +1739,9 @@ class SyncService {
         return value is String && value.length <= 20000 ? value : null;
       case 'priceType':
         return value == 'retail' || value == 'wholesale' ? value : null;
+      case 'section':
+        // a category's section, or an expense's (the whole shop, 'shop', only for an expense)
+        return (table == 'expenses' ? expenseSectionCodes : categorySectionCodes).contains(value) ? value : null;
       default:
         return value is String && value.trim().isNotEmpty && value.length <= 200 ? value : null;
     }

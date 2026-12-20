@@ -7,6 +7,7 @@ import '../../domain/services/business_settings_service.dart';
 import '../../domain/services/category_service.dart';
 import '../../domain/services/chemist_pricing.dart';
 import '../../domain/services/chemist_settings.dart';
+import '../../domain/services/shop_sections.dart';
 
 /// Settings > Chemist features (administrators): one switch for the whole shop. On, every till of the shop gets expiry
 /// dates and batches on stock received (and the Expiring soon list), prescription-only medicines (checkout asks for the
@@ -49,7 +50,8 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
   /// For a shop that had Chemist features on before 2.1.14: the medicine categories it does not have yet.
   Future<void> _addCategories() async {
     setState(() => _saving = true);
-    final added = await ref.read(categoryServiceProvider).addMissing(commonMedicineCategories);
+    final added =
+        await ref.read(categoryServiceProvider).addMissing(commonMedicineCategories, section: ShopSection.pharmacy);
     if (!mounted) return;
     setState(() => _saving = false);
     ScaffoldMessenger.of(context)
@@ -84,7 +86,7 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
     if (!mounted) return;
     // turned on now: the usual medicine categories, each only if the shop does not have it yet
     final added = result.isOk && !wasOn && (_enabled ?? false)
-        ? await ref.read(categoryServiceProvider).addMissing(commonMedicineCategories)
+        ? await ref.read(categoryServiceProvider).addMissing(commonMedicineCategories, section: ShopSection.pharmacy)
         : 0;
     if (!mounted) return;
     result.when(

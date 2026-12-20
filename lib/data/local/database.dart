@@ -120,7 +120,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -206,6 +206,13 @@ class AppDatabase extends _$AppDatabase {
             await _addColumnIfMissing(m, businessSettings, businessSettings.autoPrices);
             await _addColumnIfMissing(m, businessSettings, businessSettings.costFactor);
             await _addColumnIfMissing(m, businessSettings, businessSettings.wholesaleFactor);
+          }
+          if (from < 10) {
+            // Shop sections (2.1.16): nullable columns, nothing to backfill - no category is in a section yet, every
+            // existing expense is the whole shop's, and the switch is off.
+            await _addColumnIfMissing(m, categories, categories.section);
+            await _addColumnIfMissing(m, expenses, expenses.section);
+            await _addColumnIfMissing(m, businessSettings, businessSettings.categorySections);
           }
         },
         beforeOpen: (details) async {

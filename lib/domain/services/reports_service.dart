@@ -4,6 +4,7 @@ import '../../core/providers.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/money.dart';
 import '../../data/local/daos/reports_dao.dart';
+import 'shop_sections.dart';
 
 part 'reports_service.g.dart';
 
@@ -178,6 +179,186 @@ class ReportsService {
       mpesaTotal: mpesaTotal,
     );
   }
+
+  /// Shop sections (2.1.16): the report of one section of the shop - or, with [categoryId], of one of its categories -
+  /// for the same period and in the same shape as [reportForRange], so the screen, printing and the PDF need nothing
+  /// new.
+  ///
+  /// A line belongs to the section its product's category is in now (an item typed in at the till, a product with no
+  /// category, or a category in no section: General store). A sale counts with only its lines in the section, at their
+  /// share of what the customer paid: a discount is spread over the lines in proportion, and so is the cash the cashier
+  /// recorded on a sale paid partly in cash. A refund counts the same way. The expenses are those entered for the
+  /// section; one category's report has none (an expense is for a section, not a category).
+  Future<ReportData> sectionReportForRange(
+    DateTime startLocal,
+    DateTime endLocalExclusive, {
+    required ShopSection section,
+    String? categoryId,
+  }) async {
+    final startUtc = startLocal.toUtc().toIso8601String();
+    final endUtc = endLocalExclusive.toUtc().toIso8601String();
+    final dateFormat = DateFormat('yyyy-MM-dd');
+
+    bool inScope(ReportSectionLine line) =>
+        ShopSection.of(line.categorySection) == section && (categoryId == null || line.categoryId == categoryId);
+
+    final lines = await _dao.sectionLinesForRange(startUtc, endUtc);
+    final refundLines = await _dao.sectionRefundLinesOfSalesInRange(startUtc, endUtc);
+
+    // given back so far from each sale of the period, of its lines in scope (positive)
+    final refundedBySale = <String, int>{};
+    for (final refund in _bySale(refundLines)) {
+      final share = _scopedShare(refund, inScope);
+      if (share == null) continue;
+      final of = refund.first.refundOfSaleId!;
+      refundedBySale[of] = (refundedBySale[of] ?? 0) - share.amount;
+    }
+
+    final sales = <ReportSaleRow>[];
+    final refunds = <ReportRefundRow>[];
+    final byCategory = <String, _CategoryTotals>{};
+    var profitCents = 0;
+    for (final saleLines in _bySale(lines)) {
+      final share = _scopedShare(saleLines, inScope);
+      if (share == null) continue;
+      final first = saleLines.first;
+      final isRefund = first.saleType == 'refund';
+      profitCents += share.amount - share.cost;
+      for (final line in share.lines) {
+        final key = line.categoryId ?? '';
+        final totals = byCategory[key] ??= _CategoryTotals(line.categoryName ?? 'No category');
+        final lineShare = _proportion(line.lineTotalCents, first.saleTotalCents, share.allLinesCents);
+        totals.quantity += line.quantity;
+        totals.salesCents += lineShare;
+        totals.profitCents += lineShare - line.quantity * line.costPriceCents;
+      }
+      if (isRefund) {
+        refunds.add(ReportRefundRow(
+          id: first.saleId,
+          saleNumber: first.saleNumber,
+          originalSaleNumber: first.originalSaleNumber,
+          processedByName: first.userName,
+          paymentMethod: first.paymentMethod,
+          reason: first.refundReason,
+          totalCents: -share.amount,
+          createdAt: first.createdAt,
+          itemNames: share.lines.map((l) => '${l.itemName} x${-l.quantity}').join(', '),
+        ));
+      } else {
+        final types = {for (final l in share.lines) l.priceType};
+        sales.add(ReportSaleRow(
+          id: first.saleId,
+          saleNumber: first.saleNumber,
+          cashierName: first.userName,
+          saleType: types.contains('retail') && types.contains('wholesale') ? 'retail + wholesale' : first.saleType,
+          paymentMethod: first.paymentMethod,
+          status: first.status,
+          totalCents: share.amount,
+          createdAt: first.createdAt,
+          itemNames: share.lines.map((l) => '${l.itemName} x${l.quantity}').join(', '),
+          cashReceivedCents: first.cashReceivedCents == null
+              ? null
+              : _proportion(first.cashReceivedCents!, share.amount, first.saleTotalCents),
+          refundedCents: refundedBySale[first.saleId] ?? 0,
+        ));
+      }
+    }
+
+    final expenses = categoryId != null
+        ? const <ReportExpenseRow>[]
+        : [
+            for (final e in await _dao.expensesForRange(
+              dateFormat.format(startLocal),
+              dateFormat.format(endLocalExclusive),
+            ))
+              if (e.section == section.code) e,
+          ];
+
+    final salesTotal = Money(sales.fold<int>(0, (sum, s) => sum + s.totalCents));
+    final refundsTotal = Money(refunds.fold<int>(0, (sum, r) => sum + r.totalCents));
+    final expensesTotal = Money(expenses.fold<int>(0, (sum, e) => sum + e.amountCents));
+    final grossProfitTotal = Money(profitCents);
+    return ReportData(
+      sales: sales,
+      refunds: refunds,
+      expenses: expenses,
+      salesTotal: salesTotal,
+      refundsTotal: refundsTotal,
+      expensesTotal: expensesTotal,
+      grossProfitTotal: grossProfitTotal,
+      netProfit: grossProfitTotal - expensesTotal,
+      grandTotal: salesTotal - refundsTotal - expensesTotal,
+      transactionCount: sales.length,
+      cashReceivedTotal: Money(sales.fold<int>(0, (sum, s) => sum + s.cashPortionCents)),
+      mpesaTotal: Money(sales.fold<int>(0, (sum, s) => sum + s.mpesaPortionCents)),
+      categoryLines: [
+        for (final totals in byCategory.values)
+          ReportCategoryLine(
+            name: totals.name,
+            quantity: totals.quantity,
+            sales: Money(totals.salesCents),
+            profit: Money(totals.profitCents),
+          ),
+      ]..sort((a, b) {
+          final bySales = b.sales.cents.compareTo(a.sales.cents);
+          return bySales != 0 ? bySales : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        }),
+      isSectionReport: true,
+    );
+  }
+
+  /// [lines] cut into one list per sale, keeping their order.
+  static List<List<ReportSectionLine>> _bySale(List<ReportSectionLine> lines) {
+    final groups = <String, List<ReportSectionLine>>{};
+    for (final line in lines) {
+      (groups[line.saleId] ??= []).add(line);
+    }
+    return groups.values.toList();
+  }
+
+  /// [part] of [whole] spread over [over] (a share of a sale's total in proportion to its lines), rounded to the cent;
+  /// [part] itself when [over] is zero.
+  static int _proportion(int part, int whole, int over) => over == 0 ? part : (part * whole / over).round();
+
+  /// One sale's lines in scope: what they come to of the sale's total, what they cost, and all of the sale's lines
+  /// added up - or null when none of its lines is in scope.
+  static ({int amount, int cost, int allLinesCents, List<ReportSectionLine> lines})? _scopedShare(
+    List<ReportSectionLine> saleLines,
+    bool Function(ReportSectionLine) inScope,
+  ) {
+    final scoped = saleLines.where(inScope).toList();
+    if (scoped.isEmpty) return null;
+    final all = saleLines.fold<int>(0, (sum, l) => sum + l.lineTotalCents);
+    final mine = scoped.fold<int>(0, (sum, l) => sum + l.lineTotalCents);
+    return (
+      amount: _proportion(mine, saleLines.first.saleTotalCents, all),
+      cost: scoped.fold<int>(0, (sum, l) => sum + l.quantity * l.costPriceCents),
+      allLinesCents: all,
+      lines: scoped,
+    );
+  }
+}
+
+class _CategoryTotals {
+  _CategoryTotals(this.name);
+  final String name;
+  int quantity = 0;
+  int salesCents = 0;
+  int profitCents = 0;
+}
+
+/// Shop sections: one category's line in a section report ("By category").
+class ReportCategoryLine {
+  final String name;
+
+  /// Items sold, less any given back.
+  final int quantity;
+
+  /// What the category's lines came to (net of refunds), and that less what they cost.
+  final Money sales;
+  final Money profit;
+
+  const ReportCategoryLine({required this.name, required this.quantity, required this.sales, required this.profit});
 }
 
 class ReportData {
@@ -194,6 +375,12 @@ class ReportData {
   final Money cashReceivedTotal;
   final Money mpesaTotal;
 
+  /// Shop sections (2.1.16): a section report's sales by category (empty for the whole shop).
+  final List<ReportCategoryLine> categoryLines;
+
+  /// Shop sections: this is one section's report (or one of its categories').
+  final bool isSectionReport;
+
   const ReportData({
     required this.sales,
     this.refunds = const [],
@@ -207,5 +394,7 @@ class ReportData {
     required this.transactionCount,
     required this.cashReceivedTotal,
     required this.mpesaTotal,
+    this.categoryLines = const [],
+    this.isSectionReport = false,
   });
 }

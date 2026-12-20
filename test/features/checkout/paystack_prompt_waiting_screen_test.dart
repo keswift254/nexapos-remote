@@ -219,6 +219,27 @@ void main() {
       await close(tester);
     });
 
+    testWidgets("with the gateway's reason, the screen shows M-Pesa's own words instead of a guess", (tester) async {
+      paystack.answers.add(() async => const PaystackPollEnded('DS timeout user cannot be reached'));
+      await open(tester);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+
+      expect(find.byKey(const Key('prompt-ended')), findsOneWidget);
+      expect(find.text('M-Pesa says: DS timeout user cannot be reached'), findsOneWidget);
+      expect(find.textContaining('did not approve the prompt'), findsNothing, reason: 'the reason replaces the guess');
+      expect(find.byKey(const Key('retry-prompt')), findsOneWidget);
+
+      await close(tester);
+    });
+
+    testWidgets('without a reason the old wording stays', (tester) async {
+      await endIt(tester);
+      expect(find.byKey(const Key('prompt-ended-reason')), findsNothing);
+      expect(find.textContaining('did not approve the prompt'), findsOneWidget);
+      await close(tester);
+    });
+
     testWidgets('"Check now" still works, and a prompt that is waiting after all takes the retry button away', (tester) async {
       await endIt(tester);
       paystack.answers.add(() async => const PaystackPollWaiting());

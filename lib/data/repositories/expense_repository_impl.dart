@@ -45,6 +45,7 @@ class ExpenseRepositoryImpl implements ExpenseRepository {
         amount: Money(row.amountCents),
         note: row.note,
         createdAt: DateTime.parse(row.createdAt),
+        section: row.section,
       );
 
   @override
@@ -67,6 +68,7 @@ class ExpenseRepositoryImpl implements ExpenseRepository {
         title: expense.title,
         amountCents: expense.amount.cents,
         note: Value(expense.note),
+        section: Value(expense.section),
         createdAt: now,
         updatedAt: now,
         localRev: rev,

@@ -36,7 +36,11 @@ class PaystackVerifyResult {
   /// `abandoned`, `reversed`...). Empty when the answer did not carry one.
   final String status;
 
-  const PaystackVerifyResult({required this.success, required this.message, required this.reference, this.status = ''});
+  /// Why the payment did not go through, in the gateway's own words (Safaricom's for M-Pesa Daraja, e.g. "Request
+  /// cancelled by user"); empty when it gave none. Never the envelope's general message ("Verification successful").
+  final String reason;
+
+  const PaystackVerifyResult({required this.success, required this.message, required this.reference, this.status = '', this.reason = ''});
 }
 
 /// Thin HTTP client for the operator's own payments-platform backend -
@@ -162,6 +166,7 @@ class PaystackGateway {
       message: success ? 'Payment received.' : platformResponseMessage(response, 'Payment was not successful.'),
       reference: (data['reference'] as String? ?? reference).trim(),
       status: status,
+      reason: success ? '' : (data['gateway_response'] is String ? (data['gateway_response'] as String).trim() : ''),
     );
   }
 }
