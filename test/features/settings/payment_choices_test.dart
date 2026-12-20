@@ -112,6 +112,23 @@ void main() {
   });
 
   group('the choices on the screen', () {
+    testWidgets('Paystack payout details sit under Paystack and above Daraja', (tester) async {
+      await tester.pumpWidget(_host(
+        const PaymentChoicesSection(
+          canChange: true,
+          paystackPayouts: Text('Payments are set up.'),
+        ),
+        PaymentOptions.fromJson(_answer()),
+      ));
+      await tester.pumpAndSettle();
+      final paystack = tester.getTopLeft(find.byKey(const Key('paystack-switch'))).dy;
+      final payouts = tester.getTopLeft(find.byKey(const Key('paystack-payouts'))).dy;
+      final daraja = tester.getTopLeft(find.byKey(const Key('daraja-switch'))).dy;
+      expect(paystack, lessThan(payouts));
+      expect(payouts, lessThan(daraja));
+      expect(find.text('Payments are set up.'), findsOneWidget);
+    });
+
     testWidgets('Paystack only (every shop until it chooses): no prompt choice, no Daraja keys', (tester) async {
       await tester.pumpWidget(_host(const PaymentChoicesSection(canChange: true), PaymentOptions.fromJson(_answer())));
       await tester.pumpAndSettle();

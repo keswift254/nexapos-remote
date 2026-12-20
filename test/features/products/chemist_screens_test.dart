@@ -144,6 +144,20 @@ void main() {
   Future<Product> stored(WidgetTester tester, String id) async => (await tester.runAsync(() => products.findById(id)))!;
 
   group('Settings > Chemist features', () {
+    testWidgets('saving an already enabled shop adds missing medicine categories', (tester) async {
+      await setUpShop(tester, chemistOn: true);
+      await show(tester, const ChemistSettingsScreen());
+      expect((await tester.runAsync(() => db.select(db.categories).get()))!
+          .map((category) => category.name), isNot(containsAll(commonMedicineCategories)));
+      await tester.ensureVisible(find.byKey(const Key('chemist-save')));
+      await tester.tap(find.byKey(const Key('chemist-save')));
+      await tester.pumpAndSettle();
+      final names = (await tester.runAsync(() => db.select(db.categories).get()))!
+          .map((category) => category.name)
+          .toList();
+      expect(names, containsAll(commonMedicineCategories));
+    });
+
     testWidgets('an administrator turns them on for the shop, with the warning days', (tester) async {
       await setUpShop(tester, chemistOn: false);
       await show(tester, const ChemistSettingsScreen());

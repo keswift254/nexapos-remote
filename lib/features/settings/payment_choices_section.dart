@@ -44,9 +44,11 @@ void _say(BuildContext context, String message) =>
 /// one sends the M-Pesa prompts when both are on. [canChange]: this is the shop's main device in the installed app (the
 /// shop's server refuses any other); every other device sees the same choices, read only.
 class PaymentChoicesSection extends ConsumerStatefulWidget {
-  const PaymentChoicesSection({super.key, required this.canChange});
+  const PaymentChoicesSection({super.key, required this.canChange, this.paystackPayouts});
 
   final bool canChange;
+  /// The payout details belonging to Paystack, shown directly below its switch.
+  final Widget? paystackPayouts;
 
   @override
   ConsumerState<PaymentChoicesSection> createState() => _PaymentChoicesSectionState();
@@ -158,6 +160,19 @@ class _PaymentChoicesSectionState extends ConsumerState<PaymentChoicesSection> {
                   subtitle: const Text('M-Pesa prompts and card payments through Paystack, paid out to your bank or M-Pesa '
                       'the next business day.'),
                 ),
+                if (widget.paystackPayouts != null)
+                  Padding(
+                    key: const Key('paystack-payouts'),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('Paystack payouts', style: theme.textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        widget.paystackPayouts!,
+                      ],
+                    ),
+                  ),
                 SwitchListTile(
                   key: const Key('daraja-switch'),
                   value: options.darajaEnabled,
