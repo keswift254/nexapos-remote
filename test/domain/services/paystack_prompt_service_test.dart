@@ -56,6 +56,9 @@ class _PretendServer {
   http.Response? chargeAnswer;
   Object? failWith;
   String verifyStatus = 'pay_offline';
+
+  /// The gateway's own words in the verify answer (data.gateway_response); null leaves it out.
+  String? verifyGatewayResponse;
   int? verifyAmount;
   String? lastReference;
 
@@ -84,7 +87,14 @@ class _PretendServer {
           return http.Response(
             jsonEncode({
               'status': true,
-              'data': {'status': verifyStatus, 'amount': verifyAmount ?? 10000, 'currency': 'KES', 'reference': reference},
+              'message': 'Verification successful',
+              'data': {
+                'status': verifyStatus,
+                'amount': verifyAmount ?? 10000,
+                'currency': 'KES',
+                'reference': reference,
+                if (verifyGatewayResponse != null) 'gateway_response': verifyGatewayResponse,
+              },
             }),
             200,
           );
@@ -389,6 +399,15 @@ void main() {
       expect((await saleRepository.findById(session.sale.id))!.status, 'pending');
     });
 
+    test("a prompt that ended carries the gateway's own reason (Safaricom's words for M-Pesa Daraja)", () async {
+      final session = await startPrompt();
+      server.verifyStatus = 'failed';
+      server.verifyGatewayResponse = ' Request cancelled by user ';
+      final outcome = await service.poll(session.sale.id, session.reference, session.sale.gatewayPortion, viaPrompt: true);
+      expect(outcome, isA<PaystackPollEnded>());
+      expect((outcome as PaystackPollEnded).reason, 'Request cancelled by user');
+    });
+
     test('a prompt the customer declined, or that ran out, or was reversed, is over - and the sale is left pending', () async {
       final session = await startPrompt();
       for (final status in ['failed', 'abandoned', 'reversed', 'cancelled']) {
@@ -398,6 +417,8 @@ void main() {
       }
       expect((await saleRepository.findById(session.sale.id))!.status, 'pending', reason: 'only the cashier ends the sale');
       expect(await stock(), 9, reason: 'stock stays reserved until the cashier decides');
+      expect((await service.poll(session.sale.id, session.reference, session.sale.gatewayPortion, viaPrompt: true) as PaystackPollEnded).reason, '',
+          reason: 'no gateway words: no reason, and never the envelope\'s "Verification successful"');
     });
 
     test('on a payment page "abandoned" just means the customer is not done yet', () async {

@@ -190,6 +190,16 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     });
 
+    testWidgets("the store number's hint sits clear of the till box, so it does not read as the till box's title", (tester) async {
+      await open(tester, PaymentOptions.fromJson(_answer()));
+      final hint = tester.getRect(find.text('The number Safaricom gave with the till for Daraja, not the till number.'));
+      final tillBox = tester.getRect(find.byKey(const Key('daraja-party')));
+      expect(tillBox.top - hint.bottom, greaterThanOrEqualTo(12), reason: '2.1.16 had them touching');
+      final keyHint = find.byKey(const Key('daraja-consumer-key'));
+      final secretBox = tester.getRect(find.byKey(const Key('daraja-consumer-secret')));
+      expect(secretBox.top - tester.getRect(keyHint).bottom, greaterThanOrEqualTo(12));
+    });
+
     testWidgets('a paybill needs no till number; its account is optional but checked', (tester) async {
       await open(tester, PaymentOptions.fromJson(_answer()));
       await tester.tap(find.text('Paybill'));

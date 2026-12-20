@@ -67,7 +67,10 @@ class PaystackPollWaiting extends PaystackPollOutcome {
 /// An M-Pesa prompt that is over without being paid (see [_promptEndedStatuses]). The sale is still recorded as
 /// pending with its stock reserved: only the cashier ends it, by sending the prompt again or cancelling the sale.
 class PaystackPollEnded extends PaystackPollOutcome {
-  const PaystackPollEnded();
+  /// The gateway's reason (Safaricom's words for M-Pesa Daraja); empty when it gave none.
+  final String reason;
+
+  const PaystackPollEnded([this.reason = '']);
 }
 
 /// What sending a declined prompt again came to.
@@ -256,7 +259,7 @@ class PaystackPaymentService {
       );
       if (!verify.success) {
         // Only an M-Pesa prompt can be "over": on a payment page the customer simply is not done yet.
-        return viaPrompt && _promptEndedStatuses.contains(verify.status) ? const PaystackPollEnded() : const PaystackPollWaiting();
+        return viaPrompt && _promptEndedStatuses.contains(verify.status) ? PaystackPollEnded(verify.reason) : const PaystackPollWaiting();
       }
       final result = await _checkoutService.finalizePaystackSale(saleId);
       final PaystackPollOutcome outcome =

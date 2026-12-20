@@ -373,6 +373,8 @@ class _DarajaKeysScreenState extends ConsumerState<DarajaKeysScreen> {
               ),
               validator: (value) => _digits(value, _type == 'till' ? 'store number' : 'paybill number'),
             ),
+            // Room between fields: a hint under one box must not read as the title of the next (2.1.16 did).
+            const SizedBox(height: 16),
             if (_type == 'till')
               TextFormField(
                 key: const Key('daraja-party'),
@@ -393,7 +395,7 @@ class _DarajaKeysScreenState extends ConsumerState<DarajaKeysScreen> {
                     ? null
                     : 'Up to 12 letters, numbers, spaces and dashes.',
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             TextFormField(
               key: const Key('daraja-consumer-key'),
               controller: _consumerKey,
@@ -406,6 +408,7 @@ class _DarajaKeysScreenState extends ConsumerState<DarajaKeysScreen> {
               ),
               validator: (value) => _key(value, 'Consumer Key'),
             ),
+            const SizedBox(height: 16),
             TextFormField(
               key: const Key('daraja-consumer-secret'),
               controller: _consumerSecret,
@@ -416,6 +419,7 @@ class _DarajaKeysScreenState extends ConsumerState<DarajaKeysScreen> {
               decoration: InputDecoration(labelText: 'Consumer Secret', helperText: keep),
               validator: (value) => _key(value, 'Consumer Secret'),
             ),
+            const SizedBox(height: 16),
             TextFormField(
               key: const Key('daraja-passkey'),
               controller: _passkey,
