@@ -108,6 +108,19 @@ class BusinessSettingsRepositoryImpl implements BusinessSettingsRepository {
   }
 
   @override
+  Future<void> updateCategorySections({required bool enabled}) async {
+    await _db.transaction(() async {
+      final row = await _dao.get();
+      final now = _clock.now().toIso8601String();
+      final rev = await _syncMeta.nextLocalRev();
+      await _dao.updateRow(
+        row.id,
+        BusinessSettingsCompanion(categorySections: Value(enabled), updatedAt: Value(now), localRev: Value(rev)),
+      );
+    });
+  }
+
+  @override
   Future<void> updateChemistPricing({required bool autoPrices, required int costFactor, required int wholesaleFactor}) async {
     await _db.transaction(() async {
       final row = await _dao.get();

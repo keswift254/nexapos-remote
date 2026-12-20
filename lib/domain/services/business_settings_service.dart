@@ -28,6 +28,9 @@ class BusinessSettingsService {
   Future<void> updateChemistPricing({required bool autoPrices, required int costFactor, required int wholesaleFactor}) =>
       _repository.updateChemistPricing(autoPrices: autoPrices, costFactor: costFactor, wholesaleFactor: wholesaleFactor);
 
+  /// Settings > Shop sections (2.1.16): the switch.
+  Future<void> updateCategorySections({required bool enabled}) => _repository.updateCategorySections(enabled: enabled);
+
   Future<Result<BusinessSettings>> update({
     required String businessName,
     String? address,

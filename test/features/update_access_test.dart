@@ -89,7 +89,7 @@ void main() {
       Future<void> scrollTo(String title) => tester.scrollUntilVisible(find.text(title), 100, scrollable: settingsList);
       if (role != UserRole.admin) {
         expect(find.text('Business, Receipts & Themes'), findsNothing);
-        expect(find.text('Payments & Payouts'), findsNothing);
+        expect(find.text('Payment Settings'), findsNothing);
         expect(find.text('Sync & Invites'), findsNothing);
         expect(find.text('Backup & Restore'), findsNothing);
         expect(find.text('Date, Time & Region'), findsNothing);

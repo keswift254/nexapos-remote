@@ -1,5 +1,5 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,11 +11,14 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/utils/money.dart';
 import '../../data/printing/thermal_printer_service.dart';
 import '../../domain/entities/business_settings.dart';
+import '../../domain/entities/category.dart';
 import '../../domain/entities/user_role.dart';
 import '../../domain/services/business_settings_service.dart';
+import '../../domain/services/category_service.dart';
 import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/reports_service.dart';
 import '../../domain/services/session_service.dart';
+import '../../domain/services/shop_sections.dart';
 import 'report_pdf.dart';
 
 part 'reports_screen.g.dart';
@@ -24,6 +27,22 @@ part 'reports_screen.g.dart';
 Future<ReportData> reportData(Ref ref, DateTime start, DateTime endExclusive) {
   return ref.watch(reportsServiceProvider).reportForRange(start, endExclusive);
 }
+
+/// Shop sections (2.1.16): one section's report (or one of its categories') for a period.
+final sectionReportDataProvider = FutureProvider.autoDispose
+    .family<ReportData, ({DateTime start, DateTime end, ShopSection section, String? categoryId})>(
+  (ref, scope) => ref.watch(reportsServiceProvider).sectionReportForRange(
+        scope.start,
+        scope.end,
+        section: scope.section,
+        categoryId: scope.categoryId,
+      ),
+);
+
+/// Shop sections: the shop's categories, for the Pharmacy category picker.
+final reportCategoriesProvider = FutureProvider.autoDispose<List<Category>>(
+  (ref) => ref.watch(categoryServiceProvider).getAll(),
+);
 
 @riverpod
 Future<BusinessSettings> reportBusinessSettings(Ref ref) {
@@ -81,6 +100,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       .subtract(const Duration(days: 6));
   DateTime _appliedRangeEnd = _dateOnly(DateTime.now());
 
+  /// Shop sections (2.1.16): the section shown (null = the whole shop) and, in Pharmacy, one of its categories.
+  ShopSection? _section;
+  String? _categoryId;
+  String? _categoryName;
+
+  /// The section shown, while Shop sections are on (a switch turned off elsewhere puts the whole shop back).
+  ShopSection? get _shownSection => (ref.read(shopSectionsOnProvider).value ?? false) ? _section : null;
+
+  /// " - Pharmacy" / " - Pharmacy: Antibiotics" after the title, for the screen, the print and the PDF.
+  String get _scopeSuffix {
+    final section = _shownSection;
+    if (section == null) return '';
+    return ' - ${section.label}${_categoryId != null && _categoryName != null ? ': $_categoryName' : ''}';
+  }
+
   void _apply() {
     setState(() {
       _appliedMode = _mode;
@@ -117,7 +151,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   bool get _isMultiDay => _appliedMode == 'month' || _appliedMode == 'range';
 
-  String get _reportTitle {
+  String get _reportTitle => '$_baseReportTitle$_scopeSuffix';
+
+  String get _baseReportTitle {
     switch (_appliedMode) {
       case 'month':
         return 'Monthly Sales Report';
@@ -151,7 +187,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   /// the report's own selected date/period, not the day it happens to
   /// be exported on, so exporting an old report doesn't get today's
   /// date stamped on it.
-  String get _fileNameLabel {
+  String get _fileNameLabel => '$_baseFileNameLabel${_scopeSuffix.toUpperCase()}';
+
+  String get _baseFileNameLabel {
     switch (_appliedMode) {
       case 'month':
         return DateFormat('MMM yyyy').format(_appliedMonth).toUpperCase();
@@ -217,6 +255,36 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       setState(() => _draftRangeEnd = picked);
       _apply();
     }
+  }
+
+  /// Pharmacy's own categories (the ones the owner put in Pharmacy): all of Pharmacy, or one of them.
+  Widget _pharmacyCategoryPicker() {
+    final categories = (ref.watch(reportCategoriesProvider).value ?? const <Category>[])
+        .where((c) => ShopSection.of(c.section) == ShopSection.pharmacy && c.section != null)
+        .toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final chosen = categories.any((c) => c.id == _categoryId) ? _categoryId : null;
+    return SizedBox(
+      width: 280,
+      child: DropdownButtonFormField<String?>(
+        key: ValueKey('report-pharmacy-category-$chosen'),
+        initialValue: chosen,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'Pharmacy category',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+        items: [
+          const DropdownMenuItem<String?>(value: null, child: Text('All of Pharmacy')),
+          for (final c in categories) DropdownMenuItem<String?>(value: c.id, child: Text(c.name)),
+        ],
+        onChanged: (id) => setState(() {
+          _categoryId = id;
+          _categoryName = id == null ? null : categories.firstWhere((c) => c.id == id).name;
+        }),
+      ),
+    );
   }
 
   Widget _dateField(String label, DateTime value, VoidCallback onTap, {String format = 'd MMM yyyy'}) {
@@ -309,7 +377,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   @override
   Widget build(BuildContext context) {
     final range = _range;
-    final dataAsync = ref.watch(reportDataProvider(range.$1, range.$2));
+    final sectionsOn = shopSectionsOn(ref);
+    final section = sectionsOn ? _section : null;
+    final dataAsync = section == null
+        ? ref.watch(reportDataProvider(range.$1, range.$2))
+        : ref.watch(sectionReportDataProvider(
+            (start: range.$1, end: range.$2, section: section, categoryId: _categoryId),
+          ));
     // A cashier sees the sales and refunds (to open a receipt, reprint it or refund it) but no totals, profit or
     // expenses, and cannot print or export the report, which carries them (see canSeeShopFigures).
     final user = ref.watch(sessionProvider);
@@ -433,6 +507,42 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ],
             ],
           ),
+          // Shop sections (2.1.16): the whole shop or one section; in Pharmacy also one of its categories.
+          if (showTotals && sectionsOn) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              key: const Key('report-sections'),
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  key: const Key('report-section-all'),
+                  label: const Text('Whole shop'),
+                  selected: section == null,
+                  onSelected: (_) => setState(() {
+                    _section = null;
+                    _categoryId = null;
+                    _categoryName = null;
+                  }),
+                ),
+                for (final s in ShopSection.values)
+                  ChoiceChip(
+                    key: Key('report-section-${s.code}'),
+                    label: Text(s.label),
+                    selected: section == s,
+                    onSelected: (_) => setState(() {
+                      _section = s;
+                      _categoryId = null;
+                      _categoryName = null;
+                    }),
+                  ),
+              ],
+            ),
+            if (section == ShopSection.pharmacy) ...[
+              const SizedBox(height: 12),
+              _pharmacyCategoryPicker(),
+            ],
+          ],
           // Chemist features: the Prescription register and the Expiring soon list (only when the shop has them on).
           if (showTotals && chemistFeaturesOn(ref)) ...[
             const SizedBox(height: 8),
@@ -474,6 +584,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               isMultiDay: _isMultiDay,
               currency: currency,
               showTotals: showTotals,
+              oneCategory: section != null && _categoryId != null,
             ),
           ),
         ],
@@ -622,12 +733,16 @@ class _ReportBody extends StatelessWidget {
   /// The totals, profit and expenses (see canSeeShopFigures). Without them: the sales and refunds only.
   final bool showTotals;
 
+  /// Shop sections: the report of one category (it has no expenses of its own).
+  final bool oneCategory;
+
   const _ReportBody({
     required this.data,
     required this.isMonthly,
     required this.isMultiDay,
     required this.currency,
     required this.showTotals,
+    this.oneCategory = false,
   });
 
   @override
@@ -687,6 +802,49 @@ class _ReportBody extends StatelessWidget {
               ),
             ],
           ),
+        // Shop sections (2.1.16): the section's sales by category
+        if (showTotals && data.isSectionReport) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Each sale counts with only its items in this section, at their share of what the customer paid.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 20),
+          Text('By category', key: const Key('report-by-category'), style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DataTable(
+              columns: const [
+                DataColumn(label: Text('Category')),
+                DataColumn(label: Text('Items'), numeric: true),
+                DataColumn(label: Text('Sales'), numeric: true),
+                DataColumn(label: Text('Profit'), numeric: true),
+              ],
+              rows: [
+                for (final line in data.categoryLines)
+                  DataRow(
+                    key: ValueKey('report-category-${line.name}'),
+                    cells: [
+                      DataCell(Text(line.name)),
+                      DataCell(Text('${line.quantity}')),
+                      DataCell(Text(line.sales.format(currency: currency))),
+                      DataCell(Text(line.profit.format(currency: currency))),
+                    ],
+                  ),
+                if (data.categoryLines.isEmpty)
+                  const DataRow(
+                    cells: [
+                      DataCell(Text('Nothing sold in this section in this period.')),
+                      DataCell(Text('')),
+                      DataCell(Text('')),
+                      DataCell(Text('')),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 20),
         Text('Sales', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
@@ -851,6 +1009,12 @@ class _ReportBody extends StatelessWidget {
         if (showTotals) ...[
           const SizedBox(height: 20),
           Text('Expenses', style: Theme.of(context).textTheme.titleMedium),
+          if (oneCategory)
+            Text(
+              'Expenses are entered for a section, not a category: see them in the section\'s report.',
+              key: const Key('report-no-category-expenses'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           const SizedBox(height: 8),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,

@@ -142,7 +142,7 @@ class PaystackPaymentService {
     }
     final credentials = await _credentials.load();
     if (!credentials.isConfigured) {
-      return const Result.failure('Payment collection is not set up yet. Complete Payments & Payouts first.');
+      return const Result.failure('Payment collection is not set up yet. Complete Payment Settings first.');
     }
     if (prompt.isNotEmpty && credentials.currency.toUpperCase() != 'KES') {
       return const Result.failure('M-Pesa prompts are only for payments in KES.');

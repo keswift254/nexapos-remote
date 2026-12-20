@@ -8,6 +8,8 @@ abstract class Category with _$Category {
     required String id,
     required String name,
     required String status,
+    // 2.1.16, Shop sections: 'pharmacy', 'cosmetics' or 'general' (null = not chosen, counted as General store).
+    String? section,
   }) = _Category;
 
   const Category._();

@@ -1475,6 +1475,17 @@ class $CategoriesTable extends Categories
     requiredDuringInsert: false,
     defaultValue: const Constant('active'),
   );
+  static const VerificationMeta _sectionMeta = const VerificationMeta(
+    'section',
+  );
+  @override
+  late final GeneratedColumn<String> section = GeneratedColumn<String>(
+    'section',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1486,6 +1497,7 @@ class $CategoriesTable extends Categories
     syncState,
     name,
     status,
+    section,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1565,6 +1577,12 @@ class $CategoriesTable extends Categories
         status.isAcceptableOrUnknown(data['status']!, _statusMeta),
       );
     }
+    if (data.containsKey('section')) {
+      context.handle(
+        _sectionMeta,
+        section.isAcceptableOrUnknown(data['section']!, _sectionMeta),
+      );
+    }
     return context;
   }
 
@@ -1610,6 +1628,10 @@ class $CategoriesTable extends Categories
         DriftSqlType.string,
         data['${effectivePrefix}status'],
       )!,
+      section: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}section'],
+      ),
     );
   }
 
@@ -1629,6 +1651,11 @@ class Category extends DataClass implements Insertable<Category> {
   final String syncState;
   final String name;
   final String status;
+
+  /// 2.1.16, Shop sections (Settings > Shop sections): the part of the shop this category belongs to - 'pharmacy',
+  /// 'cosmetics' or 'general' (see shop_sections.dart). Null = not chosen yet, reported under General store. Synced like
+  /// the Chemist fields (chemistPayloadKeys): an older till does not know it.
+  final String? section;
   const Category({
     required this.id,
     required this.createdAt,
@@ -1639,6 +1666,7 @@ class Category extends DataClass implements Insertable<Category> {
     required this.syncState,
     required this.name,
     required this.status,
+    this.section,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1654,6 +1682,9 @@ class Category extends DataClass implements Insertable<Category> {
     map['sync_state'] = Variable<String>(syncState);
     map['name'] = Variable<String>(name);
     map['status'] = Variable<String>(status);
+    if (!nullToAbsent || section != null) {
+      map['section'] = Variable<String>(section);
+    }
     return map;
   }
 
@@ -1670,6 +1701,9 @@ class Category extends DataClass implements Insertable<Category> {
       syncState: Value(syncState),
       name: Value(name),
       status: Value(status),
+      section: section == null && nullToAbsent
+          ? const Value.absent()
+          : Value(section),
     );
   }
 
@@ -1688,6 +1722,7 @@ class Category extends DataClass implements Insertable<Category> {
       syncState: serializer.fromJson<String>(json['syncState']),
       name: serializer.fromJson<String>(json['name']),
       status: serializer.fromJson<String>(json['status']),
+      section: serializer.fromJson<String?>(json['section']),
     );
   }
   @override
@@ -1703,6 +1738,7 @@ class Category extends DataClass implements Insertable<Category> {
       'syncState': serializer.toJson<String>(syncState),
       'name': serializer.toJson<String>(name),
       'status': serializer.toJson<String>(status),
+      'section': serializer.toJson<String?>(section),
     };
   }
 
@@ -1716,6 +1752,7 @@ class Category extends DataClass implements Insertable<Category> {
     String? syncState,
     String? name,
     String? status,
+    Value<String?> section = const Value.absent(),
   }) => Category(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -1726,6 +1763,7 @@ class Category extends DataClass implements Insertable<Category> {
     syncState: syncState ?? this.syncState,
     name: name ?? this.name,
     status: status ?? this.status,
+    section: section.present ? section.value : this.section,
   );
   Category copyWithCompanion(CategoriesCompanion data) {
     return Category(
@@ -1740,6 +1778,7 @@ class Category extends DataClass implements Insertable<Category> {
       syncState: data.syncState.present ? data.syncState.value : this.syncState,
       name: data.name.present ? data.name.value : this.name,
       status: data.status.present ? data.status.value : this.status,
+      section: data.section.present ? data.section.value : this.section,
     );
   }
 
@@ -1754,7 +1793,8 @@ class Category extends DataClass implements Insertable<Category> {
           ..write('createdByDeviceId: $createdByDeviceId, ')
           ..write('syncState: $syncState, ')
           ..write('name: $name, ')
-          ..write('status: $status')
+          ..write('status: $status, ')
+          ..write('section: $section')
           ..write(')'))
         .toString();
   }
@@ -1770,6 +1810,7 @@ class Category extends DataClass implements Insertable<Category> {
     syncState,
     name,
     status,
+    section,
   );
   @override
   bool operator ==(Object other) =>
@@ -1783,7 +1824,8 @@ class Category extends DataClass implements Insertable<Category> {
           other.createdByDeviceId == this.createdByDeviceId &&
           other.syncState == this.syncState &&
           other.name == this.name &&
-          other.status == this.status);
+          other.status == this.status &&
+          other.section == this.section);
 }
 
 class CategoriesCompanion extends UpdateCompanion<Category> {
@@ -1796,6 +1838,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
   final Value<String> syncState;
   final Value<String> name;
   final Value<String> status;
+  final Value<String?> section;
   final Value<int> rowid;
   const CategoriesCompanion({
     this.id = const Value.absent(),
@@ -1807,6 +1850,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     this.syncState = const Value.absent(),
     this.name = const Value.absent(),
     this.status = const Value.absent(),
+    this.section = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CategoriesCompanion.insert({
@@ -1819,6 +1863,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     this.syncState = const Value.absent(),
     required String name,
     this.status = const Value.absent(),
+    this.section = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -1836,6 +1881,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Expression<String>? syncState,
     Expression<String>? name,
     Expression<String>? status,
+    Expression<String>? section,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1848,6 +1894,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       if (syncState != null) 'sync_state': syncState,
       if (name != null) 'name': name,
       if (status != null) 'status': status,
+      if (section != null) 'section': section,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1862,6 +1909,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Value<String>? syncState,
     Value<String>? name,
     Value<String>? status,
+    Value<String?>? section,
     Value<int>? rowid,
   }) {
     return CategoriesCompanion(
@@ -1874,6 +1922,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       syncState: syncState ?? this.syncState,
       name: name ?? this.name,
       status: status ?? this.status,
+      section: section ?? this.section,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1908,6 +1957,9 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     if (status.present) {
       map['status'] = Variable<String>(status.value);
     }
+    if (section.present) {
+      map['section'] = Variable<String>(section.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1926,6 +1978,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
           ..write('syncState: $syncState, ')
           ..write('name: $name, ')
           ..write('status: $status, ')
+          ..write('section: $section, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5525,6 +5578,17 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _sectionMeta = const VerificationMeta(
+    'section',
+  );
+  @override
+  late final GeneratedColumn<String> section = GeneratedColumn<String>(
+    'section',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -5539,6 +5603,7 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     title,
     amountCents,
     note,
+    section,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -5646,6 +5711,12 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         note.isAcceptableOrUnknown(data['note']!, _noteMeta),
       );
     }
+    if (data.containsKey('section')) {
+      context.handle(
+        _sectionMeta,
+        section.isAcceptableOrUnknown(data['section']!, _sectionMeta),
+      );
+    }
     return context;
   }
 
@@ -5703,6 +5774,10 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         DriftSqlType.string,
         data['${effectivePrefix}note'],
       ),
+      section: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}section'],
+      ),
     );
   }
 
@@ -5725,6 +5800,10 @@ class Expense extends DataClass implements Insertable<Expense> {
   final String title;
   final int amountCents;
   final String? note;
+
+  /// 2.1.16, Shop sections: the part of the shop the expense is for - 'pharmacy', 'cosmetics', 'general', or 'shop' for
+  /// the whole shop (null = the whole shop too: an expense made before the feature or on an older till).
+  final String? section;
   const Expense({
     required this.id,
     required this.createdAt,
@@ -5738,6 +5817,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     required this.title,
     required this.amountCents,
     this.note,
+    this.section,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5760,6 +5840,9 @@ class Expense extends DataClass implements Insertable<Expense> {
     if (!nullToAbsent || note != null) {
       map['note'] = Variable<String>(note);
     }
+    if (!nullToAbsent || section != null) {
+      map['section'] = Variable<String>(section);
+    }
     return map;
   }
 
@@ -5781,6 +5864,9 @@ class Expense extends DataClass implements Insertable<Expense> {
       title: Value(title),
       amountCents: Value(amountCents),
       note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+      section: section == null && nullToAbsent
+          ? const Value.absent()
+          : Value(section),
     );
   }
 
@@ -5802,6 +5888,7 @@ class Expense extends DataClass implements Insertable<Expense> {
       title: serializer.fromJson<String>(json['title']),
       amountCents: serializer.fromJson<int>(json['amountCents']),
       note: serializer.fromJson<String?>(json['note']),
+      section: serializer.fromJson<String?>(json['section']),
     );
   }
   @override
@@ -5820,6 +5907,7 @@ class Expense extends DataClass implements Insertable<Expense> {
       'title': serializer.toJson<String>(title),
       'amountCents': serializer.toJson<int>(amountCents),
       'note': serializer.toJson<String?>(note),
+      'section': serializer.toJson<String?>(section),
     };
   }
 
@@ -5836,6 +5924,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     String? title,
     int? amountCents,
     Value<String?> note = const Value.absent(),
+    Value<String?> section = const Value.absent(),
   }) => Expense(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -5849,6 +5938,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     title: title ?? this.title,
     amountCents: amountCents ?? this.amountCents,
     note: note.present ? note.value : this.note,
+    section: section.present ? section.value : this.section,
   );
   Expense copyWithCompanion(ExpensesCompanion data) {
     return Expense(
@@ -5870,6 +5960,7 @@ class Expense extends DataClass implements Insertable<Expense> {
           ? data.amountCents.value
           : this.amountCents,
       note: data.note.present ? data.note.value : this.note,
+      section: data.section.present ? data.section.value : this.section,
     );
   }
 
@@ -5887,7 +5978,8 @@ class Expense extends DataClass implements Insertable<Expense> {
           ..write('expenseDate: $expenseDate, ')
           ..write('title: $title, ')
           ..write('amountCents: $amountCents, ')
-          ..write('note: $note')
+          ..write('note: $note, ')
+          ..write('section: $section')
           ..write(')'))
         .toString();
   }
@@ -5906,6 +5998,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     title,
     amountCents,
     note,
+    section,
   );
   @override
   bool operator ==(Object other) =>
@@ -5922,7 +6015,8 @@ class Expense extends DataClass implements Insertable<Expense> {
           other.expenseDate == this.expenseDate &&
           other.title == this.title &&
           other.amountCents == this.amountCents &&
-          other.note == this.note);
+          other.note == this.note &&
+          other.section == this.section);
 }
 
 class ExpensesCompanion extends UpdateCompanion<Expense> {
@@ -5938,6 +6032,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
   final Value<String> title;
   final Value<int> amountCents;
   final Value<String?> note;
+  final Value<String?> section;
   final Value<int> rowid;
   const ExpensesCompanion({
     this.id = const Value.absent(),
@@ -5952,6 +6047,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.title = const Value.absent(),
     this.amountCents = const Value.absent(),
     this.note = const Value.absent(),
+    this.section = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ExpensesCompanion.insert({
@@ -5967,6 +6063,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     required String title,
     required int amountCents,
     this.note = const Value.absent(),
+    this.section = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -5989,6 +6086,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Expression<String>? title,
     Expression<int>? amountCents,
     Expression<String>? note,
+    Expression<String>? section,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -6004,6 +6102,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       if (title != null) 'title': title,
       if (amountCents != null) 'amount_cents': amountCents,
       if (note != null) 'note': note,
+      if (section != null) 'section': section,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -6021,6 +6120,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Value<String>? title,
     Value<int>? amountCents,
     Value<String?>? note,
+    Value<String?>? section,
     Value<int>? rowid,
   }) {
     return ExpensesCompanion(
@@ -6036,6 +6136,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       title: title ?? this.title,
       amountCents: amountCents ?? this.amountCents,
       note: note ?? this.note,
+      section: section ?? this.section,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -6079,6 +6180,9 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     if (note.present) {
       map['note'] = Variable<String>(note.value);
     }
+    if (section.present) {
+      map['section'] = Variable<String>(section.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -6100,6 +6204,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
           ..write('title: $title, ')
           ..write('amountCents: $amountCents, ')
           ..write('note: $note, ')
+          ..write('section: $section, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7905,6 +8010,20 @@ class $BusinessSettingsTable extends BusinessSettings
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _categorySectionsMeta = const VerificationMeta(
+    'categorySections',
+  );
+  @override
+  late final GeneratedColumn<bool> categorySections = GeneratedColumn<bool>(
+    'category_sections',
+    aliasedName,
+    true,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("category_sections" IN (0, 1))',
+    ),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -7930,6 +8049,7 @@ class $BusinessSettingsTable extends BusinessSettings
     autoPrices,
     costFactor,
     wholesaleFactor,
+    categorySections,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -8120,6 +8240,15 @@ class $BusinessSettingsTable extends BusinessSettings
         ),
       );
     }
+    if (data.containsKey('category_sections')) {
+      context.handle(
+        _categorySectionsMeta,
+        categorySections.isAcceptableOrUnknown(
+          data['category_sections']!,
+          _categorySectionsMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -8221,6 +8350,10 @@ class $BusinessSettingsTable extends BusinessSettings
         DriftSqlType.int,
         data['${effectivePrefix}wholesale_factor'],
       ),
+      categorySections: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}category_sections'],
+      ),
     );
   }
 
@@ -8254,6 +8387,7 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
   final bool? autoPrices;
   final int? costFactor;
   final int? wholesaleFactor;
+  final bool? categorySections;
   const BusinessSetting({
     required this.id,
     required this.createdAt,
@@ -8278,6 +8412,7 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
     this.autoPrices,
     this.costFactor,
     this.wholesaleFactor,
+    this.categorySections,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -8332,6 +8467,9 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
     }
     if (!nullToAbsent || wholesaleFactor != null) {
       map['wholesale_factor'] = Variable<int>(wholesaleFactor);
+    }
+    if (!nullToAbsent || categorySections != null) {
+      map['category_sections'] = Variable<bool>(categorySections);
     }
     return map;
   }
@@ -8389,6 +8527,9 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
       wholesaleFactor: wholesaleFactor == null && nullToAbsent
           ? const Value.absent()
           : Value(wholesaleFactor),
+      categorySections: categorySections == null && nullToAbsent
+          ? const Value.absent()
+          : Value(categorySections),
     );
   }
 
@@ -8427,6 +8568,7 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
       autoPrices: serializer.fromJson<bool?>(json['autoPrices']),
       costFactor: serializer.fromJson<int?>(json['costFactor']),
       wholesaleFactor: serializer.fromJson<int?>(json['wholesaleFactor']),
+      categorySections: serializer.fromJson<bool?>(json['categorySections']),
     );
   }
   @override
@@ -8458,6 +8600,7 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
       'autoPrices': serializer.toJson<bool?>(autoPrices),
       'costFactor': serializer.toJson<int?>(costFactor),
       'wholesaleFactor': serializer.toJson<int?>(wholesaleFactor),
+      'categorySections': serializer.toJson<bool?>(categorySections),
     };
   }
 
@@ -8485,6 +8628,7 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
     Value<bool?> autoPrices = const Value.absent(),
     Value<int?> costFactor = const Value.absent(),
     Value<int?> wholesaleFactor = const Value.absent(),
+    Value<bool?> categorySections = const Value.absent(),
   }) => BusinessSetting(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -8523,6 +8667,9 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
     wholesaleFactor: wholesaleFactor.present
         ? wholesaleFactor.value
         : this.wholesaleFactor,
+    categorySections: categorySections.present
+        ? categorySections.value
+        : this.categorySections,
   );
   BusinessSetting copyWithCompanion(BusinessSettingsCompanion data) {
     return BusinessSetting(
@@ -8573,6 +8720,9 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
       wholesaleFactor: data.wholesaleFactor.present
           ? data.wholesaleFactor.value
           : this.wholesaleFactor,
+      categorySections: data.categorySections.present
+          ? data.categorySections.value
+          : this.categorySections,
     );
   }
 
@@ -8601,7 +8751,8 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
           ..write('receiptPaymentAccount: $receiptPaymentAccount, ')
           ..write('autoPrices: $autoPrices, ')
           ..write('costFactor: $costFactor, ')
-          ..write('wholesaleFactor: $wholesaleFactor')
+          ..write('wholesaleFactor: $wholesaleFactor, ')
+          ..write('categorySections: $categorySections')
           ..write(')'))
         .toString();
   }
@@ -8631,6 +8782,7 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
     autoPrices,
     costFactor,
     wholesaleFactor,
+    categorySections,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -8658,7 +8810,8 @@ class BusinessSetting extends DataClass implements Insertable<BusinessSetting> {
           other.receiptPaymentAccount == this.receiptPaymentAccount &&
           other.autoPrices == this.autoPrices &&
           other.costFactor == this.costFactor &&
-          other.wholesaleFactor == this.wholesaleFactor);
+          other.wholesaleFactor == this.wholesaleFactor &&
+          other.categorySections == this.categorySections);
 }
 
 class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
@@ -8685,6 +8838,7 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
   final Value<bool?> autoPrices;
   final Value<int?> costFactor;
   final Value<int?> wholesaleFactor;
+  final Value<bool?> categorySections;
   final Value<int> rowid;
   const BusinessSettingsCompanion({
     this.id = const Value.absent(),
@@ -8710,6 +8864,7 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
     this.autoPrices = const Value.absent(),
     this.costFactor = const Value.absent(),
     this.wholesaleFactor = const Value.absent(),
+    this.categorySections = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BusinessSettingsCompanion.insert({
@@ -8736,6 +8891,7 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
     this.autoPrices = const Value.absent(),
     this.costFactor = const Value.absent(),
     this.wholesaleFactor = const Value.absent(),
+    this.categorySections = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -8767,6 +8923,7 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
     Expression<bool>? autoPrices,
     Expression<int>? costFactor,
     Expression<int>? wholesaleFactor,
+    Expression<bool>? categorySections,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -8796,6 +8953,7 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
       if (autoPrices != null) 'auto_prices': autoPrices,
       if (costFactor != null) 'cost_factor': costFactor,
       if (wholesaleFactor != null) 'wholesale_factor': wholesaleFactor,
+      if (categorySections != null) 'category_sections': categorySections,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -8824,6 +8982,7 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
     Value<bool?>? autoPrices,
     Value<int?>? costFactor,
     Value<int?>? wholesaleFactor,
+    Value<bool?>? categorySections,
     Value<int>? rowid,
   }) {
     return BusinessSettingsCompanion(
@@ -8851,6 +9010,7 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
       autoPrices: autoPrices ?? this.autoPrices,
       costFactor: costFactor ?? this.costFactor,
       wholesaleFactor: wholesaleFactor ?? this.wholesaleFactor,
+      categorySections: categorySections ?? this.categorySections,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -8931,6 +9091,9 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
     if (wholesaleFactor.present) {
       map['wholesale_factor'] = Variable<int>(wholesaleFactor.value);
     }
+    if (categorySections.present) {
+      map['category_sections'] = Variable<bool>(categorySections.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -8963,6 +9126,7 @@ class BusinessSettingsCompanion extends UpdateCompanion<BusinessSetting> {
           ..write('autoPrices: $autoPrices, ')
           ..write('costFactor: $costFactor, ')
           ..write('wholesaleFactor: $wholesaleFactor, ')
+          ..write('categorySections: $categorySections, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -10667,6 +10831,7 @@ typedef $$CategoriesTableCreateCompanionBuilder = CategoriesCompanion Function({
   Value<String> syncState,
   required String name,
   Value<String> status,
+  Value<String?> section,
   Value<int> rowid,
 });
 typedef $$CategoriesTableUpdateCompanionBuilder = CategoriesCompanion Function({
@@ -10679,6 +10844,7 @@ typedef $$CategoriesTableUpdateCompanionBuilder = CategoriesCompanion Function({
   Value<String> syncState,
   Value<String> name,
   Value<String> status,
+  Value<String?> section,
   Value<int> rowid,
 });
 
@@ -10757,6 +10923,11 @@ class $$CategoriesTableFilterComposer
 
   ColumnFilters<String> get status => $composableBuilder(
     column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get section => $composableBuilder(
+    column: $table.section,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10839,6 +11010,11 @@ class $$CategoriesTableOrderingComposer
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get section => $composableBuilder(
+    column: $table.section,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CategoriesTableAnnotationComposer
@@ -10878,6 +11054,9 @@ class $$CategoriesTableAnnotationComposer
 
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get section =>
+      $composableBuilder(column: $table.section, builder: (column) => column);
 
   Expression<T> productsRefs<T extends Object>(
     Expression<T> Function($$ProductsTableAnnotationComposer a) f,
@@ -10942,6 +11121,7 @@ class $$CategoriesTableTableManager
                 Value<String> syncState = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<String> status = const Value.absent(),
+                Value<String?> section = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CategoriesCompanion(
                 id: id,
@@ -10953,6 +11133,7 @@ class $$CategoriesTableTableManager
                 syncState: syncState,
                 name: name,
                 status: status,
+                section: section,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -10966,6 +11147,7 @@ class $$CategoriesTableTableManager
                 Value<String> syncState = const Value.absent(),
                 required String name,
                 Value<String> status = const Value.absent(),
+                Value<String?> section = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CategoriesCompanion.insert(
                 id: id,
@@ -10977,6 +11159,7 @@ class $$CategoriesTableTableManager
                 syncState: syncState,
                 name: name,
                 status: status,
+                section: section,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -13380,6 +13563,7 @@ typedef $$ExpensesTableCreateCompanionBuilder = ExpensesCompanion Function({
   required String title,
   required int amountCents,
   Value<String?> note,
+  Value<String?> section,
   Value<int> rowid,
 });
 typedef $$ExpensesTableUpdateCompanionBuilder = ExpensesCompanion Function({
@@ -13395,6 +13579,7 @@ typedef $$ExpensesTableUpdateCompanionBuilder = ExpensesCompanion Function({
   Value<String> title,
   Value<int> amountCents,
   Value<String?> note,
+  Value<String?> section,
   Value<int> rowid,
 });
 
@@ -13481,6 +13666,11 @@ class $$ExpensesTableFilterComposer
 
   ColumnFilters<String> get note => $composableBuilder(
     column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get section => $composableBuilder(
+    column: $table.section,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -13572,6 +13762,11 @@ class $$ExpensesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get section => $composableBuilder(
+    column: $table.section,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$UsersTableOrderingComposer get userId {
     final $$UsersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -13644,6 +13839,9 @@ class $$ExpensesTableAnnotationComposer
   GeneratedColumn<String> get note =>
       $composableBuilder(column: $table.note, builder: (column) => column);
 
+  GeneratedColumn<String> get section =>
+      $composableBuilder(column: $table.section, builder: (column) => column);
+
   $$UsersTableAnnotationComposer get userId {
     final $$UsersTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -13708,6 +13906,7 @@ class $$ExpensesTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<int> amountCents = const Value.absent(),
                 Value<String?> note = const Value.absent(),
+                Value<String?> section = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExpensesCompanion(
                 id: id,
@@ -13722,6 +13921,7 @@ class $$ExpensesTableTableManager
                 title: title,
                 amountCents: amountCents,
                 note: note,
+                section: section,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -13738,6 +13938,7 @@ class $$ExpensesTableTableManager
                 required String title,
                 required int amountCents,
                 Value<String?> note = const Value.absent(),
+                Value<String?> section = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExpensesCompanion.insert(
                 id: id,
@@ -13752,6 +13953,7 @@ class $$ExpensesTableTableManager
                 title: title,
                 amountCents: amountCents,
                 note: note,
+                section: section,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -14889,6 +15091,7 @@ typedef $$BusinessSettingsTableCreateCompanionBuilder =
       Value<bool?> autoPrices,
       Value<int?> costFactor,
       Value<int?> wholesaleFactor,
+      Value<bool?> categorySections,
       Value<int> rowid,
     });
 typedef $$BusinessSettingsTableUpdateCompanionBuilder =
@@ -14916,6 +15119,7 @@ typedef $$BusinessSettingsTableUpdateCompanionBuilder =
       Value<bool?> autoPrices,
       Value<int?> costFactor,
       Value<int?> wholesaleFactor,
+      Value<bool?> categorySections,
       Value<int> rowid,
     });
 
@@ -15040,6 +15244,11 @@ class $$BusinessSettingsTableFilterComposer
 
   ColumnFilters<int> get wholesaleFactor => $composableBuilder(
     column: $table.wholesaleFactor,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get categorySections => $composableBuilder(
+    column: $table.categorySections,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -15167,6 +15376,11 @@ class $$BusinessSettingsTableOrderingComposer
     column: $table.wholesaleFactor,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get categorySections => $composableBuilder(
+    column: $table.categorySections,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BusinessSettingsTableAnnotationComposer
@@ -15270,6 +15484,11 @@ class $$BusinessSettingsTableAnnotationComposer
     column: $table.wholesaleFactor,
     builder: (column) => column,
   );
+
+  GeneratedColumn<bool> get categorySections => $composableBuilder(
+    column: $table.categorySections,
+    builder: (column) => column,
+  );
 }
 
 class $$BusinessSettingsTableTableManager
@@ -15332,6 +15551,7 @@ class $$BusinessSettingsTableTableManager
                 Value<bool?> autoPrices = const Value.absent(),
                 Value<int?> costFactor = const Value.absent(),
                 Value<int?> wholesaleFactor = const Value.absent(),
+                Value<bool?> categorySections = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BusinessSettingsCompanion(
                 id: id,
@@ -15357,6 +15577,7 @@ class $$BusinessSettingsTableTableManager
                 autoPrices: autoPrices,
                 costFactor: costFactor,
                 wholesaleFactor: wholesaleFactor,
+                categorySections: categorySections,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -15384,6 +15605,7 @@ class $$BusinessSettingsTableTableManager
                 Value<bool?> autoPrices = const Value.absent(),
                 Value<int?> costFactor = const Value.absent(),
                 Value<int?> wholesaleFactor = const Value.absent(),
+                Value<bool?> categorySections = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BusinessSettingsCompanion.insert(
                 id: id,
@@ -15409,6 +15631,7 @@ class $$BusinessSettingsTableTableManager
                 autoPrices: autoPrices,
                 costFactor: costFactor,
                 wholesaleFactor: wholesaleFactor,
+                categorySections: categorySections,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

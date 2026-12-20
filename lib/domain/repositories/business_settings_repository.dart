@@ -14,4 +14,7 @@ abstract class BusinessSettingsRepository {
 
   /// Settings > Chemist features: whether the product form fills the cost and wholesale prices in, and the factors.
   Future<void> updateChemistPricing({required bool autoPrices, required int costFactor, required int wholesaleFactor});
+
+  /// 2.1.16, Settings > Shop sections: the shop-wide switch.
+  Future<void> updateCategorySections({required bool enabled});
 }

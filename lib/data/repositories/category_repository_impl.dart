@@ -34,7 +34,7 @@ class CategoryRepositoryImpl implements CategoryRepository {
   CategoryRepositoryImpl(this._db, this._dao, this._syncMeta, this._clock, this._idGenerator);
 
   Category _toEntity(drift_db.Category row) =>
-      Category(id: row.id, name: row.name, status: row.status);
+      Category(id: row.id, name: row.name, status: row.status, section: row.section);
 
   @override
   Future<List<Category>> getAll() async {
@@ -64,6 +64,7 @@ class CategoryRepositoryImpl implements CategoryRepository {
         id: category.id.isEmpty ? _idGenerator.newId() : category.id,
         name: category.name,
         status: Value(category.status),
+        section: Value(category.section),
         createdAt: now,
         updatedAt: now,
         localRev: rev,
@@ -82,6 +83,8 @@ class CategoryRepositoryImpl implements CategoryRepository {
         CategoriesCompanion(
           name: Value(category.name),
           status: Value(category.status),
+          // a category without a section keeps the one it has (an older screen may not know sections)
+          section: category.section == null ? const Value.absent() : Value(category.section),
           updatedAt: Value(now),
           localRev: Value(rev),
         ),

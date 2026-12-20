@@ -36,4 +36,8 @@ class BusinessSettings extends Table with SyncedColumns {
   BoolColumn get autoPrices => boolean().nullable()();
   IntColumn get costFactor => integer().nullable()();
   IntColumn get wholesaleFactor => integer().nullable()();
+
+  // 2.1.16: Shop sections (Settings > Shop sections) - categories are put in Pharmacy, Cosmetics or General store and
+  // Reports can show one section. Null = off.
+  BoolColumn get categorySections => boolean().nullable()();
 }

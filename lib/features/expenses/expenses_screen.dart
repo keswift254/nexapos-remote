@@ -7,6 +7,7 @@ import '../../data/repositories/user_repository_impl.dart';
 import '../../domain/entities/expense.dart';
 import '../../domain/services/expense_service.dart';
 import '../../domain/services/session_service.dart';
+import '../../domain/services/shop_sections.dart';
 
 part 'expenses_screen.g.dart';
 
@@ -188,6 +189,8 @@ class _ExpenseTile extends ConsumerWidget {
     final note = expense.note;
     final subtitleParts = [
       DateFormat('h:mm a').format(expense.createdAt.toLocal()),
+      // Shop sections (2.1.16): which section it is for
+      if (shopSectionsOn(ref)) expenseSectionLabel(expense.section),
       ?enteredBy,
       if (note != null && note.isNotEmpty) note,
     ];
@@ -219,6 +222,8 @@ class _AddExpenseDialogState extends ConsumerState<_AddExpenseDialog> {
   final _titleController = TextEditingController();
   final _amountController = TextEditingController();
   final _noteController = TextEditingController();
+  // Shop sections (2.1.16): what the expense is for - a section, or the whole shop (the default)
+  String _section = wholeShopExpense;
   bool _submitting = false;
   String? _error;
 
@@ -244,6 +249,7 @@ class _AddExpenseDialogState extends ConsumerState<_AddExpenseDialog> {
           amount: amount == null ? const Money.zero() : Money.fromMajor(amount),
           note: _noteController.text,
           userId: userId,
+          section: (ref.read(shopSectionsOnProvider).value ?? false) ? _section : null,
         );
 
     if (!mounted) return;
@@ -281,6 +287,19 @@ class _AddExpenseDialogState extends ConsumerState<_AddExpenseDialog> {
               controller: _noteController,
               decoration: const InputDecoration(labelText: 'Note (optional)'),
             ),
+            if (shopSectionsOn(ref)) ...[
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                key: const Key('expense-section'),
+                initialValue: _section,
+                decoration: const InputDecoration(labelText: 'For', border: OutlineInputBorder()),
+                items: [
+                  const DropdownMenuItem(value: wholeShopExpense, child: Text('Whole shop')),
+                  for (final s in ShopSection.values) DropdownMenuItem(value: s.code, child: Text(s.label)),
+                ],
+                onChanged: (value) => setState(() => _section = value ?? wholeShopExpense),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
