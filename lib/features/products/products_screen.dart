@@ -247,6 +247,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
           // Chemist features: the batch that sells next, beside the price (owner, 2026-12-19)
           final shelfExpiry = ref.watch(shelfExpiryProvider).value ?? const <String, ShelfExpiry>{};
           final today = shelfToday(ref);
+          final soonLimit = shelfSoonLimit(ref);
           final scoped = widget.lowStockOnly
               ? products.where((p) => p.isLowStock).toList()
               : products;
@@ -296,7 +297,10 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                           children: [
                             if (expiry != null) ...[
                               const TextSpan(text: ' · '),
-                              TextSpan(text: expiry.label(today: today), style: shelfExpiryStyle(context, expiry, today)),
+                              TextSpan(
+                                text: expiry.label(today: today, soonLimit: soonLimit),
+                                style: shelfExpiryStyle(context, expiry, today, soonLimit: soonLimit),
+                              ),
                             ],
                             TextSpan(text: chemistNote),
                           ],

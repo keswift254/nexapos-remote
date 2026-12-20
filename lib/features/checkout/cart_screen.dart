@@ -1369,19 +1369,22 @@ class _SearchPlace extends StatelessWidget {
 /// The small print under an item's name on New Sale - in the list and on a cart line: its price, its category and
 /// (Chemist features) the batch that sells next with its expiry and batch number (owner, 2026-12-19).
 class _LineDetails {
-  _LineDetails._(this.categoryNames, this.expiries, this.today);
+  _LineDetails._(this.categoryNames, this.expiries, this.today, this.soonLimit);
 
   factory _LineDetails.of(BuildContext context, WidgetRef ref) {
     final categories = ref.watch(productFormCategoriesProvider).value ?? const <Category>[];
     final expiries = chemistFeaturesOn(ref)
         ? (ref.watch(shelfExpiryProvider).value ?? const <String, ShelfExpiry>{})
         : const <String, ShelfExpiry>{};
-    return _LineDetails._({for (final c in categories) c.id: c.name}, expiries, shelfToday(ref));
+    return _LineDetails._({for (final c in categories) c.id: c.name}, expiries, shelfToday(ref), shelfSoonLimit(ref));
   }
 
   final Map<String, String> categoryNames;
   final Map<String, ShelfExpiry> expiries;
   final String today;
+
+  /// 2.1.16: the last day of the warning window, so a medicine that expires soon shows "Expires soon" in amber.
+  final String? soonLimit;
 
   /// [stockOf]: also the product's stock, green above its reorder level and red at or below it (on a cart line).
   Widget line(BuildContext context, String price, String? productId, String? categoryId,
@@ -1395,7 +1398,10 @@ class _LineDetails {
           if (category != null) TextSpan(text: ' · $category'),
           if (expiry != null) ...[
             const TextSpan(text: ' · '),
-            TextSpan(text: expiry.label(today: today), style: shelfExpiryStyle(context, expiry, today)),
+            TextSpan(
+              text: expiry.label(today: today, soonLimit: soonLimit),
+              style: shelfExpiryStyle(context, expiry, today, soonLimit: soonLimit),
+            ),
           ],
           if (stockOf != null) ...[
             const TextSpan(text: ' · '),

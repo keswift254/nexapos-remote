@@ -21,9 +21,16 @@ class ShelfExpiry {
 
   bool isExpiredOn(String today) => expiryDate.compareTo(today) < 0;
 
-  /// "Exp 12-2027 · Batch B12 · +1 more batch" (or "Expired 11-2026 ...").
-  String label({required String today}) => [
-        '${isExpiredOn(today) ? 'Expired' : 'Exp'} ${expiryDateLabel(expiryDate)}',
+  /// Not expired yet, but expires on or before [soonLimit] (today plus the shop's warning days, see [shelfSoonLimit]) -
+  /// the same window as the Expiring soon list. 2.1.16: shown in amber.
+  bool isExpiringSoon(String today, String? soonLimit) =>
+      soonLimit != null && !isExpiredOn(today) && expiryDate.compareTo(soonLimit) <= 0;
+
+  /// "Exp 12-2027 · Batch B12 · +1 more batch" (or "Expired 11-2026 ...", or "Expires soon 01-2027 ..." within the
+  /// warning days when [soonLimit] is given).
+  String label({required String today, String? soonLimit}) => [
+        '${isExpiredOn(today) ? 'Expired' : isExpiringSoon(today, soonLimit) ? 'Expires soon' : 'Exp'} '
+            '${expiryDateLabel(expiryDate)}',
         if ((batchNumber ?? '').trim().isNotEmpty) 'Batch ${batchNumber!.trim()}',
         if (otherBatches == 1) '+1 more batch',
         if (otherBatches > 1) '+$otherBatches more batches',
@@ -71,12 +78,28 @@ final shelfExpiryProvider = FutureProvider<Map<String, ShelfExpiry>>((ref) async
 /// Today on this till, YYYY-MM-DD (for "Expired").
 String shelfToday(WidgetRef ref) => ref.read(expiryServiceProvider).today();
 
-/// The expiry text in red when the batch has expired, else in the muted colour.
-TextStyle? shelfExpiryStyle(BuildContext context, ShelfExpiry expiry, String today, {TextStyle? base}) {
+/// The last day that counts as "Expires soon", YYYY-MM-DD: today plus the warning days set in Settings > Chemist
+/// features (the Expiring soon list's own window). Null while the settings have not loaded.
+String? shelfSoonLimit(WidgetRef ref) {
+  final settings = ref.watch(chemistSettingsProvider).value;
+  if (settings == null) return null;
+  final service = ref.read(expiryServiceProvider);
+  return service.dayAfter(service.today(), settings.expiryWarningDays);
+}
+
+/// Amber, readable on a light and a dark screen (2.1.16: "Expires soon").
+Color expiresSoonColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.light ? const Color(0xFFB45309) : const Color(0xFFFBBF24);
+
+/// The expiry text in red when the batch has expired, in amber when it expires within the warning days, else in the
+/// muted colour.
+TextStyle? shelfExpiryStyle(BuildContext context, ShelfExpiry expiry, String today, {TextStyle? base, String? soonLimit}) {
   final scheme = Theme.of(context).colorScheme;
+  final expired = expiry.isExpiredOn(today);
+  final soon = expiry.isExpiringSoon(today, soonLimit);
   return (base ?? const TextStyle()).copyWith(
-    color: expiry.isExpiredOn(today) ? scheme.error : null,
-    fontWeight: expiry.isExpiredOn(today) ? FontWeight.w600 : null,
+    color: expired ? scheme.error : soon ? expiresSoonColor(context) : null,
+    fontWeight: expired || soon ? FontWeight.w600 : null,
   );
 }
 
