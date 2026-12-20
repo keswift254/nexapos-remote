@@ -12,6 +12,8 @@ import '../../data/payments/platform_onboarding_gateway.dart';
 import '../../domain/entities/paystack_credentials.dart';
 import '../../domain/services/paystack_credentials_service.dart';
 import 'device_management_screen.dart';
+import 'payment_choices_section.dart';
+import '../../data/payments/payment_options_gateway.dart' show paymentOptionsProvider;
 import '../licensing/free_trial.dart';
 
 part 'payment_settings_screen.g.dart';
@@ -280,6 +282,10 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
               if ((!status.isSettled || _editing) && (ref.watch(freeTrialLimitsProvider).value ?? false)) {
                 return _buildFreeTrialLockedView();
               }
+              // Paystack switched off (Payment Settings' own choice, 2.1.16): no payout form to fill in.
+              if (!status.isSettled && !(ref.watch(paymentOptionsProvider).value?.paystackEnabled ?? true)) {
+                return _buildPaystackOffView();
+              }
               if (!status.isSettled || _editing) {
                 _prefillFrom(status);
                 return _buildSettlementForm(credentials, status.isSettled ? status : null);
@@ -330,6 +336,7 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          ..._choicesAbove(canChange: true),
           Text('Tell us where your sales should be paid out.', style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 16),
           TextFormField(
@@ -405,6 +412,38 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
     );
   }
 
+  /// Paystack's switch and M-Pesa Daraja's (with its keys) above the Paystack payout details (2.1.16).
+  List<Widget> _choicesAbove({required bool canChange}) => [
+        PaymentChoicesSection(canChange: canChange),
+        const SizedBox(height: 24),
+        Text('Paystack payouts', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+      ];
+
+  /// The main device with Paystack switched off and no Paystack payouts set up: only the choices (turning Paystack on
+  /// brings the payout form back).
+  Widget _buildPaystackOffView() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const PaymentChoicesSection(canChange: true),
+        const SizedBox(height: 24),
+        Text(
+          'Paystack is off, so it needs no payout details. Turn it on above to take card payments or Paystack M-Pesa prompts.',
+          key: const Key('paystack-off-note'),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: TextButton(
+            onPressed: _submitting ? null : _unregisterDevice,
+            child: const Text('Unregister this device'),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildFreeTrialLockedView() {
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -427,7 +466,8 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const SizedBox(height: 24),
+        ..._choicesAbove(canChange: false),
+        const SizedBox(height: 8),
         Icon(Icons.lock_outline, color: Theme.of(context).colorScheme.outline, size: 48),
         const SizedBox(height: 12),
         Center(
@@ -463,7 +503,8 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const SizedBox(height: 24),
+        ..._choicesAbove(canChange: true),
+        const SizedBox(height: 8),
         const Icon(Icons.check_circle, color: Colors.green, size: 48),
         const SizedBox(height: 12),
         Center(child: Text('Payments are set up.', style: Theme.of(context).textTheme.titleMedium)),

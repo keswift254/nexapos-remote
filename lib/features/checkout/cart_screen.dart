@@ -28,6 +28,7 @@ import 'cart_state.dart';
 import 'held_sales_notifier.dart';
 import 'held_sales_sheet.dart';
 import 'paystack_waiting_screen.dart';
+import '../../data/payments/payment_options_gateway.dart' show paymentOptionsProvider;
 import 'prescription_dialog.dart';
 import 'till_payments_panel.dart';
 
@@ -791,6 +792,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final cashShortfall = _isCashShortfall(cartState);
     // The free trial takes cash only (owner, 2026-12-04): M-Pesa prompt and till are shown locked.
     final cashOnly = ref.watch(freeTrialLimitsProvider).value ?? false;
+    // Settings > Payment Settings (2.1.16): with Paystack off the card payment page is not offered (the M-Pesa prompt goes
+    // the way the shop chose - its server decides). Asked only once M-Pesa is chosen; unknown (offline): offered.
+    final paymentPageOn = cartState.paymentMethod != 'paystack' ||
+        (ref.watch(paymentOptionsProvider).value?.paystackEnabled ?? true);
     if (cashOnly && cartState.paymentMethod != 'cash') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && ref.read(cartProvider).paymentMethod != 'cash') {
@@ -982,7 +987,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             keyboardType: TextInputType.phone,
             onChanged: cart.setCustomerPhone,
           ),
-          Align(
+          if (paymentPageOn) Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
               key: const Key('use-payment-page'),
