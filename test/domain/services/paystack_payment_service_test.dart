@@ -8,7 +8,7 @@ import 'package:http/testing.dart';
 import 'package:nexapos_mobile/core/utils/clock.dart';
 import 'package:nexapos_mobile/core/utils/id_generator.dart';
 import 'package:nexapos_mobile/core/utils/money.dart';
-import 'package:nexapos_mobile/data/local/database.dart' hide Category, Product, User;
+import 'package:nexapos_mobile/data/local/database.dart' hide Category, Product, User, Sale;
 import 'package:nexapos_mobile/data/local/sync_metadata.dart';
 import 'package:nexapos_mobile/data/payments/paystack_gateway.dart';
 import 'package:nexapos_mobile/data/repositories/category_repository_impl.dart';
@@ -21,6 +21,7 @@ import 'package:nexapos_mobile/domain/entities/cart_item.dart';
 import 'package:nexapos_mobile/domain/entities/category.dart';
 import 'package:nexapos_mobile/domain/entities/paystack_credentials.dart';
 import 'package:nexapos_mobile/domain/entities/product.dart';
+import 'package:nexapos_mobile/domain/entities/sale.dart';
 import 'package:nexapos_mobile/domain/entities/user.dart';
 import 'package:nexapos_mobile/domain/entities/user_role.dart';
 import 'package:nexapos_mobile/domain/services/checkout_service.dart';
@@ -265,6 +266,31 @@ void main() {
     final outcome = await pollService.poll(saleId, reference, const Money(10000));
     expect(outcome, isA<PaystackPollPaid>());
     expect((outcome as PaystackPollPaid).sale.status, 'paid');
+  });
+
+  test('reopening an already-paid Daraja sale recovers its later M-Pesa code', () async {
+    final number = await checkoutService.generateSaleNumber();
+    final begun = await checkoutService.beginPaystackSale(
+      cart: oneWidget(), discount: const Money.zero(), saleType: 'retail',
+      userId: userId, saleNumber: number, paystackReference: number,
+    );
+    late Sale sale;
+    begun.when(ok: (value) => sale = value, failure: (message) => fail(message));
+    final finalized = await checkoutService.finalizePaystackSale(sale.id);
+    expect(finalized.isOk, isTrue);
+    sale = sale.copyWith(status: 'paid');
+
+    final gateway = PaystackGateway(MockClient((request) async => http.Response(
+      jsonEncode({'status': true, 'data': {
+        'status': 'success', 'amount': 10000, 'currency': 'KES',
+        'reference': number, 'receipt': 'TXY1234567',
+      }}),
+      200,
+    )));
+    final service = PaystackPaymentService(gateway, _FakeCredentialsService(configured), checkoutService);
+    expect(await service.recoverDarajaReceipt(sale), isTrue);
+    expect((await db.paymentRecordsDao.forSale(sale.id))?.referenceNote, 'daraja-receipt:TXY1234567');
+    expect(await service.recoverDarajaReceipt(sale), isFalse, reason: 'an existing code is not checked twice');
   });
 
   test('poll() reports waiting (never failure) on a still-pending or transient-error response', () async {

@@ -61,6 +61,12 @@ const paymentMethods = [
 ];
 const saleTypes = ['retail', 'wholesale'];
 
+String? _markedDarajaReceipt(String? receipt) {
+  final code = (receipt ?? '').trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+  if (code.isEmpty) return null;
+  return 'daraja-receipt:${code.substring(0, code.length > 30 ? 30 : code.length)}';
+}
+
 /// The type a sale of [items] is recorded with (1.0.101: each line can be at the retail or the wholesale price, and the
 /// line records which - SaleItem.priceType): 'wholesale' when every catalog line is at wholesale, 'retail' when every
 /// one is at retail, and the cart's own Retail/Wholesale choice [chosen] for a sale with both (or only manual items).
@@ -483,17 +489,31 @@ class CheckoutService {
       if (record != null) {
         // Keep Safaricom's code distinct from the gateway sale reference, so
         // an ordinary Paystack reference cannot appear as an M-Pesa code.
-        final code = (mpesaReceipt ?? '').trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
         await _paymentRecordRepository.updateStatus(
           record.id,
           'paid',
-          referenceNote: code.isEmpty ? null : 'daraja-receipt:${code.substring(0, code.length > 30 ? 30 : code.length)}',
+          referenceNote: _markedDarajaReceipt(mpesaReceipt),
         );
       }
     });
 
     _triggerImmediateSync();
     return Result.ok(sale.copyWith(status: 'paid'));
+  }
+
+  /// Adds a code that arrived after the sale was confirmed. A failed or
+  /// unrelated transaction cannot change a paid receipt through this path;
+  /// the caller must first verify the sale with the shop server.
+  Future<bool> saveVerifiedDarajaReceipt(String saleId, String receipt) async {
+    final note = _markedDarajaReceipt(receipt);
+    if (note == null) return false;
+    final sale = await _saleRepository.findById(saleId);
+    if (sale == null || !sale.isPaid || sale.paymentMethod != 'paystack') return false;
+    final record = await _paymentRecordRepository.forSale(saleId);
+    if (record == null || record.status != 'paid' || record.referenceNote?.startsWith('daraja-receipt:') == true) return false;
+    await _paymentRecordRepository.updateStatus(record.id, 'paid', referenceNote: note);
+    _triggerImmediateSync();
+    return true;
   }
 
   /// Restores the stock [beginPaystackSale]/[beginIntaSendSale] reserved

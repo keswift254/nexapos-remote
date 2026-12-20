@@ -272,6 +272,32 @@ class PaystackPaymentService {
     }
   }
 
+  /// A previously paid Daraja sale may have been finalized before its callback
+  /// supplied the M-Pesa code. Recheck it when its receipt is reopened, without
+  /// changing the sale's paid status or blocking the receipt from appearing.
+  Future<bool> recoverDarajaReceipt(Sale sale) async {
+    if (!sale.isPaid || sale.paymentMethod != 'paystack') return false;
+    final reference = await _checkoutService.paystackReferenceFor(sale.id);
+    if (reference == null || reference.startsWith('daraja-receipt:')) return false;
+    final credentials = await _credentials.load();
+    if (!credentials.isConfigured) return false;
+    try {
+      final verify = await _gateway.verify(
+        baseUrl: credentials.baseUrl,
+        apiKey: credentials.apiKey,
+        reference: reference,
+        expectedAmount: sale.gatewayPortion,
+        currency: credentials.currency,
+      );
+      if (!verify.success || verify.receipt == null) return false;
+      return await _checkoutService.saveVerifiedDarajaReceipt(sale.id, verify.receipt!);
+    } on PaystackOfflineException {
+      return false;
+    } on PaystackException {
+      return false;
+    }
+  }
+
   Future<Result<void>> cancel(String saleId) => _checkoutService.cancelPaystackSale(saleId);
 
   /// "Send the prompt again": the customer declined or let the first one run out. One last look first - they may

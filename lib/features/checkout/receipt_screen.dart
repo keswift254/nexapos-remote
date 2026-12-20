@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -24,6 +25,7 @@ import '../../domain/entities/sale.dart';
 import '../../domain/entities/sale_item.dart';
 import '../../domain/services/refund_service.dart' show refundRoles;
 import '../../domain/services/session_service.dart';
+import '../../domain/services/paystack_payment_service.dart';
 
 part 'receipt_screen.g.dart';
 
@@ -301,6 +303,25 @@ class ReceiptScreen extends ConsumerStatefulWidget {
 
 class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
   bool _thermalPrinting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_recoverDarajaReceipt());
+    });
+  }
+
+  Future<void> _recoverDarajaReceipt() async {
+    try {
+      final data = await ref.read(receiptDataProvider(widget.saleId).future);
+      if (!mounted || !data.sale.isPaid || data.sale.paymentMethod != 'paystack' || data.mpesaReference != null) return;
+      final changed = await ref.read(paystackPaymentServiceProvider).recoverDarajaReceipt(data.sale);
+      if (changed && mounted) ref.invalidate(receiptDataProvider(widget.saleId));
+    } catch (_) {
+      // A receipt must remain available offline even when its code cannot be fetched.
+    }
+  }
 
   /// The Chemist features tick box (owner, 2026-12-11): null until changed, which means ticked.
   bool? _quickRecovery;
