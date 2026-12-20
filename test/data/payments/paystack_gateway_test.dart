@@ -139,6 +139,23 @@ void main() {
       expect(result.success, isTrue);
     });
 
+    test('keeps Safaricom receipt separate from the sale reference', () async {
+      final gateway = PaystackGateway(MockClient((request) async => http.Response(
+        jsonEncode({'status': true, 'data': {
+          'status': 'success', 'amount': 100, 'currency': 'KES',
+          'reference': 'SALE-1', 'receipt': 'TXY1234567',
+        }}),
+        200,
+      )));
+      final result = await gateway.verify(
+        baseUrl: _baseUrl, apiKey: 'device_api_key_123', reference: 'SALE-1',
+        expectedAmount: const Money(100), currency: 'KES',
+      );
+      expect(result.success, isTrue);
+      expect(result.reference, 'SALE-1');
+      expect(result.receipt, 'TXY1234567');
+    });
+
     test('an amount mismatch is not treated as success', () async {
       final gateway = PaystackGateway(MockClient((request) async {
         return http.Response(

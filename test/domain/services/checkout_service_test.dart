@@ -512,6 +512,39 @@ void main() {
     },
   );
 
+  test('a verified Daraja code is saved for the paid receipt, not confused with the sale reference', () async {
+    final saleNumber = await checkout.generateSaleNumber();
+    final begin = await checkout.beginPaystackSale(
+      cart: [
+        CartItem(
+          productId: productId,
+          name: 'Widget',
+          unitPrice: const Money(100),
+          costPrice: const Money(50),
+          quantity: 1,
+        ),
+      ],
+      discount: const Money.zero(),
+      saleType: 'retail',
+      userId: userId,
+      saleNumber: saleNumber,
+      paystackReference: saleNumber,
+    );
+    late String saleId;
+    begin.when(
+      ok: (sale) => saleId = sale.id,
+      failure: (message) => fail(message),
+    );
+    final finalized = await checkout.finalizePaystackSale(
+      saleId,
+      mpesaReceipt: 'txy1234567',
+    );
+    expect(finalized.isOk, isTrue);
+    final record = await paymentRecordRepository.forSale(saleId);
+    expect(record?.status, 'paid');
+    expect(record?.referenceNote, 'daraja-receipt:TXY1234567');
+  });
+
   test('cancelPaystackSale restores stock and marks the sale cancelled, idempotently', () async {
     final saleNumber = await checkout.generateSaleNumber();
     final beginResult = await checkout.beginPaystackSale(

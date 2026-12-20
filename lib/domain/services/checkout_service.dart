@@ -472,7 +472,7 @@ class CheckoutService {
   /// gateway (Paystack, IntaSend, ...) despite the name - each one's poll
   /// loop may call this more than once in a race, and none of the actual
   /// logic below is Paystack-specific.
-  Future<Result<Sale>> finalizePaystackSale(String saleId) async {
+  Future<Result<Sale>> finalizePaystackSale(String saleId, {String? mpesaReceipt}) async {
     final sale = await _saleRepository.findById(saleId);
     if (sale == null) return const Result.failure('Sale not found.');
     if (!sale.isPending) return Result.ok(sale);
@@ -481,7 +481,14 @@ class CheckoutService {
       await _saleRepository.updateStatus(saleId, 'paid');
       final record = await _paymentRecordRepository.forSale(saleId);
       if (record != null) {
-        await _paymentRecordRepository.updateStatus(record.id, 'paid');
+        // Keep Safaricom's code distinct from the gateway sale reference, so
+        // an ordinary Paystack reference cannot appear as an M-Pesa code.
+        final code = (mpesaReceipt ?? '').trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        await _paymentRecordRepository.updateStatus(
+          record.id,
+          'paid',
+          referenceNote: code.isEmpty ? null : 'daraja-receipt:${code.substring(0, code.length > 30 ? 30 : code.length)}',
+        );
       }
     });
 

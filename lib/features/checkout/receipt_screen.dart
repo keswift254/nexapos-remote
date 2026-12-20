@@ -261,9 +261,13 @@ Future<ReceiptData> receiptData(Ref ref, String saleId) async {
     refunded = Money(refunds.fold<int>(0, (sum, r) => sum - r.total.cents));
   }
   String? reference;
-  if (!sale.isRefund && sale.paymentMethod == 'mpesa_manual') {
+  if (!sale.isRefund && (sale.paymentMethod == 'mpesa_manual' || sale.paymentMethod == 'paystack')) {
     final note = (await ref.watch(paymentRecordRepositoryProvider).forSale(saleId))?.referenceNote?.trim();
-    if (note != null && note.isNotEmpty) reference = note;
+    if (sale.paymentMethod == 'mpesa_manual') {
+      if (note != null && note.isNotEmpty) reference = note;
+    } else {
+      reference = darajaReceiptCode(note);
+    }
   }
   return ReceiptData(
     sale: sale,
@@ -274,6 +278,15 @@ Future<ReceiptData> receiptData(Ref ref, String saleId) async {
     refundedTotal: refunded,
     mpesaReference: reference,
   );
+}
+
+/// A paid gateway record may hold our sale reference or Safaricom's code.
+/// Only the marked code belongs on the customer's receipt.
+String? darajaReceiptCode(String? note) {
+  const marker = 'daraja-receipt:';
+  if (note == null || !note.startsWith(marker)) return null;
+  final code = note.substring(marker.length);
+  return code.isEmpty ? null : code;
 }
 
 class ReceiptScreen extends ConsumerStatefulWidget {

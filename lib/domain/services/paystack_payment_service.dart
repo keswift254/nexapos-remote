@@ -261,7 +261,7 @@ class PaystackPaymentService {
         // Only an M-Pesa prompt can be "over": on a payment page the customer simply is not done yet.
         return viaPrompt && _promptEndedStatuses.contains(verify.status) ? PaystackPollEnded(verify.reason) : const PaystackPollWaiting();
       }
-      final result = await _checkoutService.finalizePaystackSale(saleId);
+      final result = await _checkoutService.finalizePaystackSale(saleId, mpesaReceipt: verify.receipt);
       final PaystackPollOutcome outcome =
           result.when(ok: PaystackPollPaid.new, failure: (_) => const PaystackPollWaiting());
       return outcome;
