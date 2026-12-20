@@ -19,7 +19,6 @@ import 'package:nexapos_mobile/domain/entities/user_role.dart';
 import 'package:nexapos_mobile/domain/services/auth_service.dart';
 import 'package:nexapos_mobile/domain/services/session_service.dart';
 import 'package:nexapos_mobile/domain/services/stock_service.dart';
-import 'package:nexapos_mobile/features/products/product_form_sheet.dart';
 
 import 'package:nexapos_mobile/features/checkout/cart_notifier.dart';
 import 'package:nexapos_mobile/features/checkout/cart_screen.dart';
@@ -120,27 +119,6 @@ void main() {
 
   Future<void> show(WidgetTester tester, Widget screen) async {
     await tester.pumpWidget(UncontrolledProviderScope(container: container, child: MaterialApp(home: screen)));
-    await tester.pumpAndSettle();
-  }
-
-  /// [page] opened on top of a home page, as the app opens these sheets (they close themselves once saved).
-  Future<void> open(WidgetTester tester, Widget page) async {
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: Center(
-              child: TextButton(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: page))),
-                child: const Text('open'),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
   }
 
