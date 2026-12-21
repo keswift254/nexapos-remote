@@ -552,16 +552,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 children: [
                   // Reports remain unavailable to cashiers.
                   if (seesShopFigures)
-                    TextButton.icon(
-                      icon: const Icon(Icons.bar_chart_outlined),
-                      label: const Text('Reports'),
-                      onPressed: () => context.push('/reports'),
+                    Tooltip(
+                      message: 'Reports',
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.bar_chart_outlined),
+                        label: const Text('Reports'),
+                        onPressed: () => context.push('/reports'),
+                      ),
                     ),
                   if (user != null)
-                    TextButton.icon(
-                      icon: const Icon(Icons.settings_outlined),
-                      label: const Text('Settings'),
-                      onPressed: () => context.push('/settings'),
+                    Tooltip(
+                      message: 'Settings',
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.settings_outlined),
+                        label: const Text('Settings'),
+                        onPressed: () => context.push('/settings'),
+                      ),
                     ),
                   Tooltip(
                     message: _supportReplies.isEmpty
@@ -582,16 +588,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     ),
                   ),
                   if (user?.role == UserRole.admin)
-                    TextButton.icon(
-                      icon: const Icon(Icons.manage_accounts),
-                      label: const Text('Users'),
-                      onPressed: () => context.push('/users'),
+                    Tooltip(
+                      message: 'Users & Roles',
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.manage_accounts),
+                        label: const Text('Users'),
+                        onPressed: () => context.push('/users'),
+                      ),
                     ),
-                  TextButton.icon(
-                    icon: const Icon(Icons.logout),
-                    label: const Text('Log out'),
-                    onPressed: () =>
-                        ref.read(sessionProvider.notifier).logout(),
+                  Tooltip(
+                    message: 'Log out',
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.logout),
+                      label: const Text('Log out'),
+                      onPressed: () =>
+                          ref.read(sessionProvider.notifier).logout(),
+                    ),
                   ),
                 ],
               ),
