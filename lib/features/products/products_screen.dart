@@ -377,41 +377,49 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                                     );
                             },
                           ),
-                        ],
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            mainAxisAlignment: MainAxisAlignment.center,
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 0,
                             children: [
-                              Text(
-                                '${product.stockQty} in stock',
-                                // green above the reorder level, red at or below it (owner, 2026-12-19)
-                                style: TextStyle(
-                                  color: stockLevelColor(context, product),
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              TextButton(
+                                onPressed: () =>
+                                    _openForm(context, existing: product),
+                                child: const Text('Edit'),
                               ),
-                              if (!product.isActive)
-                                Text(
-                                  'Disabled',
-                                  style: Theme.of(context).textTheme.bodySmall,
+                              TextButton(
+                                onPressed: () =>
+                                    _openStockAdjustment(context, product),
+                                child: const Text('Adjust stock'),
+                              ),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Theme.of(context)
+                                      .colorScheme
+                                      .error,
                                 ),
+                                onPressed: () => _confirmDelete(product),
+                                child: const Text('Delete'),
+                              ),
                             ],
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.tune),
-                            tooltip: 'Adjust stock',
-                            onPressed: () =>
-                                _openStockAdjustment(context, product),
+                        ],
+                      ),
+                      trailing: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${product.stockQty} in stock',
+                            style: TextStyle(
+                              color: stockLevelColor(context, product),
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            tooltip: 'Delete',
-                            onPressed: () => _confirmDelete(product),
-                          ),
+                          if (!product.isActive)
+                            Text(
+                              'Disabled',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                         ],
                       ),
                       onTap: () => _openForm(context, existing: product),

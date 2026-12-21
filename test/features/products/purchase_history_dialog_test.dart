@@ -47,4 +47,64 @@ void main() {
     expect(rows.last.label, contains('purchase date not recorded'));
     expect(rows.last.quantity, 3);
   });
+
+  test('search, date and month filters, and quantity sorting use the purchase date', () {
+    final rows = summarizePurchaseHistory([
+      movement(
+        '1',
+        'purchase',
+        5,
+        'Purchase date: 2026-12-01',
+        '2026-12-09T09:00:00',
+      ),
+      movement(
+        '2',
+        'purchase',
+        12,
+        'Purchase date: 2026-12-15',
+        '2026-12-16T09:00:00',
+      ),
+      movement(
+        '3',
+        'purchase',
+        3,
+        'Purchase date: 2026-11-20',
+        '2026-12-16T09:00:00',
+      ),
+    ]);
+    expect(
+      filterPurchaseHistoryRows(rows, query: '15 Dec').single.quantity,
+      12,
+    );
+    expect(
+      filterPurchaseHistoryRows(
+        rows,
+        period: PurchaseHistoryPeriod.date,
+        selectedDate: DateTime(2026, 12, 1),
+      ).single.quantity,
+      5,
+    );
+    expect(
+      filterPurchaseHistoryRows(
+        rows,
+        period: PurchaseHistoryPeriod.month,
+        selectedDate: DateTime(2026, 12, 30),
+      ).length,
+      2,
+    );
+    expect(
+      filterPurchaseHistoryRows(
+        rows,
+        sort: PurchaseHistorySort.most,
+      ).first.quantity,
+      12,
+    );
+    expect(
+      filterPurchaseHistoryRows(
+        rows,
+        sort: PurchaseHistorySort.oldest,
+      ).first.quantity,
+      3,
+    );
+  });
 }

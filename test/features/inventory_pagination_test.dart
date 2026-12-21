@@ -13,27 +13,53 @@ class _Session extends SessionNotifier {
 }
 
 void main() {
-  testWidgets('next page stays tappable above Add Product on small Android screens', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(360, 640);
-    tester.view.padding = const FakeViewPadding(bottom: 32);
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(ProviderScope(overrides: [
-      sessionProvider.overrideWith(_Session.new),
-      productFormCategoriesProvider.overrideWith((ref) async => []),
-      allProductsProvider.overrideWith((ref) async => List.generate(11, (i) => Product(
-        id: '$i', sku: '$i', name: 'Product $i', categoryId: '',
-        retailPrice: const Money(100), wholesalePrice: const Money(100), costPrice: const Money(50),
-        stockQty: 5, reorderLevel: 1, status: 'active'))),
-    ], child: const MaterialApp(home: ProductsScreen())));
-    await tester.pumpAndSettle();
-    final next = find.byTooltip('Next page');
-    final add = find.widgetWithText(FilledButton, 'Add Product');
-    expect(tester.getRect(next).overlaps(tester.getRect(add)), isFalse);
-    await tester.tap(next);
-    await tester.pumpAndSettle();
-    expect(find.text('Page 2 of 2'), findsOneWidget);
-    expect(find.text('Product 10'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'next page stays tappable above Add Product on small Android screens',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.padding = const FakeViewPadding(bottom: 32);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionProvider.overrideWith(_Session.new),
+            productFormCategoriesProvider.overrideWith((ref) async => []),
+            allProductsProvider.overrideWith(
+              (ref) async => List.generate(
+                11,
+                (i) => Product(
+                  id: '$i',
+                  sku: '$i',
+                  name: 'Product $i',
+                  categoryId: '',
+                  retailPrice: const Money(100),
+                  wholesalePrice: const Money(100),
+                  costPrice: const Money(50),
+                  stockQty: 5,
+                  reorderLevel: 1,
+                  status: 'active',
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: ProductsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsWidgets);
+      expect(find.text('Adjust stock'), findsWidgets);
+      expect(find.text('Delete'), findsWidgets);
+      expect(find.byIcon(Icons.tune), findsNothing);
+      expect(find.byIcon(Icons.delete_outline), findsNothing);
+      final next = find.byTooltip('Next page');
+      final add = find.widgetWithText(FilledButton, 'Add Product');
+      expect(tester.getRect(next).overlaps(tester.getRect(add)), isFalse);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('Page 2 of 2'), findsOneWidget);
+      expect(find.text('Product 10'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
