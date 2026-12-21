@@ -1,6 +1,9 @@
 import 'dart:convert';
+
 import 'package:crypto/crypto.dart';
+
 import '../../core/secure_storage_provider.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -98,17 +101,19 @@ Stream<int> dashboardChangeTicker(Ref ref) {
   // Only the shop's own data changes the figures. Sync bookkeeping (device_meta: the change counter and the upload
   // cursor) is written over and over while an upload is refused and retried, and every write used to recompute the
   // whole dashboard - on a busy shop's old PC, all the time, so the till could hardly be used.
-  final updates = db.tableUpdates(TableUpdateQuery.onAllTables([
-    db.sales,
-    db.saleItems,
-    db.paymentRecords,
-    db.products,
-    db.stockMovements,
-    db.expenses,
-    db.categories,
-    db.users,
-    db.businessSettings,
-  ]));
+  final updates = db.tableUpdates(
+    TableUpdateQuery.onAllTables([
+      db.sales,
+      db.saleItems,
+      db.paymentRecords,
+      db.products,
+      db.stockMovements,
+      db.expenses,
+      db.categories,
+      db.users,
+      db.businessSettings,
+    ]),
+  );
   // And a burst of them (a sync applying hundreds of rows) is one refresh, at most one every [dashboardRefreshGap]. A
   // sale made here refreshes at once anyway: the cart invalidates the figures before it goes back to the dashboard.
   final controller = StreamController<int>();
@@ -129,7 +134,11 @@ Stream<int> dashboardChangeTicker(Ref ref) {
 
 /// Chemist features: the medicines with stock that has expired, or expires within the shop's warning days.
 class ExpiryAlert {
-  const ExpiryAlert({required this.expired, required this.expiringSoon, required this.withinDays});
+  const ExpiryAlert({
+    required this.expired,
+    required this.expiringSoon,
+    required this.withinDays,
+  });
 
   /// How many medicines have stock that has expired (that still needs writing off).
   final int expired;
@@ -146,7 +155,9 @@ class ExpiryAlert {
       return '${medicines(expired)} ${expired == 1 ? 'has' : 'have'} expired stock, and ${medicines(expiringSoon)} '
           '${expiringSoon == 1 ? 'expires' : 'expire'} within $withinDays days.';
     }
-    if (expired > 0) return '${medicines(expired)} ${expired == 1 ? 'has' : 'have'} expired stock.';
+    if (expired > 0) {
+      return '${medicines(expired)} ${expired == 1 ? 'has' : 'have'} expired stock.';
+    }
     return '${medicines(expiringSoon)} ${expiringSoon == 1 ? 'expires' : 'expire'} within $withinDays days.';
   }
 }
@@ -160,10 +171,22 @@ final expiryAlertProvider = FutureProvider<ExpiryAlert?>((ref) async {
   ref.watch(dashboardChangeTickerProvider);
   final expiry = ref.watch(expiryServiceProvider);
   final today = expiry.today();
-  final batches = await expiry.expiringSoon(withinDays: settings.expiryWarningDays);
-  final expired = {for (final b in batches) if (b.isExpiredOn(today)) b.productId};
-  final soon = {for (final b in batches) if (!expired.contains(b.productId)) b.productId};
-  return ExpiryAlert(expired: expired.length, expiringSoon: soon.length, withinDays: settings.expiryWarningDays);
+  final batches = await expiry.expiringSoon(
+    withinDays: settings.expiryWarningDays,
+  );
+  final expired = {
+    for (final b in batches)
+      if (b.isExpiredOn(today)) b.productId,
+  };
+  final soon = {
+    for (final b in batches)
+      if (!expired.contains(b.productId)) b.productId,
+  };
+  return ExpiryAlert(
+    expired: expired.length,
+    expiringSoon: soon.length,
+    withinDays: settings.expiryWarningDays,
+  );
 });
 
 /// From this window width up the dashboard is laid out for a PC: everything on one screen (see DashboardScreen).
@@ -230,17 +253,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   Set<String> _dismissedSupportReplies = {};
   String? _supportBannerKey;
   List<SupportTicket> get _supportBannerReplies => _supportReplies
-      .where((ticket) => !_dismissedSupportReplies.contains(ticket.replyToken)).toList();
+      .where((ticket) => !_dismissedSupportReplies.contains(ticket.replyToken))
+      .toList();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _dayTimer = Timer.periodic(_dayCheckEvery, (_) => _refreshIfNewDay());
-    _supportTimer = Timer.periodic(const Duration(minutes: 1),
-        (_) => unawaited(_checkSupportReplies()));
+    _supportTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(_checkSupportReplies()),
+    );
     WidgetsBinding.instance.addPostFrameCallback(
-        (_) => unawaited(_checkSupportReplies()));
+      (_) => unawaited(_checkSupportReplies()),
+    );
     // Coming back to the dashboard after midnight (it keeps its figures while
     // other screens are open) must show the new day at once.
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshIfNewDay());
@@ -273,29 +300,52 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   }
 
   Future<void> _checkSupportReplies() async {
-    if (!mounted || _checkingSupport || ref.read(sessionProvider) == null) return;
+    if (!mounted || _checkingSupport || ref.read(sessionProvider) == null) {
+      return;
+    }
     _checkingSupport = true;
     try {
-      final credentials = await ref.read(paystackCredentialsServiceProvider).load();
+      final credentials = await ref
+          .read(paystackCredentialsServiceProvider)
+          .load();
       if (!credentials.isConfigured) {
-        if (mounted) setState(() { _supportReplies = []; _dismissedSupportReplies = {}; _supportBannerKey = null; });
+        if (mounted) {
+          setState(() {
+            _supportReplies = [];
+            _dismissedSupportReplies = {};
+            _supportBannerKey = null;
+          });
+        }
         return;
       }
-      final bannerKey = 'nexapos.support.banner.${sha256.convert(utf8.encode('${credentials.baseUrl}|${credentials.apiKey}'))}';
+      final bannerKey =
+          'nexapos.support.banner.${sha256.convert(utf8.encode('${credentials.baseUrl}|${credentials.apiKey}'))}';
       if (_supportBannerKey != bannerKey) {
-        final stored = await ref.read(secureStorageProvider).read(key: bannerKey);
+        final stored = await ref
+            .read(secureStorageProvider)
+            .read(key: bannerKey);
         if (!mounted) return;
         Set<String> dismissed = {};
-        try { dismissed = (jsonDecode(stored ?? '[]') as List).cast<String>().toSet(); } catch (_) {}
-        setState(() { _supportBannerKey = bannerKey; _dismissedSupportReplies = dismissed; _supportReplies = []; });
+        try {
+          dismissed = (jsonDecode(stored ?? '[]') as List)
+              .cast<String>()
+              .toSet();
+        } catch (_) {}
+        setState(() {
+          _supportBannerKey = bannerKey;
+          _dismissedSupportReplies = dismissed;
+          _supportReplies = [];
+        });
       }
-      final tickets = await ref.read(supportGatewayProvider).list(
-        baseUrl: credentials.baseUrl,
-        apiKey: credentials.apiKey,
-      );
+      final tickets = await ref
+          .read(supportGatewayProvider)
+          .list(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey);
       if (!mounted) return;
-      setState(() => _supportReplies =
-          tickets.where((ticket) => ticket.status == 'pending').toList());
+      setState(
+        () => _supportReplies = tickets
+            .where((ticket) => ticket.status == 'pending')
+            .toList(),
+      );
     } catch (_) {
       // Support is optional when offline; retain the last known replies.
     } finally {
@@ -312,13 +362,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     setState(() => _dismissedSupportReplies = dismissed);
     if (key != null) {
       // Best effort persistence; an unavailable store must never block Support.
-      unawaited(ref
-          .read(secureStorageProvider)
-          .write(
-            key: key,
-            value: jsonEncode(dismissed.toList().reversed.take(200).toList()),
-          )
-          .catchError((Object _) {}));
+      unawaited(
+        ref
+            .read(secureStorageProvider)
+            .write(
+              key: key,
+              value: jsonEncode(dismissed.toList().reversed.take(200).toList()),
+            )
+            .catchError((Object _) {}),
+      );
     }
     final path = ticket == null ? '/support' : '/support?ticket=${ticket.id}';
     await context.push(path);
@@ -337,7 +389,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     if (shown == null) return;
     if (shown != ref.read(reportsServiceProvider).today) {
       ref.invalidate(dashboardDataProvider);
-      ref.invalidate(expiryAlertProvider); // a new day: more stock may have expired
+      ref.invalidate(
+        expiryAlertProvider,
+      ); // a new day: more stock may have expired
     }
   }
 
@@ -389,9 +443,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           minimumSize: const Size(260, newSaleButtonHeight),
           padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 16),
           // the theme's own large title (so the shop's font), made bold
-          textStyle: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+          textStyle: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(fontWeight: FontWeight.w700),
           elevation: 4,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
         ),
         icon: const Icon(Icons.point_of_sale, size: 28),
         label: const Text('New Sale'),
@@ -423,7 +480,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       // press) says what the count is.
       if (chemistFeaturesOn(ref))
         Tooltip(
-          message: (expiryAlert?.total ?? 0) > 0 ? expiryAlert!.message : 'Nothing expires soon',
+          message: (expiryAlert?.total ?? 0) > 0
+              ? expiryAlert!.message
+              : 'Nothing expires soon',
           child: Badge(
             key: const Key('dashboard-expiring-soon-count'),
             isLabelVisible: (expiryAlert?.total ?? 0) > 0,
@@ -444,6 +503,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           ),
         ),
     ];
+
+    final navigationHeight = switch (MediaQuery.sizeOf(context).width) {
+      < 400 => 144.0,
+      < 620 => 96.0,
+      _ => 48.0,
+    };
 
     return Scaffold(
       appBar: AppBar(
@@ -475,50 +540,64 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               ),
           ],
         ),
-        actions: [
-          // Reports are for the owner and managers only; a cashier has no way in (see canSeeShopFigures).
-          if (seesShopFigures)
-            IconButton(
-              icon: const Icon(Icons.bar_chart_outlined),
-              tooltip: 'Reports',
-              onPressed: () => context.push('/reports'),
-            ),
-          if (user != null)
-            IconButton(
-              icon: const Icon(Icons.settings_outlined),
-              tooltip: 'Settings',
-              onPressed: () => context.push('/settings'),
-            ),
-          // Support sits exactly between Settings and Users & Roles so it is
-          // reachable by every logged-in cashier/manager/admin without hiding
-          // inside administrator-only settings.
-          IconButton(
-            icon: Badge(
-              isLabelVisible: _supportReplies.isNotEmpty,
-              label: Text('${_supportReplies.length}'),
-              child: const Icon(Icons.support_agent_outlined),
-            ),
-            tooltip: _supportReplies.isEmpty
-                ? 'Support'
-                : '${_supportReplies.length} support ${_supportReplies.length == 1 ? 'reply' : 'replies'} waiting',
-            onPressed: () => _openSupport(
-              ticket: _supportBannerReplies.length == 1
-                  ? _supportBannerReplies.first
-                  : null,
+        bottom: PreferredSize(
+          preferredSize: Size.fromHeight(navigationHeight),
+          child: SizedBox(
+            height: navigationHeight,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  // Reports remain unavailable to cashiers.
+                  if (seesShopFigures)
+                    TextButton.icon(
+                      icon: const Icon(Icons.bar_chart_outlined),
+                      label: const Text('Reports'),
+                      onPressed: () => context.push('/reports'),
+                    ),
+                  if (user != null)
+                    TextButton.icon(
+                      icon: const Icon(Icons.settings_outlined),
+                      label: const Text('Settings'),
+                      onPressed: () => context.push('/settings'),
+                    ),
+                  Tooltip(
+                    message: _supportReplies.isEmpty
+                        ? 'Support'
+                        : '${_supportReplies.length} support ${_supportReplies.length == 1 ? 'reply' : 'replies'} waiting',
+                    child: TextButton.icon(
+                      icon: Badge(
+                        isLabelVisible: _supportReplies.isNotEmpty,
+                        label: Text('${_supportReplies.length}'),
+                        child: const Icon(Icons.support_agent_outlined),
+                      ),
+                      label: const Text('Support'),
+                      onPressed: () => _openSupport(
+                        ticket: _supportBannerReplies.length == 1
+                            ? _supportBannerReplies.first
+                            : null,
+                      ),
+                    ),
+                  ),
+                  if (user?.role == UserRole.admin)
+                    TextButton.icon(
+                      icon: const Icon(Icons.manage_accounts),
+                      label: const Text('Users'),
+                      onPressed: () => context.push('/users'),
+                    ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.logout),
+                    label: const Text('Log out'),
+                    onPressed: () =>
+                        ref.read(sessionProvider.notifier).logout(),
+                  ),
+                ],
+              ),
             ),
           ),
-          if (user?.role == UserRole.admin)
-            IconButton(
-              icon: const Icon(Icons.manage_accounts),
-              tooltip: 'Users & Roles',
-              onPressed: () => context.push('/users'),
-            ),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            tooltip: 'Log out',
-            onPressed: () => ref.read(sessionProvider.notifier).logout(),
-          ),
-        ],
+        ),
       ),
       body: user == null
           ? const Center(child: CircularProgressIndicator())
@@ -594,15 +673,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                       child: Tooltip(
                         message: 'Cart (F4)',
                         child: ListTile(
-                        leading: const Icon(Icons.shopping_cart_outlined),
-                        title: Text(
-                          cartState.itemCount == 1
-                              ? '1 item waiting in cart'
-                              : '${cartState.itemCount} items waiting in cart',
+                          leading: const Icon(Icons.shopping_cart_outlined),
+                          title: Text(
+                            cartState.itemCount == 1
+                                ? '1 item waiting in cart'
+                                : '${cartState.itemCount} items waiting in cart',
+                          ),
+                          subtitle: const Text('Go to cart to complete sale.'),
+                          onTap: () => context.push('/checkout/cart'),
                         ),
-                        subtitle: const Text('Go to cart to complete sale.'),
-                        onTap: () => context.push('/checkout/cart'),
-                      )),
+                      ),
                     ),
                   ],
                   if (_supportBannerReplies.isNotEmpty) ...[
@@ -611,12 +691,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                       color: Theme.of(context).colorScheme.secondaryContainer,
                       child: ListTile(
                         leading: const Icon(Icons.mark_chat_unread_outlined),
-                        title: Text(_supportBannerReplies.length == 1
-                            ? 'NexaPOS Support replied to your ticket'
-                            : 'NexaPOS Support replied to ${_supportBannerReplies.length} tickets'),
-                        subtitle: Text(_supportBannerReplies.length == 1
-                            ? _supportBannerReplies.first.subject
-                            : 'Open Support to read the replies.'),
+                        title: Text(
+                          _supportBannerReplies.length == 1
+                              ? 'NexaPOS Support replied to your ticket'
+                              : 'NexaPOS Support replied to ${_supportBannerReplies.length} tickets',
+                        ),
+                        subtitle: Text(
+                          _supportBannerReplies.length == 1
+                              ? _supportBannerReplies.first.subject
+                              : 'Open Support to read the replies.',
+                        ),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _openSupport(
                           ticket: _supportBannerReplies.length == 1
@@ -865,56 +949,50 @@ class _DashboardStatsState extends State<_DashboardStats> {
       );
     }
     final todayRow = Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _StatCard(
-                  label: 'Sales Today',
-                  value: _financialsVisible
-                      ? today.salesTotal.format()
-                      : hiddenValue,
-                  subtitle:
-                      '${today.salesCount == 1 ? '1 transaction' : '${today.salesCount} transactions'}'
-                      '${_financialsVisible && today.refundsTotal.cents > 0 ? ' · refunds ${today.refundsTotal.format()}' : ''}',
-                  change: _financialsVisible ? data.salesChange : null,
-                  trailing: _visibilityButton(),
-                  valueKey: const Key('sales-today-value'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _StatCard(
-                  label: 'Net Profit Today',
-                  value: _financialsVisible
-                      ? today.netProfit.format()
-                      : hiddenValue,
-                  subtitle: _financialsVisible
-                      ? 'Gross ${today.grossProfit.format()}'
-                      : 'Gross $hiddenValue',
-                  change: _financialsVisible ? data.netProfitChange : null,
-                  trailing: _visibilityButton(),
-                  valueKey: const Key('net-profit-today-value'),
-                ),
-              ),
-            ],
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: _StatCard(
+            label: 'Sales Today',
+            value: _financialsVisible ? today.salesTotal.format() : hiddenValue,
+            subtitle:
+                '${today.salesCount == 1 ? '1 transaction' : '${today.salesCount} transactions'}'
+                '${_financialsVisible && today.refundsTotal.cents > 0 ? ' · refunds ${today.refundsTotal.format()}' : ''}',
+            change: _financialsVisible ? data.salesChange : null,
+            trailing: _visibilityButton(),
+            valueKey: const Key('sales-today-value'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _StatCard(
+            label: 'Net Profit Today',
+            value: _financialsVisible ? today.netProfit.format() : hiddenValue,
+            subtitle: _financialsVisible
+                ? 'Gross ${today.grossProfit.format()}'
+                : 'Gross $hiddenValue',
+            change: _financialsVisible ? data.netProfitChange : null,
+            trailing: _visibilityButton(),
+            valueKey: const Key('net-profit-today-value'),
+          ),
+        ),
+      ],
     );
     final stockRow = Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: lowStockCard),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _StatCard(
-                  label: 'Stock Value',
-                  value: _financialsVisible
-                      ? data.stockValue.format()
-                      : hiddenValue,
-                  trailing: _visibilityButton(),
-                  valueKey: const Key('stock-value'),
-                  subtitle: 'at cost price',
-                ),
-              ),
-            ],
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: lowStockCard),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _StatCard(
+            label: 'Stock Value',
+            value: _financialsVisible ? data.stockValue.format() : hiddenValue,
+            trailing: _visibilityButton(),
+            valueKey: const Key('stock-value'),
+            subtitle: 'at cost price',
+          ),
+        ),
+      ],
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -925,7 +1003,11 @@ class _DashboardStatsState extends State<_DashboardStats> {
             key: const Key('dashboard-figures-one-row'),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [...todayRow.children, const SizedBox(width: 12), ...stockRow.children],
+              children: [
+                ...todayRow.children,
+                const SizedBox(width: 12),
+                ...stockRow.children,
+              ],
             ),
           )
         else ...[
@@ -934,7 +1016,10 @@ class _DashboardStatsState extends State<_DashboardStats> {
           AdaptivePair(child: stockRow),
         ],
         const SizedBox(height: 12),
-        SalesTrendCard(points: data.last7Days, financialsVisible: _financialsVisible),
+        SalesTrendCard(
+          points: data.last7Days,
+          financialsVisible: _financialsVisible,
+        ),
       ],
     );
   }
@@ -1082,7 +1167,9 @@ class SalesTrendCardState extends State<SalesTrendCard> {
   @override
   Widget build(BuildContext context) {
     final points = widget.points;
-    final selected = _selected != null && _selected! < points.length ? _selected : null;
+    final selected = _selected != null && _selected! < points.length
+        ? _selected
+        : null;
     final theme = Theme.of(context);
     final salesColor = theme.colorScheme.primary;
     const expensesColor = Colors.red;
@@ -1139,11 +1226,16 @@ class SalesTrendCardState extends State<SalesTrendCard> {
                     handleBuiltInTouches: false,
                     // A day is picked by touching anywhere in its column: the invisible full-height bar behind each rod counts too.
                     allowTouchBarBackDraw: true,
-                    touchExtraThreshold: const EdgeInsets.symmetric(horizontal: 12, vertical: 2000),
+                    touchExtraThreshold: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 2000,
+                    ),
                     touchCallback: (event, response) {
                       if (event is! FlTapUpEvent) return;
                       final index = response?.spot?.touchedBarGroupIndex;
-                      if (index != null && index >= 0 && index < points.length) {
+                      if (index != null &&
+                          index >= 0 &&
+                          index < points.length) {
                         setState(() => _selected = index);
                       }
                     },
@@ -1204,8 +1296,18 @@ class SalesTrendCardState extends State<SalesTrendCard> {
                         barsSpace: 3,
                         barRods: [
                           for (final rod in [
-                            (points[i].salesTotal.toMajorDouble, salesColor, 2.0, 0.0),
-                            (points[i].expensesTotal.toMajorDouble, expensesColor, 2.0, 0.0),
+                            (
+                              points[i].salesTotal.toMajorDouble,
+                              salesColor,
+                              2.0,
+                              0.0,
+                            ),
+                            (
+                              points[i].expensesTotal.toMajorDouble,
+                              expensesColor,
+                              2.0,
+                              0.0,
+                            ),
                             (
                               points[i].netProfit.toMajorDouble,
                               profitColor,

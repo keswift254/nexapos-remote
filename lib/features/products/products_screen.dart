@@ -37,7 +37,7 @@ Future<List<Category>> productFormCategories(Ref ref) {
 }
 
 /// Port of PHP's Inventory page: product list, search, add/edit, and
-/// (via the trailing icon) the Adjust Stock action - all routed through
+/// the Adjust Stock action - all routed through
 /// ProductService/StockService so the stock_qty invariant holds.
 class ProductsScreen extends ConsumerStatefulWidget {
   final bool lowStockOnly;
@@ -328,101 +328,144 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                               '${pack.label} ${pack.retailPrice.format()}',
                           ].map((note) => ' · $note').join();
                     final expiry = chemistOn ? shelfExpiry[product.id] : null;
-                    return ListTile(
-                      title: Text(product.name),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text.rich(
-                            TextSpan(
-                              text:
-                                  '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}',
-                              children: [
-                                if (expiry != null) ...[
-                                  const TextSpan(text: ' · '),
-                                  TextSpan(
-                                    text: expiry.label(
-                                      today: today,
-                                      soonLimit: soonLimit,
+                    return Card(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      child: InkWell(
+                        onTap: () => _openForm(context, existing: product),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                product.name,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 4),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text.rich(
+                                    TextSpan(
+                                      text:
+                                          '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}',
+                                      children: [
+                                        if (expiry != null) ...[
+                                          const TextSpan(text: ' · '),
+                                          TextSpan(
+                                            text: expiry.label(
+                                              today: today,
+                                              soonLimit: soonLimit,
+                                            ),
+                                            style: shelfExpiryStyle(
+                                              context,
+                                              expiry,
+                                              today,
+                                              soonLimit: soonLimit,
+                                            ),
+                                          ),
+                                        ],
+                                        TextSpan(text: chemistNote),
+                                      ],
                                     ),
-                                    style: shelfExpiryStyle(
-                                      context,
-                                      expiry,
-                                      today,
-                                      soonLimit: soonLimit,
+                                    key: Key(
+                                      'inventory-subtitle-${product.id}',
                                     ),
                                   ),
+                                  FutureBuilder(
+                                    future: ref
+                                        .read(appDatabaseProvider)
+                                        .stockMovementsDao
+                                        .latestPurchaseForProduct(product.id),
+                                    builder: (context, snapshot) {
+                                      final purchased =
+                                          stockPurchaseDateFromNote(
+                                            snapshot.data?.note,
+                                          );
+                                      final date = purchased == null
+                                          ? null
+                                          : DateTime.tryParse(purchased);
+                                      return date == null
+                                          ? const SizedBox.shrink()
+                                          : Text(
+                                              'Last purchased: ${DateFormat('d MMM yyyy').format(date)}',
+                                            );
+                                    },
+                                  ),
                                 ],
-                                TextSpan(text: chemistNote),
-                              ],
-                            ),
-                            key: Key('inventory-subtitle-${product.id}'),
-                          ),
-                          FutureBuilder(
-                            future: ref
-                                .read(appDatabaseProvider)
-                                .stockMovementsDao
-                                .latestPurchaseForProduct(product.id),
-                            builder: (context, snapshot) {
-                              final purchased = stockPurchaseDateFromNote(
-                                snapshot.data?.note,
-                              );
-                              final date = purchased == null
-                                  ? null
-                                  : DateTime.tryParse(purchased);
-                              return date == null
-                                  ? const SizedBox.shrink()
-                                  : Text(
-                                      'Last purchased: ${DateFormat('d MMM yyyy').format(date)}',
-                                    );
-                            },
-                          ),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 0,
-                            children: [
-                              TextButton(
-                                onPressed: () =>
-                                    _openForm(context, existing: product),
-                                child: const Text('Edit'),
                               ),
-                              TextButton(
-                                onPressed: () =>
-                                    _openStockAdjustment(context, product),
-                                child: const Text('Adjust stock'),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  Text(
+                                    '${product.stockQty} in stock',
+                                    style: TextStyle(
+                                      color: stockLevelColor(context, product),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if (!product.isActive) ...[
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Disabled',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ],
+                                ],
                               ),
-                              TextButton(
-                                style: TextButton.styleFrom(
-                                  foregroundColor: Theme.of(context)
-                                      .colorScheme
-                                      .error,
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    OutlinedButton(
+                                      onPressed: () => _openStockAdjustment(
+                                        context,
+                                        product,
+                                      ),
+                                      child: const Text('Adjust stock'),
+                                    ),
+                                    PopupMenuButton<String>(
+                                      tooltip: 'More product actions',
+                                      icon: const Icon(Icons.more_vert),
+                                      onSelected: (action) {
+                                        if (action == 'edit') {
+                                          _openForm(context, existing: product);
+                                        } else if (action == 'delete') {
+                                          _confirmDelete(product);
+                                        }
+                                      },
+                                      itemBuilder: (menuContext) => [
+                                        const PopupMenuItem(
+                                          value: 'edit',
+                                          child: Text('Edit'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'delete',
+                                          child: Text(
+                                            'Delete',
+                                            style: TextStyle(
+                                              color: Theme.of(menuContext)
+                                                  .colorScheme
+                                                  .error,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
-                                onPressed: () => _confirmDelete(product),
-                                child: const Text('Delete'),
                               ),
                             ],
                           ),
-                        ],
+                        ),
                       ),
-                      trailing: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            '${product.stockQty} in stock',
-                            style: TextStyle(
-                              color: stockLevelColor(context, product),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          if (!product.isActive)
-                            Text(
-                              'Disabled',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                        ],
-                      ),
-                      onTap: () => _openForm(context, existing: product),
                     );
                   },
                 ),

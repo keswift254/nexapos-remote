@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexapos_mobile/core/utils/money.dart';
@@ -47,9 +48,33 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Edit'), findsWidgets);
       expect(find.text('Adjust stock'), findsWidgets);
-      expect(find.text('Delete'), findsWidgets);
+      final firstProduct = find.ancestor(
+        of: find.text('Product 0'),
+        matching: find.byType(Card),
+      );
+      expect(firstProduct, findsOneWidget);
+      expect(
+        tester
+            .widget<InkWell>(
+              find
+                  .descendant(of: firstProduct, matching: find.byType(InkWell))
+                  .first,
+            )
+            .onTap,
+        isNotNull,
+      );
+      await tester.tap(
+        find.descendant(
+          of: firstProduct,
+          matching: find.byTooltip('More product actions'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
       expect(find.byIcon(Icons.tune), findsNothing);
       expect(find.byIcon(Icons.delete_outline), findsNothing);
       final next = find.byTooltip('Next page');

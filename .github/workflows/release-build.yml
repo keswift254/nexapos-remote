@@ -71,6 +71,7 @@ on:
       - release-key-safety-2.1.21
       - release-key-safety-2.1.22
       - release-key-safety-2.1.23
+      - release-key-safety-2.1.24
     paths:
       - 'lib/**'
       - 'android/**'
