@@ -110,6 +110,8 @@ class InventoryCategoryMatcher {
       'gaviscon',
       'heartburn',
     ],
+    'Anthelmintics': ['albendazole', 'mebendazole', 'praziquantel', 'nil worm'],
+    'Antivirals': ['aciclovir', 'acyclovir'],
     'First Aid': [
       'bandage',
       'gauze',
@@ -181,6 +183,7 @@ class InventoryCategoryMatcher {
     'Painkillers': ['pcm', 'parac', 'ibu'],
     'Antibiotics': ['amox', 'azi', 'metro'],
     'Antimalarials': ['coart'],
+    'Anthelmintics': ['abz'],
   };
   static const _unsafeDrugAbbreviations = {
     'mtx',
@@ -191,6 +194,18 @@ class InventoryCategoryMatcher {
     'txa',
     'mso4',
   };
+  // Shops can name the same category differently. Keep these narrow: a broad
+  // label such as “Cream” does not prove a medicine class.
+  static const _categoryNames = <String, String>{
+    'pain killer': 'painkillers',
+    'pain killers': 'painkillers',
+    'antimalaria': 'antimalarials',
+    'alhelminhics': 'anthelmintics',
+    'anthelminthics': 'anthelmintics',
+    'dewormers': 'anthelmintics',
+    'antiviral': 'antivirals',
+    'cough syrups': 'cough and cold',
+  };
 
   static const _pharmacyNames = {
     'Painkillers',
@@ -199,6 +214,8 @@ class InventoryCategoryMatcher {
     'Cough & Cold',
     'Vitamins & Supplements',
     'Antacids',
+    'Anthelmintics',
+    'Antivirals',
     'First Aid',
     'Skin Care',
     'Baby Care',
@@ -218,6 +235,9 @@ class InventoryCategoryMatcher {
       .allMatches(value.toLowerCase().replaceAll('&', ' and '))
       .map((match) => match.group(0)!)
       .join(' ');
+
+  static String _canonical(String value) =>
+      _categoryNames[_normal(value)] ?? _normal(value);
 
   static bool _contains(String haystack, String phrase) =>
       (' $haystack ').contains(' ${_normal(phrase)} ');
@@ -269,13 +289,13 @@ class InventoryCategoryMatcher {
       final scores = <String, int>{};
       final reasons = <String, String>{};
       for (final category in active) {
-        final categoryName = _normal(category.name);
+        final categoryName = _canonical(category.name);
         if (categoryName.length >= 4 && _contains(name, category.name)) {
           scores[category.id] = 100;
           reasons[category.id] = 'The product name contains the category name.';
         }
         final aliases = _knownTerms.entries.where(
-          (entry) => _normal(entry.key) == categoryName,
+          (entry) => _canonical(entry.key) == categoryName,
         );
         for (final alias in aliases.expand((entry) => entry.value)) {
           if (!_contains(name, alias)) continue;
@@ -286,7 +306,7 @@ class InventoryCategoryMatcher {
           }
         }
         final shortNames = _shortDrugTerms.entries.where(
-          (entry) => _normal(entry.key) == categoryName,
+          (entry) => _canonical(entry.key) == categoryName,
         );
         for (final shortName in shortNames.expand((entry) => entry.value)) {
           if (!_contains(name, shortName)) continue;
@@ -328,7 +348,9 @@ class InventoryCategoryMatcher {
         if (recognized.length == 1) {
           final label = recognized.single;
           final existing = categories
-              .where((category) => _normal(category.name) == _normal(label))
+              .where(
+                (category) => _canonical(category.name) == _canonical(label),
+              )
               .firstOrNull;
           reason = existing == null
               ? 'Looks like $label, but the shop has no such category. Add it or choose another category.'
@@ -350,7 +372,7 @@ class InventoryCategoryMatcher {
       final best = ranked.first;
       final category = byId[best.key]!;
       final margin = ranked.length == 1 ? 100 : best.value - ranked[1].value;
-      final categoryKey = _normal(category.name);
+      final categoryKey = _canonical(category.name);
       final expectedSection = _pharmacyKeys.contains(categoryKey)
           ? ShopSection.pharmacy
           : _cosmeticsKeys.contains(categoryKey)

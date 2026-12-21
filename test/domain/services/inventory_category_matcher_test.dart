@@ -175,6 +175,43 @@ void main() {
     },
   );
 
+  test('real inventory spelling variants help without treating current labels as truth', () {
+    final shopCategories = [
+      ...categories,
+      const Category(
+        id: 'worms',
+        name: 'Alhelminhics',
+        status: 'active',
+        section: 'pharmacy',
+      ),
+      const Category(
+        id: 'viral',
+        name: 'Antiviral',
+        status: 'active',
+        section: 'pharmacy',
+      ),
+      const Category(
+        id: 'pain-alt',
+        name: 'Pain Killer',
+        status: 'active',
+        section: 'pharmacy',
+      ),
+    ];
+    final matches = const InventoryCategoryMatcher().review([
+      product('p1', 'Albendazole 400mg tablets', category: 'general'),
+      product('p2', 'Aciclovir cream 5%', category: 'general'),
+      product('p3', 'ABZ 400mg', category: 'anti'),
+      product('p4', 'Aceclofenac 100mg tablets', category: 'general'),
+    ], shopCategories);
+    expect(matches[0].suggestedCategory?.id, 'worms');
+    expect(matches[0].status, CategoryMatchStatus.suggested);
+    expect(matches[1].suggestedCategory?.id, 'viral');
+    expect(matches[1].status, CategoryMatchStatus.suggested);
+    expect(matches[2].status, CategoryMatchStatus.needsReview);
+    expect(matches[2].reason, contains('Confirm the full product name'));
+    expect(matches[3].status, CategoryMatchStatus.needsReview);
+  });
+
   test(
     'purchase date survives in a movement note without changing its audit time',
     () {
