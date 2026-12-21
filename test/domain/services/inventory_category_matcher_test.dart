@@ -124,6 +124,58 @@ void main() {
   });
 
   test(
+    'verified Kenyan brand names and full ingredient names suggest a category',
+    () {
+      final matches = const InventoryCategoryMatcher().review(
+        [
+          product('p1', 'Panadol ActiFast 500mg'),
+          product('p2', 'Cofanart 20/120 tablets'),
+          product('p3', 'Artefan suspension'),
+          product('p4', 'Cefixime 200mg capsules'),
+        ],
+        [
+          ...categories,
+          const Category(
+            id: 'malaria',
+            name: 'Antimalarials',
+            status: 'active',
+            section: 'pharmacy',
+          ),
+        ],
+      );
+      expect(matches.map((match) => match.suggestedCategory?.name), [
+        'Painkillers',
+        'Antimalarials',
+        'Antimalarials',
+        'Antibiotics',
+      ]);
+      expect(
+        matches.every((match) => match.status == CategoryMatchStatus.suggested),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'short drug names remain for manual review even with a matching category',
+    () {
+      final matches = const InventoryCategoryMatcher().review([
+        product('p1', 'PCM tabs 500'),
+        product('p2', 'AMOX caps'),
+        product('p3', 'MTX tabs'),
+      ], categories);
+      expect(matches.map((match) => match.status), [
+        CategoryMatchStatus.needsReview,
+        CategoryMatchStatus.needsReview,
+        CategoryMatchStatus.needsReview,
+      ]);
+      expect(matches[0].reason, contains('Confirm the full product name'));
+      expect(matches[1].reason, contains('Confirm the full product name'));
+      expect(matches[2].suggestedCategory, isNull);
+    },
+  );
+
+  test(
     'purchase date survives in a movement note without changing its audit time',
     () {
       final note = stockPurchaseNote(DateTime(2026, 12, 5), 'Supplier A');

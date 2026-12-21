@@ -8,6 +8,7 @@ import '../../core/is_web.dart';
 import '../../core/result.dart';
 import '../../core/providers.dart';
 import '../../data/import/xlsx_catalog_reader.dart';
+import '../../data/export/inventory_xlsx.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/product.dart';
 import '../../domain/services/catalog_import_service.dart';
@@ -188,6 +189,33 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     );
   }
 
+  Future<void> _exportInventory(BuildContext context) async {
+    try {
+      final products = await ref.read(productServiceProvider).getAll();
+      final categories = await ref.read(categoryServiceProvider).getAll();
+      final bytes = buildInventoryXlsx(products, categories);
+      final saved = await FilePicker.saveFile(
+        fileName:
+            'NexaPOS-Inventory-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.xlsx',
+        bytes: bytes,
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        dialogTitle: 'Export all inventory products',
+      );
+      if (!context.mounted || saved == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Exported ${products.length} products to Excel.'),
+        ),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not export inventory: $error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final productsAsync = ref.watch(allProductsProvider);
@@ -215,6 +243,11 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
             icon: const Icon(Icons.upload_file),
             tooltip: 'Import from Excel',
             onPressed: () => _importCatalog(context),
+          ),
+          IconButton(
+            icon: const Icon(Icons.download_outlined),
+            tooltip: 'Export all inventory to Excel',
+            onPressed: () => _exportInventory(context),
           ),
         ],
         bottom: PreferredSize(
@@ -248,7 +281,9 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
           );
           final categoryNames = {for (final c in categories) c.id: c.name};
           // Chemist features: the batch that sells next, beside the price (owner, 2026-12-19)
-          final shelfExpiry = ref.watch(shelfExpiryProvider).value ?? const <String, ShelfExpiry>{};
+          final shelfExpiry =
+              ref.watch(shelfExpiryProvider).value ??
+              const <String, ShelfExpiry>{};
           final today = shelfToday(ref);
           final soonLimit = shelfSoonLimit(ref);
           final scoped = widget.lowStockOnly
@@ -289,38 +324,60 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                         ? ''
                         : [
                             if (product.prescriptionOnly) 'Prescription only',
-                            for (final pack in product.packs) '${pack.label} ${pack.retailPrice.format()}',
+                            for (final pack in product.packs)
+                              '${pack.label} ${pack.retailPrice.format()}',
                           ].map((note) => ' · $note').join();
                     final expiry = chemistOn ? shelfExpiry[product.id] : null;
                     return ListTile(
                       title: Text(product.name),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [Text.rich(
-                        TextSpan(
-                          text: '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}',
-                          children: [
-                            if (expiry != null) ...[
-                              const TextSpan(text: ' · '),
-                              TextSpan(
-                                text: expiry.label(today: today, soonLimit: soonLimit),
-                                style: shelfExpiryStyle(context, expiry, today, soonLimit: soonLimit),
-                              ),
-                            ],
-                            TextSpan(text: chemistNote),
-                          ],
-                        ),
-                        key: Key('inventory-subtitle-${product.id}'),
-                      ),
-                        FutureBuilder(
-                          future: ref.read(appDatabaseProvider).stockMovementsDao.latestPurchaseForProduct(product.id),
-                          builder: (context, snapshot) {
-                            final purchased = stockPurchaseDateFromNote(snapshot.data?.note);
-                            final date = purchased == null ? null : DateTime.tryParse(purchased);
-                            return date == null ? const SizedBox.shrink()
-                                : Text('Last purchased: ${DateFormat('d MMM yyyy').format(date)}');
-                          },
-                        )],
+                        children: [
+                          Text.rich(
+                            TextSpan(
+                              text:
+                                  '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}',
+                              children: [
+                                if (expiry != null) ...[
+                                  const TextSpan(text: ' · '),
+                                  TextSpan(
+                                    text: expiry.label(
+                                      today: today,
+                                      soonLimit: soonLimit,
+                                    ),
+                                    style: shelfExpiryStyle(
+                                      context,
+                                      expiry,
+                                      today,
+                                      soonLimit: soonLimit,
+                                    ),
+                                  ),
+                                ],
+                                TextSpan(text: chemistNote),
+                              ],
+                            ),
+                            key: Key('inventory-subtitle-${product.id}'),
+                          ),
+                          FutureBuilder(
+                            future: ref
+                                .read(appDatabaseProvider)
+                                .stockMovementsDao
+                                .latestPurchaseForProduct(product.id),
+                            builder: (context, snapshot) {
+                              final purchased = stockPurchaseDateFromNote(
+                                snapshot.data?.note,
+                              );
+                              final date = purchased == null
+                                  ? null
+                                  : DateTime.tryParse(purchased);
+                              return date == null
+                                  ? const SizedBox.shrink()
+                                  : Text(
+                                      'Last purchased: ${DateFormat('d MMM yyyy').format(date)}',
+                                    );
+                            },
+                          ),
+                        ],
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -332,7 +389,10 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                               Text(
                                 '${product.stockQty} in stock',
                                 // green above the reorder level, red at or below it (owner, 2026-12-19)
-                                style: TextStyle(color: stockLevelColor(context, product), fontWeight: FontWeight.w600),
+                                style: TextStyle(
+                                  color: stockLevelColor(context, product),
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               if (!product.isActive)
                                 Text(

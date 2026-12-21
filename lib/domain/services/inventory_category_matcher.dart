@@ -58,6 +58,9 @@ class InventoryCategoryMatcher {
       'analgesic',
       'painkiller',
       'pain relief',
+      'panadol',
+      'mefenamic acid',
+      'ketoprofen',
     ],
     'Antibiotics': [
       'amoxicillin',
@@ -68,6 +71,11 @@ class InventoryCategoryMatcher {
       'ceftriaxone',
       'metronidazole',
       'antibiotic',
+      'cefixime',
+      'cephalexin',
+      'erythromycin',
+      'cloxacillin',
+      'co trimoxazole',
     ],
     'Antimalarials': [
       'artemether',
@@ -76,6 +84,8 @@ class InventoryCategoryMatcher {
       'malarone',
       'antimalarial',
       'artesunate',
+      'cofanart',
+      'artefan',
     ],
     'Cough & Cold': [
       'cough syrup',
@@ -165,6 +175,23 @@ class InventoryCategoryMatcher {
     ],
   };
 
+  // Staff may enter these short forms, but medication abbreviations can be
+  // confused with other drugs. They are clues for manual review only.
+  static const _shortDrugTerms = <String, List<String>>{
+    'Painkillers': ['pcm', 'parac', 'ibu'],
+    'Antibiotics': ['amox', 'azi', 'metro'],
+    'Antimalarials': ['coart'],
+  };
+  static const _unsafeDrugAbbreviations = {
+    'mtx',
+    'taf',
+    'tdf',
+    'dor',
+    'tpa',
+    'txa',
+    'mso4',
+  };
+
   static const _pharmacyNames = {
     'Painkillers',
     'Antibiotics',
@@ -229,6 +256,16 @@ class InventoryCategoryMatcher {
     final results = <InventoryCategoryMatch>[];
     for (final product in products.where((product) => product.isActive)) {
       final name = _normal(product.name);
+      if (_unsafeDrugAbbreviations.any((term) => _contains(name, term))) {
+        results.add(
+          InventoryCategoryMatch(
+            product: product,
+            status: CategoryMatchStatus.needsReview,
+            reason: 'This drug abbreviation can refer to different medicines. Confirm the full product name and choose its category manually.',
+          ),
+        );
+        continue;
+      }
       final scores = <String, int>{};
       final reasons = <String, String>{};
       for (final category in active) {
@@ -248,6 +285,17 @@ class InventoryCategoryMatcher {
             reasons[category.id] = 'Recognized “$alias” in the product name.';
           }
         }
+        final shortNames = _shortDrugTerms.entries.where(
+          (entry) => _normal(entry.key) == categoryName,
+        );
+        for (final shortName in shortNames.expand((entry) => entry.value)) {
+          if (!_contains(name, shortName)) continue;
+          if (72 > (scores[category.id] ?? 0)) {
+            scores[category.id] = 72;
+            reasons[category.id] =
+                '“$shortName” is a short drug name. Confirm the full product name and category manually.';
+          }
+        }
         for (final token in _tokens(product.name)) {
           final counts = learned[token];
           if (counts == null ||
@@ -263,10 +311,18 @@ class InventoryCategoryMatcher {
         }
       }
       if (scores.isEmpty) {
-        final recognized = _knownTerms.entries
-            .where((entry) => entry.value.any((term) => _contains(name, term)))
-            .map((entry) => entry.key)
-            .toSet();
+        final recognized = {
+          ..._knownTerms.entries
+              .where(
+                (entry) => entry.value.any((term) => _contains(name, term)),
+              )
+              .map((entry) => entry.key),
+          ..._shortDrugTerms.entries
+              .where(
+                (entry) => entry.value.any((term) => _contains(name, term)),
+              )
+              .map((entry) => entry.key),
+        };
         String reason =
             'No clear match in the shop’s categories. Choose one manually.';
         if (recognized.length == 1) {
@@ -324,6 +380,9 @@ class InventoryCategoryMatcher {
             suggestedCategory: category,
             reason: sectionProblem
                 ? '${category.name} is in ${ShopSection.of(category.section).label}; put it in ${expectedSection.label} in Shop sections first.'
+                : best.value == 72 &&
+                      (ranked.length == 1 || ranked[1].value < 72)
+                ? reasons[best.key]!
                 : margin < 15
                 ? 'Several categories match. Choose the right one manually.'
                 : reasons[best.key]!,
