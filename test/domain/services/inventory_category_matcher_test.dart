@@ -1,0 +1,136 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nexapos_mobile/core/utils/money.dart';
+import 'package:nexapos_mobile/domain/entities/category.dart';
+import 'package:nexapos_mobile/domain/entities/product.dart';
+import 'package:nexapos_mobile/domain/services/inventory_category_matcher.dart';
+import 'package:nexapos_mobile/domain/services/stock_purchase_date.dart';
+
+const categories = [
+  Category(
+    id: 'general',
+    name: 'General goods',
+    status: 'active',
+    section: 'general',
+  ),
+  Category(
+    id: 'pain',
+    name: 'Painkillers',
+    status: 'active',
+    section: 'pharmacy',
+  ),
+  Category(
+    id: 'anti',
+    name: 'Antibiotics',
+    status: 'active',
+    section: 'pharmacy',
+  ),
+  Category(
+    id: 'hair',
+    name: 'Hair Care',
+    status: 'active',
+    section: 'cosmetics',
+  ),
+  Category(
+    id: 'scent',
+    name: 'Fragrances',
+    status: 'active',
+    section: 'cosmetics',
+  ),
+];
+
+Product product(String id, String name, {String category = 'general'}) =>
+    Product(
+      id: id,
+      sku: id,
+      name: name,
+      categoryId: category,
+      retailPrice: const Money(100),
+      wholesalePrice: const Money.zero(),
+      costPrice: const Money.zero(),
+      stockQty: 1,
+      reorderLevel: 0,
+      status: 'active',
+    );
+
+void main() {
+  test('specific medicine names and shop category phrases produce reviewable suggestions', () {
+    final matches = const InventoryCategoryMatcher().review([
+      product('p1', 'Paracetamol 500mg tablets'),
+      product('p2', 'Amoxicillin capsules'),
+      product('p3', 'Hair Care Shampoo'),
+      product('p4', 'Ibuprofen 200mg', category: 'pain'),
+    ], categories);
+    expect(matches.map((match) => match.suggestedCategory?.id), [
+      'pain',
+      'anti',
+      'hair',
+      'pain',
+    ]);
+    expect(matches.map((match) => match.status), [
+      CategoryMatchStatus.suggested,
+      CategoryMatchStatus.suggested,
+      CategoryMatchStatus.suggested,
+      CategoryMatchStatus.alreadyMatched,
+    ]);
+  });
+
+  test(
+    'conflicting, unknown and disabled category names remain manual work',
+    () {
+      final matches = const InventoryCategoryMatcher().review(
+        [
+          product('p1', 'Shampoo perfume gift set'),
+          product('p2', 'Acme X100 special'),
+        ],
+        [
+          ...categories,
+          const Category(id: 'inactive', name: 'Gift Sets', status: 'disabled'),
+        ],
+      );
+      expect(
+        matches.every(
+          (match) => match.status == CategoryMatchStatus.needsReview,
+        ),
+        isTrue,
+      );
+      expect(matches[0].reason, contains('Several categories'));
+      expect(matches[1].suggestedCategory, isNull);
+    },
+  );
+
+  test('a medicine category in the wrong shop section is flagged before reassignment', () {
+    final wrongSections = [
+      ...categories.where((category) => category.id != 'pain'),
+      const Category(
+        id: 'pain',
+        name: 'Painkillers',
+        status: 'active',
+        section: 'general',
+      ),
+    ];
+    final match = const InventoryCategoryMatcher().review([
+      product('p1', 'Paracetamol 500mg'),
+    ], wrongSections).single;
+    expect(match.status, CategoryMatchStatus.needsReview);
+    expect(match.reason, contains('put it in Pharmacy'));
+  });
+
+  test('a recognized product reports a missing shop category', () {
+    final match = const InventoryCategoryMatcher().review([
+      product('p1', 'Amoxicillin capsules'),
+    ], categories.where((category) => category.id != 'anti').toList()).single;
+    expect(match.status, CategoryMatchStatus.needsReview);
+    expect(match.reason, contains('shop has no such category'));
+  });
+
+  test(
+    'purchase date survives in a movement note without changing its audit time',
+    () {
+      final note = stockPurchaseNote(DateTime(2026, 12, 5), 'Supplier A');
+      expect(note, 'Purchase date: 2026-12-05\nSupplier A');
+      expect(stockPurchaseDateFromNote(note), '2026-12-05');
+      expect(stockPurchaseDateFromNote('Purchase date: 2026-02-30'), isNull);
+      expect(stockPurchaseDateFromNote('ordinary adjustment'), isNull);
+    },
+  );
+}

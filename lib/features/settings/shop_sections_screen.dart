@@ -6,6 +6,7 @@ import '../../domain/services/business_settings_service.dart';
 import '../../domain/services/category_service.dart';
 import '../../domain/services/shop_sections.dart';
 import '../categories/categories_screen.dart' show allCategoriesProvider;
+import 'inventory_category_review_screen.dart';
 
 /// Settings > Shop sections (2.1.16, administrators; off until turned on): one switch for the whole shop. On, each
 /// category is put in Pharmacy, Cosmetics or General store, an expense can be for one section, and Reports can show one
@@ -79,6 +80,15 @@ class _ShopSectionsScreenState extends ConsumerState<ShopSectionsScreen> {
                     ),
                     if (on.value!) ...[
                       const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        key: const Key('review-inventory-categories'),
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                          builder: (_) => const InventoryCategoryReviewScreen(),
+                        )),
+                        icon: const Icon(Icons.auto_awesome_outlined),
+                        label: const Text('Review inventory category matches'),
+                      ),
+                      const SizedBox(height: 12),
                       Text('Categories', style: theme.textTheme.titleMedium),
                       const SizedBox(height: 4),
                       ...ref.watch(allCategoriesProvider).when(

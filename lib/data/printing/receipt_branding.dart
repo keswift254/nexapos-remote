@@ -4,12 +4,11 @@ import 'package:barcode/barcode.dart';
 import 'package:crypto/crypto.dart';
 import 'package:image/image.dart' as img;
 
-/// The NexaPOS line on every receipt (owner, 2026-12-10: was "Support / Installation: 0768415017").
-const supportFooter = 'For installation send WhatsApp: 0768415017';
+/// A single NexaPOS contact line on receipts and printed reports.
+const supportFooter = 'Powered by NEXAPOS: WhatsApp 0768 415 017';
 const installationFooter = supportFooter;
 
-/// The last line of every receipt, under the barcode.
-const poweredByLine = 'Powered by NEXAPOS';
+const poweredByLine = supportFooter;
 
 // Fixed-length numeric Code 128 stays readable at 2 dots/module on 58mm paper.
 String receiptBarcodeValue(String receiptNumber) => BigInt.parse(

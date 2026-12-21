@@ -420,7 +420,9 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (data.settings.chemistFeatures)
-                    CheckboxListTile(
+                    Center(child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 380),
+                      child: CheckboxListTile(
                       key: const Key('receipt-quick-recovery'),
                       dense: true,
                       contentPadding: EdgeInsets.zero,
@@ -430,6 +432,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                       title: const Text('We wish you a quick recovery'),
                       subtitle: const Text('Untick to print "Thank you for shopping with us!" instead'),
                     ),
+                    )),
                   if (_canRefund(data))
                     Align(
                       alignment: Alignment.centerRight,
@@ -649,8 +652,6 @@ class _ReceiptBody extends StatelessWidget {
             key: const Key('receipt-closing'),
             textAlign: TextAlign.center,
           ),
-          const Text(supportFooter, textAlign: TextAlign.center),
-          // straight under the WhatsApp line (owner, 2026-12-11; it was under the barcode from 2026-12-07)
           const Text(
             poweredByLine,
             key: Key('receipt-powered-by'),

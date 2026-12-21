@@ -17,6 +17,7 @@ import '../../domain/entities/category.dart';
 import '../../domain/services/category_service.dart';
 import '../../domain/services/product_service.dart';
 import '../../domain/services/stock_service.dart' show expiryDateForStorage;
+import '../../domain/services/stock_purchase_date.dart';
 import 'expiry_date_field.dart';
 import 'shelf_expiry.dart';
 import 'products_screen.dart';
@@ -78,6 +79,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
   late final List<_PackRow> _packs = [for (final pack in widget.existing?.packs ?? const <ProductPack>[]) _PackRow(pack)];
   final _openingBatchController = TextEditingController();
   final _openingExpiryController = TextEditingController();
+  late DateTime _openingPurchaseDate;
   String? _categoryId;
   String? _imagePath;
   bool _submitting = false;
@@ -97,6 +99,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
   @override
   void initState() {
     super.initState();
+    _openingPurchaseDate = ref.read(clockProvider).now().toLocal();
     _categoryId = widget.existing?.categoryId;
     _imagePath = widget.existing?.imagePath;
     if (!_isEdit) {
@@ -210,6 +213,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
       ],
       'batch': _openingBatchController.text,
       'expiry': _openingExpiryController.text,
+      'purchaseDate': stockPurchaseDateIso(_openingPurchaseDate),
     });
   }
 
@@ -279,6 +283,8 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
         _initialStockController.text = text('initialStock').isEmpty ? '0' : text('initialStock');
         _openingBatchController.text = text('batch');
         _openingExpiryController.text = text('expiry');
+        final purchased = DateTime.tryParse(text('purchaseDate'));
+        if (purchased != null && !purchased.isAfter(ref.read(clockProvider).now().toLocal())) _openingPurchaseDate = purchased;
         _categoryId = categoryId;
         _imagePath = imagePath;
         _prescriptionOnly = draft['prescriptionOnly'] == true;
@@ -316,6 +322,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
       }
       _reorderController.text = '0';
       _initialStockController.text = '0';
+      _openingPurchaseDate = ref.read(clockProvider).now().toLocal();
       _categoryId = null;
       _imagePath = null;
       _prescriptionOnly = false;
@@ -464,6 +471,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
             packs: packs,
             openingBatchNumber: chemistOn ? _openingBatchController.text : null,
             openingExpiryDate: chemistOn ? expiryDateForStorage(_openingExpiryController.text) : null,
+            openingPurchaseDate: _openingPurchaseDate,
           );
 
     result.when(
@@ -730,6 +738,23 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
                   controller: _initialStockController,
                   decoration: const InputDecoration(labelText: 'Initial stock quantity'),
                   keyboardType: TextInputType.number,
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('opening-purchase-date'),
+                  onPressed: _submitting ? null : () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _openingPurchaseDate,
+                      firstDate: DateTime(2000),
+                      lastDate: ref.read(clockProvider).now().toLocal(),
+                    );
+                    if (picked == null || !mounted) return;
+                    setState(() => _openingPurchaseDate = picked);
+                    _draftChanged();
+                  },
+                  icon: const Icon(Icons.event_outlined),
+                  label: Text('Opening stock purchased: ${MaterialLocalizations.of(context).formatMediumDate(_openingPurchaseDate)}'),
                 ),
                 if (chemistOn) ...[
                   const SizedBox(height: 12),

@@ -2,9 +2,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/is_web.dart';
 import '../../core/result.dart';
+import '../../core/providers.dart';
 import '../../data/import/xlsx_catalog_reader.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/product.dart';
@@ -13,6 +15,7 @@ import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/category_service.dart';
 import '../../domain/services/product_service.dart';
 import '../../domain/services/session_service.dart';
+import '../../domain/services/stock_purchase_date.dart';
 import 'product_form_sheet.dart';
 import 'shelf_expiry.dart';
 import 'stock_level.dart';
@@ -291,7 +294,9 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                     final expiry = chemistOn ? shelfExpiry[product.id] : null;
                     return ListTile(
                       title: Text(product.name),
-                      subtitle: Text.rich(
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [Text.rich(
                         TextSpan(
                           text: '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}',
                           children: [
@@ -306,6 +311,16 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                           ],
                         ),
                         key: Key('inventory-subtitle-${product.id}'),
+                      ),
+                        FutureBuilder(
+                          future: ref.read(appDatabaseProvider).stockMovementsDao.latestPurchaseForProduct(product.id),
+                          builder: (context, snapshot) {
+                            final purchased = stockPurchaseDateFromNote(snapshot.data?.note);
+                            final date = purchased == null ? null : DateTime.tryParse(purchased);
+                            return date == null ? const SizedBox.shrink()
+                                : Text('Last purchased: ${DateFormat('d MMM yyyy').format(date)}');
+                          },
+                        )],
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,

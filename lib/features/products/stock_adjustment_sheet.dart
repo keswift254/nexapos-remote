@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import '../../core/providers.dart';
 import '../../domain/entities/product.dart';
 import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/session_service.dart';
 import '../../domain/services/stock_service.dart';
+import '../../domain/services/stock_purchase_date.dart';
 import 'expiry_date_field.dart';
 
 /// Port of PHP's "Adjust Stock" form: a free-form signed delta, always
@@ -25,7 +28,26 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
   final _batchController = TextEditingController();
   final _expiryController = TextEditingController();
   bool _submitting = false;
+  bool _recordPurchase = true;
+  late DateTime _purchaseDate;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _purchaseDate = ref.read(clockProvider).now().toLocal();
+    _deltaController.addListener(() => setState(() {}));
+  }
+
+  Future<void> _choosePurchaseDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _purchaseDate,
+      firstDate: DateTime(2000),
+      lastDate: ref.read(clockProvider).now().toLocal(),
+    );
+    if (picked != null && mounted) setState(() => _purchaseDate = picked);
+  }
 
   @override
   void dispose() {
@@ -56,14 +78,16 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
     final userId = ref.read(sessionProvider)?.id;
     // only stock coming in has a batch; the fields are shown only while Chemist features are on
     final batchToo = delta > 0 && chemistFeaturesOn(ref);
+    final purchase = delta > 0 && _recordPurchase;
     final result = await ref.read(stockServiceProvider).applyMovement(
           productId: widget.product.id,
-          movementType: 'adjustment',
+          movementType: purchase ? 'purchase' : 'adjustment',
           delta: delta,
           note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
           userId: userId,
           batchNumber: batchToo ? _batchController.text : null,
           expiryDate: batchToo ? expiryDateForStorage(_expiryController.text) : null,
+          purchaseDate: purchase ? _purchaseDate : null,
         );
 
     result.when(
@@ -101,6 +125,7 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final adding = (int.tryParse(_deltaController.text.trim()) ?? 0) > 0;
     return Padding(
       padding: EdgeInsets.only(
         left: 24,
@@ -108,13 +133,24 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
         top: 24,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
-      child: Column(
+      child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('Adjust stock: ${widget.product.name}', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 4),
           Text('Currently ${widget.product.stockQty} in stock'),
+          FutureBuilder(
+            future: ref.read(appDatabaseProvider).stockMovementsDao.latestPurchaseForProduct(widget.product.id),
+            builder: (context, snapshot) {
+              final movement = snapshot.data;
+              if (movement == null) return const SizedBox.shrink();
+              final recorded = stockPurchaseDateFromNote(movement.note);
+              final date = recorded == null ? null : DateTime.tryParse(recorded);
+              if (date == null) return const SizedBox.shrink();
+              return Text('Last purchased: ${DateFormat('d MMM yyyy').format(date)}');
+            },
+          ),
           const SizedBox(height: 16),
           TextField(
             controller: _deltaController,
@@ -134,6 +170,35 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
             controller: _noteController,
             decoration: const InputDecoration(labelText: 'Note (optional)'),
           ),
+          if (adding) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              key: const Key('stock-entry-type'),
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Purchased stock'),
+                  selected: _recordPurchase,
+                  onSelected: _submitting ? null : (_) => setState(() => _recordPurchase = true),
+                ),
+                ChoiceChip(
+                  label: const Text('Stock correction'),
+                  selected: !_recordPurchase,
+                  onSelected: _submitting ? null : (_) => setState(() => _recordPurchase = false),
+                ),
+              ],
+            ),
+            if (_recordPurchase) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const Key('purchase-date'),
+                onPressed: _submitting ? null : _choosePurchaseDate,
+                icon: const Icon(Icons.event_outlined),
+                label: Text('Date of purchase: ${DateFormat('d MMM yyyy').format(_purchaseDate)}'),
+              ),
+            ],
+          ],
           if (chemistFeaturesOn(ref)) ...[
             const SizedBox(height: 12),
             Row(
@@ -163,10 +228,10 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
             onPressed: _submitting ? null : _submit,
             child: _submitting
                 ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Apply adjustment'),
+                : Text(adding && _recordPurchase ? 'Record purchase' : 'Apply adjustment'),
           ),
         ],
-      ),
+      )),
     );
   }
 }

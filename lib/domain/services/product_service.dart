@@ -74,6 +74,7 @@ class ProductService {
     List<ProductPack> packs = const [],
     String? openingBatchNumber,
     String? openingExpiryDate,
+    DateTime? openingPurchaseDate,
   }) async {
     if (name.trim().isEmpty) return const Result.failure('Enter a product name.');
     if (categoryId.isEmpty) return const Result.failure('Select a category.');
@@ -130,6 +131,7 @@ class ProductService {
         userId: userId,
         batchNumber: openingBatchNumber,
         expiryDate: openingExpiry.isEmpty ? null : openingExpiry,
+        purchaseDate: openingPurchaseDate,
       );
       if (movementResult.isFailure) {
         return movementResult.when(
@@ -206,6 +208,21 @@ class ProductService {
     if (existing == null) return const Result.failure('Product not found.');
     await _repository.update(existing.copyWith(status: active ? 'active' : 'disabled'));
     return const Result.ok(null);
+  }
+
+  /// Changes only the category; prices, stock and product details stay intact.
+  Future<Result<Product>> reassignCategory(String productId, String categoryId) async {
+    if (categoryId.isEmpty) return const Result.failure('Choose a category.');
+    final product = await _repository.findById(productId);
+    if (product == null) return const Result.failure('Product not found.');
+    if (product.categoryId == categoryId) return Result.ok(product);
+    final duplicate = await _repository.findByNameAndCategory(product.name, categoryId);
+    if (duplicate != null && duplicate.id != product.id) {
+      return Result.failure('"${product.name}" already exists in that category.');
+    }
+    final updated = product.copyWith(categoryId: categoryId);
+    await _repository.update(updated);
+    return Result.ok(updated);
   }
 
   Future<Result<void>> delete(String id) async {

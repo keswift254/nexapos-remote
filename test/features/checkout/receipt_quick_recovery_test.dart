@@ -74,6 +74,7 @@ void main() {
     final printer = await pump(tester, chemist: true);
     final box = find.byKey(const Key('receipt-quick-recovery'));
     expect(box, findsOneWidget);
+    expect(tester.getCenter(box).dx, closeTo(450, 1), reason: 'the option is centered below the receipt');
     expect(tester.widget<CheckboxListTile>(box).value, isTrue);
     expect(closing(tester), 'We wish you a quick recovery!');
 
@@ -99,7 +100,7 @@ void main() {
     expect(printer.printed.single.closingLine, 'Thank you for shopping with us!');
   });
 
-  testWidgets('Served by under the payment, the date on its own, labelled item columns, Powered by under WhatsApp',
+  testWidgets('Served by under the payment, the date on its own, labelled item columns and one contact line',
       (tester) async {
     await pump(tester, chemist: true);
     expect(find.byKey(const Key('receipt-date')), findsOneWidget);
@@ -117,9 +118,7 @@ void main() {
     final firstItem = tester.getTopLeft(find.descendant(of: items, matching: find.text('cephlexin'))).dy;
     expect(line, greaterThanOrEqualTo(labelsBottom));
     expect(line, lessThan(firstItem));
-    final whatsApp = tester.getBottomLeft(find.textContaining('For installation send WhatsApp')).dy;
-    final poweredBy = tester.getTopLeft(find.byKey(const Key('receipt-powered-by'))).dy;
-    expect(poweredBy, greaterThanOrEqualTo(whatsApp));
-    expect(poweredBy - whatsApp, lessThan(4), reason: 'straight under it');
+    expect(find.text('Powered by NEXAPOS: WhatsApp 0768 415 017'), findsOneWidget);
+    expect(find.textContaining('For installation send WhatsApp'), findsNothing);
   });
 }

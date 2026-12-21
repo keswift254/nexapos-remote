@@ -8,6 +8,7 @@ import '../../data/local/daos/products_dao.dart';
 import '../../data/local/daos/stock_movements_dao.dart';
 import '../../data/local/sync_metadata.dart';
 import 'package:drift/drift.dart' show Value;
+import 'stock_purchase_date.dart';
 
 part 'stock_service.g.dart';
 
@@ -108,7 +109,18 @@ class StockService {
     // Chemist features: the batch and expiry (YYYY-MM-DD) of stock coming in. Only kept on a movement that adds stock.
     String? batchNumber,
     String? expiryDate,
+    DateTime? purchaseDate,
   }) async {
+    if (purchaseDate != null) {
+      if (movementType != 'purchase' || delta <= 0) {
+        return const Result.failure('A purchase date needs stock being purchased.');
+      }
+      final today = _clock.now().toLocal();
+      final chosen = DateTime(purchaseDate.year, purchaseDate.month, purchaseDate.day);
+      if (chosen.year < 2000 || chosen.isAfter(DateTime(today.year, today.month, today.day))) {
+        return const Result.failure('Choose a purchase date up to today.');
+      }
+    }
     final cleanBatch = batchNumber?.trim();
     final cleanExpiry = expiryDate?.trim();
     if (cleanExpiry != null && cleanExpiry.isNotEmpty && !isExpiryDate(cleanExpiry)) {
@@ -137,7 +149,7 @@ class StockService {
         userId: Value(userId),
         movementType: movementType,
         quantity: delta,
-        note: Value(note),
+        note: Value(purchaseDate == null ? note : stockPurchaseNote(purchaseDate, note)),
         batchNumber: Value(delta > 0 && cleanBatch != null && cleanBatch.isNotEmpty ? cleanBatch : null),
         expiryDate: Value(delta > 0 && cleanExpiry != null && cleanExpiry.isNotEmpty ? cleanExpiry : null),
         createdAt: now,

@@ -21,4 +21,13 @@ class StockMovementsDao extends DatabaseAccessor<AppDatabase> with _$StockMoveme
           ..orderBy([(m) => OrderingTerm.desc(m.createdAt)]))
         .get();
   }
+
+  Future<StockMovement?> latestPurchaseForProduct(String productId) {
+    return (select(stockMovements)
+          ..where((m) => m.productId.equals(productId) &
+              m.movementType.equals('purchase') & m.note.like('Purchase date: %'))
+          ..orderBy([(m) => OrderingTerm.desc(m.createdAt)])
+          ..limit(1))
+        .getSingleOrNull();
+  }
 }

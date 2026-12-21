@@ -170,8 +170,6 @@ Future<Uint8List> buildReceiptPdf(ReceiptData data, PdfPageFormat _) async {
               data.closingLine,
               textAlign: pw.TextAlign.center,
             ),
-            pw.Text(supportFooter, textAlign: pw.TextAlign.center),
-            // straight under the WhatsApp line (owner, 2026-12-11)
             pw.Text(poweredByLine, textAlign: pw.TextAlign.center, style: pw.TextStyle(font: font, fontSize: 7)),
             if ((data.settings.receiptFooter ?? '').isNotEmpty) ...[
               pw.SizedBox(height: 4),

@@ -10,12 +10,14 @@ import 'package:nexapos_mobile/data/repositories/product_repository_impl.dart';
 import 'package:nexapos_mobile/domain/entities/category.dart';
 import 'package:nexapos_mobile/domain/entities/product.dart';
 import 'package:nexapos_mobile/domain/services/stock_service.dart';
+import 'package:nexapos_mobile/domain/services/product_service.dart';
 
 void main() {
   late AppDatabase db;
   late StockService stockService;
   late ProductRepositoryImpl productRepository;
   late String productId;
+  late String categoryId;
 
   setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
@@ -29,6 +31,7 @@ void main() {
 
     final category = Category(id: idGen.newId(), name: 'General', status: 'active');
     await categoryRepository.create(category);
+    categoryId = category.id;
 
     productId = await productRepository.create(Product(
       id: idGen.newId(),
@@ -69,6 +72,39 @@ void main() {
     expect(movements, hasLength(1));
     expect(movements.single.quantity, 20);
     expect(movements.single.movementType, 'purchase');
+  });
+
+  test('a purchase keeps its chosen date separately from the audit timestamp', () async {
+    final result = await stockService.applyMovement(
+      productId: productId,
+      movementType: 'purchase',
+      delta: 8,
+      purchaseDate: DateTime(2025, 6, 4),
+      note: 'Supplier receipt 12',
+    );
+    expect(result.isOk, isTrue);
+    final movement = (await db.stockMovementsDao.forProduct(productId)).single;
+    expect(movement.note, 'Purchase date: 2025-06-04\nSupplier receipt 12');
+    expect(DateTime.parse(movement.createdAt).year, isNot(2025));
+    expect(movement.quantity, 8);
+    expect((await db.stockMovementsDao.latestPurchaseForProduct(productId))?.id, movement.id);
+  });
+
+  test('opening stock on a new product keeps its purchase date', () async {
+    final result = await ProductService(productRepository, stockService, UuidIdGenerator()).create(
+      name: 'Opening item',
+      categoryId: categoryId,
+      retailPrice: const Money(1000),
+      wholesalePrice: const Money.zero(),
+      costPrice: const Money.zero(),
+      initialStockQty: 6,
+      openingPurchaseDate: DateTime(2025, 5, 3),
+    );
+    expect(result.isOk, isTrue);
+    final product = result.when(ok: (value) => value, failure: (message) => throw StateError(message));
+    final movement = (await db.stockMovementsDao.forProduct(product.id)).single;
+    expect(movement.note, startsWith('Purchase date: 2025-05-03'));
+    expect(product.stockQty, 6);
   });
 
   test('applyMovement rejects a delta that would take stock negative, with the exact quantity in the message', () async {
