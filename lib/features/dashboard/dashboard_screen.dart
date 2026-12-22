@@ -509,6 +509,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       < 620 => 96.0,
       _ => 48.0,
     };
+    final headerWide = MediaQuery.sizeOf(context).width >= 1000;
 
     return Scaffold(
       appBar: AppBar(
@@ -549,7 +550,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           ],
         ),
         actions: [
-          if (wide && seesShopFigures)
+          if (headerWide && seesShopFigures)
             Tooltip(
               message: 'Reports',
               child: TextButton.icon(
@@ -558,7 +559,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 onPressed: () => context.push('/reports'),
               ),
             ),
-          if (wide && user != null)
+          if (headerWide && user != null)
             Tooltip(
               message: 'Settings',
               child: TextButton.icon(
@@ -567,7 +568,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 onPressed: () => context.push('/settings'),
               ),
             ),
-          if (wide)
+          if (headerWide)
             Tooltip(
               message: _supportReplies.isEmpty
                   ? 'Support'
@@ -586,7 +587,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 ),
               ),
             ),
-          if (wide && user?.role == UserRole.admin)
+          if (headerWide && user?.role == UserRole.admin)
             Tooltip(
               message: 'Users & Roles',
               child: TextButton.icon(
@@ -595,7 +596,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 onPressed: () => context.push('/users'),
               ),
             ),
-          if (wide)
+          if (headerWide)
             Tooltip(
               message: 'Log out',
               child: TextButton.icon(
@@ -609,7 +610,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 120),
+                  constraints: BoxConstraints(
+                    maxWidth:
+                        headerWide && MediaQuery.sizeOf(context).width < 1200
+                        ? 64
+                        : 120,
+                  ),
                   child: Text(
                     user.name,
                     overflow: TextOverflow.ellipsis,
@@ -620,7 +626,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               ),
             ),
         ],
-        bottom: wide
+        bottom: headerWide
             ? null
             : PreferredSize(
                 preferredSize: Size.fromHeight(navigationHeight),
