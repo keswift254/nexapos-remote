@@ -14,6 +14,48 @@ class _Session extends SessionNotifier {
 }
 
 void main() {
+  testWidgets('desktop inventory card keeps actions beside product details', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionProvider.overrideWith(_Session.new),
+          productFormCategoriesProvider.overrideWith((ref) async => []),
+          allProductsProvider.overrideWith(
+            (ref) async => [
+              Product(
+                id: 'wide-product',
+                sku: 'wide-product',
+                name: 'Fullscap',
+                categoryId: '',
+                retailPrice: const Money(250),
+                wholesalePrice: const Money(250),
+                costPrice: const Money(100),
+                stockQty: 20,
+                reorderLevel: 1,
+                status: 'active',
+              ),
+            ],
+          ),
+        ],
+        child: const MaterialApp(home: ProductsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final card = find.ancestor(
+      of: find.text('Fullscap'),
+      matching: find.byType(Card),
+    );
+    expect(card, findsOneWidget);
+    expect(tester.getSize(card).height, lessThan(130));
+    expect(find.text('Adjust stock'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'next page stays tappable above Add Product on small Android screens',
     (tester) async {

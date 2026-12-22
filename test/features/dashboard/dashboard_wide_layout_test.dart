@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -93,6 +94,22 @@ void main() {
     );
   }
 
+  testWidgets('Windows desktop keeps Search beside Refresh in one header row', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      await pumpAt(tester, const Size(1024, 768));
+      final refresh = find.byTooltip('Refresh');
+      final search = find.byTooltip('Search Inventory');
+      expect(refresh, findsOneWidget);
+      expect(search, findsOneWidget);
+      expect(tester.getCenter(search).dx, greaterThan(tester.getCenter(refresh).dx));
+      expect(tester.getSize(find.byType(AppBar)).height, lessThanOrEqualTo(64));
+      expect(tester.takeException(), isNull);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   for (final window in [
     const Size(1366, 768),
     const Size(1920, 1080),
@@ -104,6 +121,25 @@ void main() {
       (tester) async {
         await pumpAt(tester, window);
         expect(tester.takeException(), isNull);
+        final header = find.byType(AppBar);
+        expect(
+          find.ancestor(
+            of: find.byTooltip('Search Inventory'),
+            matching: header,
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.ancestor(of: find.text('Owner'), matching: header),
+          findsOneWidget,
+        );
+        if (find.byTooltip('Refresh').evaluate().isNotEmpty) {
+          expect(
+            tester.getCenter(find.byTooltip('Search Inventory')).dx,
+            greaterThan(tester.getCenter(find.byTooltip('Refresh')).dx),
+          );
+        }
+        expect(tester.getSize(header).height, lessThanOrEqualTo(64));
         for (final label in [
           'Reports',
           'Settings',
@@ -190,12 +226,18 @@ void main() {
       (tester) async {
         await pumpAt(tester, phone);
         expect(tester.takeException(), isNull);
-      for (final label in ['Reports', 'Settings', 'Support', 'Users', 'Log out']) {
-        final rect = tester.getRect(find.text(label));
-        expect(rect.left, greaterThanOrEqualTo(0));
-        expect(rect.right, lessThanOrEqualTo(phone.width));
-        expect(rect.bottom, lessThanOrEqualTo(phone.height));
-      }
+        for (final label in [
+          'Reports',
+          'Settings',
+          'Support',
+          'Users',
+          'Log out',
+        ]) {
+          final rect = tester.getRect(find.text(label));
+          expect(rect.left, greaterThanOrEqualTo(0));
+          expect(rect.right, lessThanOrEqualTo(phone.width));
+          expect(rect.bottom, lessThanOrEqualTo(phone.height));
+        }
         expect(find.byKey(const Key('dashboard-actions-top')), findsOneWidget);
         expect(
           find.byKey(const Key('dashboard-figures-one-row')),

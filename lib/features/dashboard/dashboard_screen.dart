@@ -526,6 +526,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 tooltip: 'Refresh',
                 onPressed: _refreshLocalFigures,
               ),
+            IconButton(
+              icon: const Icon(Icons.search),
+              tooltip: 'Search Inventory',
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => const ProductSearchDialog(),
+              ),
+            ),
             if (availableUpdate != null && user != null)
               IconButton(
                 icon: Badge(
@@ -540,76 +548,150 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               ),
           ],
         ),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(navigationHeight),
-          child: SizedBox(
-            height: navigationHeight,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  // Reports remain unavailable to cashiers.
-                  if (seesShopFigures)
-                    Tooltip(
-                      message: 'Reports',
-                      child: TextButton.icon(
-                        icon: const Icon(Icons.bar_chart_outlined),
-                        label: const Text('Reports'),
-                        onPressed: () => context.push('/reports'),
-                      ),
-                    ),
-                  if (user != null)
-                    Tooltip(
-                      message: 'Settings',
-                      child: TextButton.icon(
-                        icon: const Icon(Icons.settings_outlined),
-                        label: const Text('Settings'),
-                        onPressed: () => context.push('/settings'),
-                      ),
-                    ),
-                  Tooltip(
-                    message: _supportReplies.isEmpty
-                        ? 'Support'
-                        : '${_supportReplies.length} support ${_supportReplies.length == 1 ? 'reply' : 'replies'} waiting',
-                    child: TextButton.icon(
-                      icon: Badge(
-                        isLabelVisible: _supportReplies.isNotEmpty,
-                        label: Text('${_supportReplies.length}'),
-                        child: const Icon(Icons.support_agent_outlined),
-                      ),
-                      label: const Text('Support'),
-                      onPressed: () => _openSupport(
-                        ticket: _supportBannerReplies.length == 1
-                            ? _supportBannerReplies.first
-                            : null,
-                      ),
-                    ),
-                  ),
-                  if (user?.role == UserRole.admin)
-                    Tooltip(
-                      message: 'Users & Roles',
-                      child: TextButton.icon(
-                        icon: const Icon(Icons.manage_accounts),
-                        label: const Text('Users'),
-                        onPressed: () => context.push('/users'),
-                      ),
-                    ),
-                  Tooltip(
-                    message: 'Log out',
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.logout),
-                      label: const Text('Log out'),
-                      onPressed: () =>
-                          ref.read(sessionProvider.notifier).logout(),
-                    ),
-                  ),
-                ],
+        actions: [
+          if (wide && seesShopFigures)
+            Tooltip(
+              message: 'Reports',
+              child: TextButton.icon(
+                icon: const Icon(Icons.bar_chart_outlined),
+                label: const Text('Reports'),
+                onPressed: () => context.push('/reports'),
               ),
             ),
-          ),
-        ),
+          if (wide && user != null)
+            Tooltip(
+              message: 'Settings',
+              child: TextButton.icon(
+                icon: const Icon(Icons.settings_outlined),
+                label: const Text('Settings'),
+                onPressed: () => context.push('/settings'),
+              ),
+            ),
+          if (wide)
+            Tooltip(
+              message: _supportReplies.isEmpty
+                  ? 'Support'
+                  : '${_supportReplies.length} support ${_supportReplies.length == 1 ? 'reply' : 'replies'} waiting',
+              child: TextButton.icon(
+                icon: Badge(
+                  isLabelVisible: _supportReplies.isNotEmpty,
+                  label: Text('${_supportReplies.length}'),
+                  child: const Icon(Icons.support_agent_outlined),
+                ),
+                label: const Text('Support'),
+                onPressed: () => _openSupport(
+                  ticket: _supportBannerReplies.length == 1
+                      ? _supportBannerReplies.first
+                      : null,
+                ),
+              ),
+            ),
+          if (wide && user?.role == UserRole.admin)
+            Tooltip(
+              message: 'Users & Roles',
+              child: TextButton.icon(
+                icon: const Icon(Icons.manage_accounts),
+                label: const Text('Users'),
+                onPressed: () => context.push('/users'),
+              ),
+            ),
+          if (wide)
+            Tooltip(
+              message: 'Log out',
+              child: TextButton.icon(
+                icon: const Icon(Icons.logout),
+                label: const Text('Log out'),
+                onPressed: () => ref.read(sessionProvider.notifier).logout(),
+              ),
+            ),
+          if (user != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 120),
+                  child: Text(
+                    user.name,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+              ),
+            ),
+        ],
+        bottom: wide
+            ? null
+            : PreferredSize(
+                preferredSize: Size.fromHeight(navigationHeight),
+                child: SizedBox(
+                  height: navigationHeight,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        // Reports remain unavailable to cashiers.
+                        if (seesShopFigures)
+                          Tooltip(
+                            message: 'Reports',
+                            child: TextButton.icon(
+                              icon: const Icon(Icons.bar_chart_outlined),
+                              label: const Text('Reports'),
+                              onPressed: () => context.push('/reports'),
+                            ),
+                          ),
+                        if (user != null)
+                          Tooltip(
+                            message: 'Settings',
+                            child: TextButton.icon(
+                              icon: const Icon(Icons.settings_outlined),
+                              label: const Text('Settings'),
+                              onPressed: () => context.push('/settings'),
+                            ),
+                          ),
+                        Tooltip(
+                          message: _supportReplies.isEmpty
+                              ? 'Support'
+                              : '${_supportReplies.length} support ${_supportReplies.length == 1 ? 'reply' : 'replies'} waiting',
+                          child: TextButton.icon(
+                            icon: Badge(
+                              isLabelVisible: _supportReplies.isNotEmpty,
+                              label: Text('${_supportReplies.length}'),
+                              child: const Icon(Icons.support_agent_outlined),
+                            ),
+                            label: const Text('Support'),
+                            onPressed: () => _openSupport(
+                              ticket: _supportBannerReplies.length == 1
+                                  ? _supportBannerReplies.first
+                                  : null,
+                            ),
+                          ),
+                        ),
+                        if (user?.role == UserRole.admin)
+                          Tooltip(
+                            message: 'Users & Roles',
+                            child: TextButton.icon(
+                              icon: const Icon(Icons.manage_accounts),
+                              label: const Text('Users'),
+                              onPressed: () => context.push('/users'),
+                            ),
+                          ),
+                        Tooltip(
+                          message: 'Log out',
+                          child: TextButton.icon(
+                            icon: const Icon(Icons.logout),
+                            label: const Text('Log out'),
+                            onPressed: () =>
+                                ref.read(sessionProvider.notifier).logout(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
       ),
       body: user == null
           ? const Center(child: CircularProgressIndicator())
@@ -618,28 +700,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.search),
-                        tooltip: 'Search Inventory',
-                        onPressed: () => showDialog<void>(
-                          context: context,
-                          builder: (_) => const ProductSearchDialog(),
-                        ),
-                      ),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: Text(
-                            user.name,
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
                   // While the free trial runs: the time left and the plans, above everything (owner, 2026-12-04).
                   const FreeTrialBanner(),
                   // The actions come first on every screen. On a PC New Sale stands on its own at the left and the
