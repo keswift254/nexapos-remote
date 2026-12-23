@@ -16,17 +16,23 @@ Future<List<User>> allUsers(Ref ref) {
   return ref.watch(authServiceProvider).getAllUsers();
 }
 
-final primaryDeviceForUserChangesProvider = FutureProvider<bool>((ref) async {
-  final credentials = await ref.read(paystackCredentialsServiceProvider).load();
-  if (!credentials.isConfigured) return true;
-  final status = await ref
-      .read(platformOnboardingGatewayProvider)
-      .getClientStatus(
-        baseUrl: credentials.baseUrl,
-        apiKey: credentials.apiKey,
-      );
-  return status.isOwner;
-});
+/// Whether this device is the shop's primary device, asked of the shop server
+/// each time (it can change on another device). Not retried: an offline answer
+/// has to reach the person at once, not after Riverpod's retries.
+final primaryDeviceForUserChangesProvider = FutureProvider<bool>(
+  (ref) async {
+    final credentials = await ref.read(paystackCredentialsServiceProvider).load();
+    if (!credentials.isConfigured) return true;
+    final status = await ref
+        .read(platformOnboardingGatewayProvider)
+        .getClientStatus(
+          baseUrl: credentials.baseUrl,
+          apiKey: credentials.apiKey,
+        );
+    return status.isOwner;
+  },
+  retry: (_, _) => null,
+);
 
 /// Admin-only (enforced by the router redirect, not just by not linking
 /// here) port of PHP's Users & Roles page: save_user/update_user.
