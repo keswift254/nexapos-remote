@@ -49,5 +49,15 @@ void main() {
     expect(sheet.rows[1][4]?.value.toString(), '42');
     expect(sheet.rows[1][6]?.value.toString(), '125.5');
     expect(sheet.rows[2][9]?.value.toString(), 'disabled');
+    expect(
+      Excel.decodeBytes(bytes)
+          .tables['Purchase history']
+          ?.rows
+          .first
+          .first
+          ?.value
+          .toString(),
+      'Product',
+    );
   });
 }

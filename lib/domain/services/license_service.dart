@@ -803,8 +803,7 @@ class LicenseService {
               baseUrl: credentials.baseUrl,
               apiKey: credentials.apiKey,
             );
-        if (status.isOwner ||
-            status.shopId != membership['shopId'] ||
+        if (status.shopId != membership['shopId'] ||
             status.status == 'disabled') {
           await _blockMembership(membership);
         } else {

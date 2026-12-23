@@ -8,10 +8,16 @@ import '../../domain/entities/product.dart';
 import '../../domain/services/stock_purchase_date.dart';
 
 class PurchaseHistoryRow {
-  const PurchaseHistoryRow(this.label, this.quantity, this.date);
+  const PurchaseHistoryRow(
+    this.label,
+    this.quantity,
+    this.date, [
+    this.lines = const [],
+  ]);
   final String label;
   final int quantity;
   final DateTime? date;
+  final List<String> lines;
 }
 
 enum PurchaseHistoryPeriod { all, date, month }
@@ -29,7 +35,8 @@ List<PurchaseHistoryRow> filterPurchaseHistoryRows(
   final result = rows.where((row) {
     if (search.isNotEmpty &&
         !row.label.toLowerCase().contains(search) &&
-        !row.quantity.toString().contains(search)) {
+        !row.quantity.toString().contains(search) &&
+        !row.lines.any((line) => line.toLowerCase().contains(search))) {
       return false;
     }
     if (period == PurchaseHistoryPeriod.all) return true;
@@ -62,6 +69,7 @@ List<PurchaseHistoryRow> summarizePurchaseHistory(
   final totals = <String, int>{};
   final labels = <String, String>{};
   final dates = <String, DateTime?>{};
+  final lines = <String, List<String>>{};
   for (final movement in movements) {
     if (movement.movementType != 'purchase' || movement.quantity <= 0) continue;
     final purchased = stockPurchaseDateFromNote(movement.note);
@@ -80,6 +88,20 @@ List<PurchaseHistoryRow> summarizePurchaseHistory(
               : 'Recorded ${DateFormat('d MMM yyyy').format(recorded)} · purchase date not recorded'
         : DateFormat('d MMM yyyy').format(DateTime.parse(purchased));
     dates[key] = purchased == null ? recorded : DateTime.parse(purchased);
+    final details = stockPurchaseDetailsFromNote(movement.note);
+    final parts = <String>['${movement.quantity} units'];
+    if (details.supplier?.isNotEmpty == true) {
+      parts.add('Supplier: ${details.supplier}');
+    }
+    if (details.invoice?.isNotEmpty == true) {
+      parts.add('Invoice: ${details.invoice}');
+    }
+    if (details.unitCostCents != null) {
+      parts.add(
+        'Unit cost: KES ${(details.unitCostCents! / 100).toStringAsFixed(2)}',
+      );
+    }
+    lines.putIfAbsent(key, () => []).add(parts.join(' · '));
   }
   final keys = totals.keys.toList()
     ..sort((a, b) {
@@ -90,7 +112,7 @@ List<PurchaseHistoryRow> summarizePurchaseHistory(
     });
   return [
     for (final key in keys)
-      PurchaseHistoryRow(labels[key]!, totals[key]!, dates[key]),
+      PurchaseHistoryRow(labels[key]!, totals[key]!, dates[key], lines[key]!),
   ];
 }
 
@@ -232,9 +254,13 @@ class _PurchaseHistoryDialogState extends ConsumerState<PurchaseHistoryDialog> {
                   itemCount: rows.length,
                   itemBuilder: (context, index) {
                     final row = rows[index];
-                    return ListTile(
+                    return ExpansionTile(
                       title: Text(row.label),
-                      trailing: Text('${row.quantity} purchased'),
+                      subtitle: Text('${row.quantity} purchased'),
+                      children: [
+                        for (final line in row.lines)
+                          ListTile(title: Text(line)),
+                      ],
                     );
                   },
                 );

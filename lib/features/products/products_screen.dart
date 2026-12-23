@@ -193,7 +193,15 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     try {
       final products = await ref.read(productServiceProvider).getAll();
       final categories = await ref.read(categoryServiceProvider).getAll();
-      final bytes = buildInventoryXlsx(products, categories);
+      final purchases = await ref
+          .read(appDatabaseProvider)
+          .stockMovementsDao
+          .allPurchases();
+      final bytes = buildInventoryXlsx(
+        products,
+        categories,
+        purchases: purchases,
+      );
       final saved = await FilePicker.saveFile(
         fileName:
             'NexaPOS-Inventory-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.xlsx',

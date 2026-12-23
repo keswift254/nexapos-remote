@@ -27,6 +27,9 @@ class StockAdjustmentSheet extends ConsumerStatefulWidget {
 class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
   final _deltaController = TextEditingController();
   final _noteController = TextEditingController();
+  final _supplierController = TextEditingController();
+  final _invoiceController = TextEditingController();
+  final _unitCostController = TextEditingController();
   // Chemist features: the batch and expiry of stock coming in
   final _batchController = TextEditingController();
   final _expiryController = TextEditingController();
@@ -56,6 +59,9 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
   void dispose() {
     _deltaController.dispose();
     _noteController.dispose();
+    _supplierController.dispose();
+    _invoiceController.dispose();
+    _unitCostController.dispose();
     _batchController.dispose();
     _expiryController.dispose();
     super.dispose();
@@ -87,6 +93,17 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
     // only stock coming in has a batch; the fields are shown only while Chemist features are on
     final batchToo = delta > 0 && chemistFeaturesOn(ref);
     final purchase = delta > 0 && _recordPurchase;
+    final costText = _unitCostController.text.trim();
+    final cost = costText.isEmpty ? null : double.tryParse(costText);
+    if (purchase &&
+        costText.isNotEmpty &&
+        (cost == null || cost < 0 || cost > 1000000)) {
+      setState(() {
+        _submitting = false;
+        _error = 'Enter a valid unit cost in KES.';
+      });
+      return;
+    }
     final result = await ref
         .read(stockServiceProvider)
         .applyMovement(
@@ -102,6 +119,9 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
               ? expiryDateForStorage(_expiryController.text)
               : null,
           purchaseDate: purchase ? _purchaseDate : null,
+          supplier: purchase ? _supplierController.text : null,
+          invoice: purchase ? _invoiceController.text : null,
+          unitCostCents: purchase && cost != null ? (cost * 100).round() : null,
         );
 
     result.when(
@@ -240,6 +260,30 @@ class _StockAdjustmentSheetState extends ConsumerState<StockAdjustmentSheet> {
                   icon: const Icon(Icons.event_outlined),
                   label: Text(
                     'Date of purchase: ${DateFormat('d MMM yyyy').format(_purchaseDate)}',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _supplierController,
+                  maxLength: 120,
+                  decoration: const InputDecoration(
+                    labelText: 'Supplier (optional)',
+                  ),
+                ),
+                TextField(
+                  controller: _invoiceController,
+                  maxLength: 80,
+                  decoration: const InputDecoration(
+                    labelText: 'Invoice or delivery note (optional)',
+                  ),
+                ),
+                TextField(
+                  controller: _unitCostController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Unit cost (KES, optional)',
                   ),
                 ),
               ],
