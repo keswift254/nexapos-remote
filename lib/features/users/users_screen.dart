@@ -16,6 +16,18 @@ Future<List<User>> allUsers(Ref ref) {
   return ref.watch(authServiceProvider).getAllUsers();
 }
 
+final primaryDeviceForUserChangesProvider = FutureProvider<bool>((ref) async {
+  final credentials = await ref.read(paystackCredentialsServiceProvider).load();
+  if (!credentials.isConfigured) return true;
+  final status = await ref
+      .read(platformOnboardingGatewayProvider)
+      .getClientStatus(
+        baseUrl: credentials.baseUrl,
+        apiKey: credentials.apiKey,
+      );
+  return status.isOwner;
+});
+
 /// Admin-only (enforced by the router redirect, not just by not linking
 /// here) port of PHP's Users & Roles page: save_user/update_user.
 class UsersScreen extends ConsumerWidget {
@@ -23,17 +35,9 @@ class UsersScreen extends ConsumerWidget {
 
   Future<bool> _canManageUsers(BuildContext context, WidgetRef ref) async {
     try {
-      final credentials = await ref
-          .read(paystackCredentialsServiceProvider)
-          .load();
-      if (!credentials.isConfigured) return true;
-      final status = await ref
-          .read(platformOnboardingGatewayProvider)
-          .getClientStatus(
-            baseUrl: credentials.baseUrl,
-            apiKey: credentials.apiKey,
-          );
-      if (status.isOwner) return true;
+      ref.invalidate(primaryDeviceForUserChangesProvider);
+      if (await ref.read(primaryDeviceForUserChangesProvider.future))
+        return true;
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

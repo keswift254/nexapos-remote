@@ -144,7 +144,7 @@ class _DeviceManagementScreenState
         title: Text('Make ${device.deviceLabel} the primary device?'),
         content: const Text(
           'The new device must already have joined this shop. Its shop data comes through normal sync; keep both devices online until it has downloaded everything. '
-          'This device will remain in the shop but will lose primary-device controls. Any license tied to this device must be moved separately before you revoke it.',
+          'This device will remain in the shop but will lose primary-device controls. On the new device, open My License and choose Move paid license to this device before you revoke this one.',
         ),
         actions: [
           TextButton(

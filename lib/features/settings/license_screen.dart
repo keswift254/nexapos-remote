@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+import '../licensing/restore_dialog.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -112,6 +115,11 @@ class _LicenseScreenState extends ConsumerState<LicenseScreen> {
     });
   }
 
+  Future<void> _moveLicenseHere() async {
+    final restored = await showRestoreDialog(context);
+    if (restored == true && mounted) await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final status = _status;
@@ -139,13 +147,22 @@ class _LicenseScreenState extends ConsumerState<LicenseScreen> {
                 if (status.trial && status.state == LicenseState.active) ...[
                   const SizedBox(height: 12),
                   const FreeTrialLockNote(
-                    message: 'During the free trial NexaPOS works on this one device and takes cash only. '
+                    message:
+                        'During the free trial NexaPOS works on this one device and takes cash only. '
                         'Buy a license to keep everything you enter, add more devices and take M-Pesa prompt and '
                         'till payments.',
                   ),
                 ],
                 const SizedBox(height: 12),
                 _SourceNote(status: status, checking: _checking),
+                if (status.state == LicenseState.joined) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _moveLicenseHere,
+                    icon: const Icon(Icons.move_to_inbox_outlined),
+                    label: const Text('Move paid license to this device'),
+                  ),
+                ],
                 if (_deviceId != null) ...[
                   const SizedBox(height: 24),
                   _DeviceIdTile(deviceId: _deviceId!),
@@ -221,11 +238,7 @@ class _StatusCard extends StatelessWidget {
         Icons.event_busy,
       ),
       LicenseState.revoked => ('Revoked', scheme.error, Icons.block),
-      LicenseState.joined => (
-        'Joined device',
-        scheme.primary,
-        Icons.devices,
-      ),
+      LicenseState.joined => ('Joined device', scheme.primary, Icons.devices),
       LicenseState.notActivated => (
         'Not activated',
         scheme.outline,
@@ -454,9 +467,9 @@ class _DeviceIdTile extends StatelessWidget {
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: deviceId));
             if (!context.mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Device ID copied')),
-            );
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('Device ID copied')));
           },
         ),
       ),
