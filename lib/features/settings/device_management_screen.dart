@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../data/payments/platform_http_client.dart' show PaystackException;
 import '../../data/payments/platform_onboarding_gateway.dart';
 import '../../domain/entities/paystack_credentials.dart';
+import '../../domain/services/sync_service.dart';
 import 'payment_settings_screen.dart' show currentPaymentCredentialsProvider;
 
 /// Reachable straight from General Settings (not just via Payment
@@ -58,12 +61,15 @@ class DeviceManagementScreen extends ConsumerStatefulWidget {
   const DeviceManagementScreen({super.key, required this.credentials});
 
   @override
-  ConsumerState<DeviceManagementScreen> createState() => _DeviceManagementScreenState();
+  ConsumerState<DeviceManagementScreen> createState() =>
+      _DeviceManagementScreenState();
 }
 
-class _DeviceManagementScreenState extends ConsumerState<DeviceManagementScreen> {
+class _DeviceManagementScreenState
+    extends ConsumerState<DeviceManagementScreen> {
   late Future<List<DeviceInfo>> _devicesFuture;
   int? _revokingId;
+  int? _transferringId;
 
   @override
   void initState() {
@@ -74,7 +80,10 @@ class _DeviceManagementScreenState extends ConsumerState<DeviceManagementScreen>
   Future<List<DeviceInfo>> _load() {
     return ref
         .read(platformOnboardingGatewayProvider)
-        .listDevices(baseUrl: widget.credentials.baseUrl, apiKey: widget.credentials.apiKey);
+        .listDevices(
+          baseUrl: widget.credentials.baseUrl,
+          apiKey: widget.credentials.apiKey,
+        );
   }
 
   void _reload() => setState(() => _devicesFuture = _load());
@@ -91,9 +100,14 @@ class _DeviceManagementScreenState extends ConsumerState<DeviceManagementScreen>
           'invite code.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Revoke'),
           ),
@@ -106,7 +120,11 @@ class _DeviceManagementScreenState extends ConsumerState<DeviceManagementScreen>
     try {
       await ref
           .read(platformOnboardingGatewayProvider)
-          .revokeDevice(baseUrl: widget.credentials.baseUrl, apiKey: widget.credentials.apiKey, clientId: device.id);
+          .revokeDevice(
+            baseUrl: widget.credentials.baseUrl,
+            apiKey: widget.credentials.apiKey,
+            clientId: device.id,
+          );
       _reload();
     } catch (e) {
       if (mounted) {
@@ -116,6 +134,66 @@ class _DeviceManagementScreenState extends ConsumerState<DeviceManagementScreen>
       }
     } finally {
       if (mounted) setState(() => _revokingId = null);
+    }
+  }
+
+  Future<void> _confirmTransfer(DeviceInfo device) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Make ${device.deviceLabel} the primary device?'),
+        content: const Text(
+          'The new device must already have joined this shop. Its shop data comes through normal sync; keep both devices online until it has downloaded everything. '
+          'This device will remain in the shop but will lose primary-device controls. On the new device, open My License and choose Move paid license to this device before you revoke this one.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Transfer primary'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _transferringId = device.id);
+    try {
+      final sync = ref.read(syncServiceProvider);
+      await sync.runSyncCycle();
+      final health = await sync.health();
+      if (health.pendingChanges > 0 || health.quarantined > 0) {
+        throw StateError(
+          'This device still has records waiting to upload. Finish syncing before transferring primary control.',
+        );
+      }
+      await ref
+          .read(platformOnboardingGatewayProvider)
+          .transferPrimaryDevice(
+            baseUrl: widget.credentials.baseUrl,
+            apiKey: widget.credentials.apiKey,
+            clientId: device.id,
+          );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Primary device transferred. Keep both devices online until sync finishes.',
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e is PaystackException ? e.message : '$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _transferringId = null);
     }
   }
 
@@ -131,7 +209,13 @@ class _DeviceManagementScreenState extends ConsumerState<DeviceManagementScreen>
           }
           if (snapshot.hasError) {
             final error = snapshot.error;
-            return Center(child: Text(error is PaystackException ? error.message : 'Failed to load: $error'));
+            return Center(
+              child: Text(
+                error is PaystackException
+                    ? error.message
+                    : 'Failed to load: $error',
+              ),
+            );
           }
           final devices = (snapshot.data ?? const <DeviceInfo>[])
               .where((device) => !device.isDisabled)
@@ -147,25 +231,45 @@ class _DeviceManagementScreenState extends ConsumerState<DeviceManagementScreen>
                   device.isDisabled
                       ? Icons.phonelink_erase
                       : device.isOnline
-                          ? Icons.smartphone
-                          : Icons.smartphone_outlined,
+                      ? Icons.smartphone
+                      : Icons.smartphone_outlined,
                   color: device.isDisabled
                       ? null
                       : device.isOnline
-                          ? Colors.green
-                          : null,
+                      ? Colors.green
+                      : null,
                 ),
-                title: Text(device.deviceLabel.isEmpty ? 'Unnamed device' : device.deviceLabel),
+                title: Text(
+                  device.deviceLabel.isEmpty
+                      ? 'Unnamed device'
+                      : device.deviceLabel,
+                ),
                 subtitle: Text(_statusLabel(device)),
                 trailing: device.isOwner
                     ? null
-                    : _revokingId == device.id
-                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : IconButton(
-                            icon: const Icon(Icons.block),
-                            tooltip: 'Revoke this device',
-                            onPressed: () => _confirmRevoke(device),
+                    : _revokingId == device.id || _transferringId == device.id
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : PopupMenuButton<String>(
+                        tooltip: 'Device actions',
+                        onSelected: (action) => action == 'transfer'
+                            ? _confirmTransfer(device)
+                            : _confirmRevoke(device),
+                        itemBuilder: (context) => [
+                          if (!kIsWeb && device.channel == 'native')
+                            const PopupMenuItem(
+                              value: 'transfer',
+                              child: Text('Make primary device'),
+                            ),
+                          const PopupMenuItem(
+                            value: 'revoke',
+                            child: Text('Revoke device'),
                           ),
+                        ],
+                      ),
               );
             },
           );

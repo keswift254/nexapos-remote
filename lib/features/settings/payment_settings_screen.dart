@@ -336,7 +336,11 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ..._choicesAbove(canChange: true),
+          PaymentChoicesSection(
+            canChange: true,
+            paystackPayouts: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
           Text('Tell us where your sales should be paid out.', style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 16),
           TextFormField(
@@ -407,18 +411,13 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
               ),
             ),
           ],
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
-
-  /// Paystack's switch and M-Pesa Daraja's (with its keys) above the Paystack payout details (2.1.16).
-  List<Widget> _choicesAbove({required bool canChange}) => [
-        PaymentChoicesSection(canChange: canChange),
-        const SizedBox(height: 24),
-        Text('Paystack payouts', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-      ];
 
   /// The main device with Paystack switched off and no Paystack payouts set up: only the choices (turning Paystack on
   /// brings the payout form back).
@@ -426,12 +425,13 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const PaymentChoicesSection(canChange: true),
-        const SizedBox(height: 24),
-        Text(
-          'Paystack is off, so it needs no payout details. Turn it on above to take card payments or Paystack M-Pesa prompts.',
-          key: const Key('paystack-off-note'),
-          style: Theme.of(context).textTheme.bodySmall,
+        PaymentChoicesSection(
+          canChange: true,
+          paystackPayouts: Text(
+            'Paystack is off, so it needs no payout details. Turn it on to take card payments or Paystack M-Pesa prompts.',
+            key: const Key('paystack-off-note'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
         const SizedBox(height: 12),
         Center(
@@ -466,7 +466,11 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        ..._choicesAbove(canChange: false),
+        PaymentChoicesSection(
+          canChange: false,
+          paystackPayouts: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
         const SizedBox(height: 8),
         Icon(Icons.lock_outline, color: Theme.of(context).colorScheme.outline, size: 48),
         const SizedBox(height: 12),
@@ -495,6 +499,9 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
             ),
           ),
         ],
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -503,7 +510,11 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        ..._choicesAbove(canChange: true),
+        PaymentChoicesSection(
+          canChange: true,
+          paystackPayouts: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
         const SizedBox(height: 8),
         const Icon(Icons.check_circle, color: Colors.green, size: 48),
         const SizedBox(height: 12),
@@ -544,6 +555,9 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
           child: TextButton(
             onPressed: _unregisterDevice,
             child: const Text('Unregister this device'),
+          ),
+        ),
+            ],
           ),
         ),
       ],

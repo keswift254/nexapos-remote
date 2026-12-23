@@ -167,7 +167,8 @@ void main() {
       expect(find.text('Discount'), findsNothing);
       expect(find.text('TOTAL'), findsOneWidget);
       expect(find.text('Paid: Cash'), findsOneWidget);
-      expect(find.text('For installation send WhatsApp: 0768415017'), findsOneWidget, reason: 'kept (owner)');
+      expect(find.text('Powered by NEXAPOS: WhatsApp 0768 415 017'), findsOneWidget);
+      expect(find.textContaining('For installation send WhatsApp'), findsNothing);
       expect(find.text('REFUND'), findsNothing);
       expect(find.byKey(const Key('receipt-refunded-total')), findsNothing);
     });

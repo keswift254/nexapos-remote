@@ -40,7 +40,11 @@ class PaystackVerifyResult {
   /// cancelled by user"); empty when it gave none. Never the envelope's general message ("Verification successful").
   final String reason;
 
-  const PaystackVerifyResult({required this.success, required this.message, required this.reference, this.status = '', this.reason = ''});
+  /// Safaricom's transaction code, when the shop server has received it.
+  /// This is separate from [reference], which identifies our sale.
+  final String? receipt;
+
+  const PaystackVerifyResult({required this.success, required this.message, required this.reference, this.status = '', this.reason = '', this.receipt});
 }
 
 /// Thin HTTP client for the operator's own payments-platform backend -
@@ -167,6 +171,9 @@ class PaystackGateway {
       reference: (data['reference'] as String? ?? reference).trim(),
       status: status,
       reason: success ? '' : (data['gateway_response'] is String ? (data['gateway_response'] as String).trim() : ''),
+      receipt: success && data['receipt'] is String && (data['receipt'] as String).trim().isNotEmpty
+          ? (data['receipt'] as String).trim()
+          : null,
     );
   }
 }

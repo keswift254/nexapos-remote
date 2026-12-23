@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -24,6 +25,7 @@ import '../../domain/entities/sale.dart';
 import '../../domain/entities/sale_item.dart';
 import '../../domain/services/refund_service.dart' show refundRoles;
 import '../../domain/services/session_service.dart';
+import '../../domain/services/paystack_payment_service.dart';
 
 part 'receipt_screen.g.dart';
 
@@ -261,9 +263,13 @@ Future<ReceiptData> receiptData(Ref ref, String saleId) async {
     refunded = Money(refunds.fold<int>(0, (sum, r) => sum - r.total.cents));
   }
   String? reference;
-  if (!sale.isRefund && sale.paymentMethod == 'mpesa_manual') {
+  if (!sale.isRefund && (sale.paymentMethod == 'mpesa_manual' || sale.paymentMethod == 'paystack')) {
     final note = (await ref.watch(paymentRecordRepositoryProvider).forSale(saleId))?.referenceNote?.trim();
-    if (note != null && note.isNotEmpty) reference = note;
+    if (sale.paymentMethod == 'mpesa_manual') {
+      if (note != null && note.isNotEmpty) reference = note;
+    } else {
+      reference = darajaReceiptCode(note);
+    }
   }
   return ReceiptData(
     sale: sale,
@@ -274,6 +280,15 @@ Future<ReceiptData> receiptData(Ref ref, String saleId) async {
     refundedTotal: refunded,
     mpesaReference: reference,
   );
+}
+
+/// A paid gateway record may hold our sale reference or Safaricom's code.
+/// Only the marked code belongs on the customer's receipt.
+String? darajaReceiptCode(String? note) {
+  const marker = 'daraja-receipt:';
+  if (note == null || !note.startsWith(marker)) return null;
+  final code = note.substring(marker.length);
+  return code.isEmpty ? null : code;
 }
 
 class ReceiptScreen extends ConsumerStatefulWidget {
@@ -288,6 +303,25 @@ class ReceiptScreen extends ConsumerStatefulWidget {
 
 class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
   bool _thermalPrinting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_recoverDarajaReceipt());
+    });
+  }
+
+  Future<void> _recoverDarajaReceipt() async {
+    try {
+      final data = await ref.read(receiptDataProvider(widget.saleId).future);
+      if (!mounted || !data.sale.isPaid || data.sale.paymentMethod != 'paystack' || data.mpesaReference != null) return;
+      final changed = await ref.read(paystackPaymentServiceProvider).recoverDarajaReceipt(data.sale);
+      if (changed && mounted) ref.invalidate(receiptDataProvider(widget.saleId));
+    } catch (_) {
+      // A receipt must remain available offline even when its code cannot be fetched.
+    }
+  }
 
   /// The Chemist features tick box (owner, 2026-12-11): null until changed, which means ticked.
   bool? _quickRecovery;
@@ -386,7 +420,9 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (data.settings.chemistFeatures)
-                    CheckboxListTile(
+                    Center(child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 380),
+                      child: CheckboxListTile(
                       key: const Key('receipt-quick-recovery'),
                       dense: true,
                       contentPadding: EdgeInsets.zero,
@@ -396,6 +432,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                       title: const Text('We wish you a quick recovery'),
                       subtitle: const Text('Untick to print "Thank you for shopping with us!" instead'),
                     ),
+                    )),
                   if (_canRefund(data))
                     Align(
                       alignment: Alignment.centerRight,
@@ -615,8 +652,6 @@ class _ReceiptBody extends StatelessWidget {
             key: const Key('receipt-closing'),
             textAlign: TextAlign.center,
           ),
-          const Text(supportFooter, textAlign: TextAlign.center),
-          // straight under the WhatsApp line (owner, 2026-12-11; it was under the barcode from 2026-12-07)
           const Text(
             poweredByLine,
             key: Key('receipt-powered-by'),

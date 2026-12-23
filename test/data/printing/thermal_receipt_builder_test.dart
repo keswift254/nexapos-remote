@@ -110,7 +110,8 @@ void main() {
           expect(decoded, contains('A4'));
           expect(decoded, contains('Paid: Cash'));
           expect(decoded, contains('Thank you for shopping with us'));
-          expect(decoded, contains('For installation send WhatsApp: 0768415017'));
+          expect(decoded, contains('Powered by NEXAPOS: WhatsApp 0768 415 017'));
+          expect(decoded, isNot(contains('For installation send WhatsApp')));
           expect(
             bytes.where((value) => value == 0x1d).length,
             greaterThanOrEqualTo(4),
@@ -119,7 +120,7 @@ void main() {
       );
     }
 
-    test('2.1.5: the P.O. Box, Tel, email and payment details; 2.1.8: Powered by straight under the WhatsApp line',
+    test('the P.O. Box, Tel, email and payment details; one NexaPOS contact line',
         () async {
       final data = buildData(paperWidthMm: 58);
       final receipt = ReceiptData(
@@ -150,11 +151,8 @@ void main() {
       expect(decoded, contains('Tel: 0700000000'));
       expect(decoded, contains('Email: shop@example.com'));
       expect(decoded, matches(RegExp('Paybill: 522522 +Acc: 1234567')));
-      final poweredBy = decoded.indexOf('Powered by NEXAPOS');
-      final whatsApp = decoded.indexOf('For installation send WhatsApp');
-      expect(poweredBy, greaterThan(whatsApp), reason: 'under the WhatsApp line');
-      expect(decoded.substring(whatsApp, poweredBy), isNot(contains('Thank you')),
-          reason: 'the shop\'s own footer comes after it, not in between (2.1.8, owner 2026-12-11)');
+      expect(decoded, contains('Powered by NEXAPOS: WhatsApp 0768 415 017'));
+      expect(decoded, isNot(contains('For installation send WhatsApp')));
       expect(decoded.trimRight(), endsWith('Thank you for shopping with us'),
           reason: 'the shop footer is the last line - the barcode follows it');
       expect(decoded.indexOf('Powered by NEXAPOS'), decoded.lastIndexOf('Powered by NEXAPOS'), reason: 'once');

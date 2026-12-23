@@ -146,6 +146,7 @@ class DeviceInfo {
   final int id;
   final String deviceLabel;
   final bool isOwner;
+  final String channel;
   final String status;
   // Null only for a device that registered but has never made a second
   // authenticated call yet (the one that actually stamps last_seen_at
@@ -156,6 +157,7 @@ class DeviceInfo {
     required this.id,
     required this.deviceLabel,
     required this.isOwner,
+    required this.channel,
     required this.status,
     required this.lastSeenAt,
   });
@@ -528,6 +530,7 @@ class PlatformOnboardingGateway {
                 device['is_owner'] == true ||
                 device['is_owner'] == 1 ||
                 device['is_owner'] == '1',
+            channel: (device['channel'] as String? ?? '').trim(),
             status: (device['status'] as String? ?? '').trim(),
             // MySQL's TIMESTAMP comes back as a naive "YYYY-MM-DD
             // HH:MM:SS" string with no zone suffix - it's UTC (the
@@ -565,6 +568,29 @@ class PlatformOnboardingGateway {
     if (response['success'] != true) {
       throw PaystackException(
         platformResponseMessage(response, 'Could not revoke that device.'),
+      );
+    }
+  }
+
+  Future<void> transferPrimaryDevice({
+    required String baseUrl,
+    required String apiKey,
+    required int clientId,
+  }) async {
+    final response = await platformRequest(
+      _client,
+      'POST',
+      'transfer_primary_device',
+      baseUrl,
+      apiKey: apiKey,
+      body: {'client_id': clientId},
+    );
+    if (response['success'] != true) {
+      throw PaystackException(
+        platformResponseMessage(
+          response,
+          'Could not transfer the primary device.',
+        ),
       );
     }
   }

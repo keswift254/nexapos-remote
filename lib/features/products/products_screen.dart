@@ -2,10 +2,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/is_web.dart';
 import '../../core/result.dart';
+import '../../core/providers.dart';
 import '../../data/import/xlsx_catalog_reader.dart';
+import '../../data/export/inventory_xlsx.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/product.dart';
 import '../../domain/services/catalog_import_service.dart';
@@ -13,6 +16,7 @@ import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/category_service.dart';
 import '../../domain/services/product_service.dart';
 import '../../domain/services/session_service.dart';
+import '../../domain/services/stock_purchase_date.dart';
 import 'product_form_sheet.dart';
 import 'shelf_expiry.dart';
 import 'stock_level.dart';
@@ -33,7 +37,7 @@ Future<List<Category>> productFormCategories(Ref ref) {
 }
 
 /// Port of PHP's Inventory page: product list, search, add/edit, and
-/// (via the trailing icon) the Adjust Stock action - all routed through
+/// the Adjust Stock action - all routed through
 /// ProductService/StockService so the stock_qty invariant holds.
 class ProductsScreen extends ConsumerStatefulWidget {
   final bool lowStockOnly;
@@ -185,6 +189,41 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     );
   }
 
+  Future<void> _exportInventory(BuildContext context) async {
+    try {
+      final products = await ref.read(productServiceProvider).getAll();
+      final categories = await ref.read(categoryServiceProvider).getAll();
+      final purchases = await ref
+          .read(appDatabaseProvider)
+          .stockMovementsDao
+          .allPurchases();
+      final bytes = buildInventoryXlsx(
+        products,
+        categories,
+        purchases: purchases,
+      );
+      final saved = await FilePicker.saveFile(
+        fileName:
+            'NexaPOS-Inventory-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.xlsx',
+        bytes: bytes,
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        dialogTitle: 'Export all inventory products',
+      );
+      if (!context.mounted || saved == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Exported ${products.length} products to Excel.'),
+        ),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not export inventory: $error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final productsAsync = ref.watch(allProductsProvider);
@@ -212,6 +251,11 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
             icon: const Icon(Icons.upload_file),
             tooltip: 'Import from Excel',
             onPressed: () => _importCatalog(context),
+          ),
+          IconButton(
+            icon: const Icon(Icons.download_outlined),
+            tooltip: 'Export all inventory to Excel',
+            onPressed: () => _exportInventory(context),
           ),
         ],
         bottom: PreferredSize(
@@ -245,7 +289,9 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
           );
           final categoryNames = {for (final c in categories) c.id: c.name};
           // Chemist features: the batch that sells next, beside the price (owner, 2026-12-19)
-          final shelfExpiry = ref.watch(shelfExpiryProvider).value ?? const <String, ShelfExpiry>{};
+          final shelfExpiry =
+              ref.watch(shelfExpiryProvider).value ??
+              const <String, ShelfExpiry>{};
           final today = shelfToday(ref);
           final soonLimit = shelfSoonLimit(ref);
           final scoped = widget.lowStockOnly
@@ -286,60 +332,168 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                         ? ''
                         : [
                             if (product.prescriptionOnly) 'Prescription only',
-                            for (final pack in product.packs) '${pack.label} ${pack.retailPrice.format()}',
+                            for (final pack in product.packs)
+                              '${pack.label} ${pack.retailPrice.format()}',
                           ].map((note) => ' · $note').join();
                     final expiry = chemistOn ? shelfExpiry[product.id] : null;
-                    return ListTile(
-                      title: Text(product.name),
-                      subtitle: Text.rich(
-                        TextSpan(
-                          text: '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}',
-                          children: [
-                            if (expiry != null) ...[
-                              const TextSpan(text: ' · '),
-                              TextSpan(
-                                text: expiry.label(today: today, soonLimit: soonLimit),
-                                style: shelfExpiryStyle(context, expiry, today, soonLimit: soonLimit),
+                    final wideCard = MediaQuery.sizeOf(context).width >= 700;
+                    final actions = Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () =>
+                              _openStockAdjustment(context, product),
+                          child: const Text('Adjust stock'),
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: 'More product actions',
+                          icon: const Icon(Icons.more_vert),
+                          onSelected: (action) {
+                            if (action == 'edit') {
+                              _openForm(context, existing: product);
+                            } else if (action == 'delete') {
+                              _confirmDelete(product);
+                            }
+                          },
+                          itemBuilder: (menuContext) => [
+                            const PopupMenuItem(
+                              value: 'edit',
+                              child: Text('Edit'),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text(
+                                'Delete',
+                                style: TextStyle(
+                                  color: Theme.of(menuContext)
+                                      .colorScheme
+                                      .error,
+                                ),
                               ),
-                            ],
-                            TextSpan(text: chemistNote),
+                            ),
                           ],
                         ),
-                        key: Key('inventory-subtitle-${product.id}'),
+                      ],
+                    );
+                    return Card(
+                      margin: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: wideCard ? 2 : 4,
                       ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                '${product.stockQty} in stock',
-                                // green above the reorder level, red at or below it (owner, 2026-12-19)
-                                style: TextStyle(color: stockLevelColor(context, product), fontWeight: FontWeight.w600),
+                      child: InkWell(
+                        onTap: () => _openForm(context, existing: product),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Stack(
+                          children: [
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                16,
+                                wideCard ? 6 : 12,
+                                wideCard ? 205 : 8,
+                                wideCard ? 6 : 8,
                               ),
-                              if (!product.isActive)
-                                Text(
-                                  'Disabled',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                            ],
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.tune),
-                            tooltip: 'Adjust stock',
-                            onPressed: () =>
-                                _openStockAdjustment(context, product),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            tooltip: 'Delete',
-                            onPressed: () => _confirmDelete(product),
-                          ),
-                        ],
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    product.name,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text.rich(
+                                        TextSpan(
+                                          text:
+                                              '${categoryNames[product.categoryId] ?? 'Uncategorized'} · ${product.retailPrice.format()}',
+                                          children: [
+                                            if (expiry != null) ...[
+                                              const TextSpan(text: ' · '),
+                                              TextSpan(
+                                                text: expiry.label(
+                                                  today: today,
+                                                  soonLimit: soonLimit,
+                                                ),
+                                                style: shelfExpiryStyle(
+                                                  context,
+                                                  expiry,
+                                                  today,
+                                                  soonLimit: soonLimit,
+                                                ),
+                                              ),
+                                            ],
+                                            TextSpan(text: chemistNote),
+                                          ],
+                                        ),
+                                        key: Key(
+                                          'inventory-subtitle-${product.id}',
+                                        ),
+                                      ),
+                                      FutureBuilder(
+                                        future: ref
+                                            .read(appDatabaseProvider)
+                                            .stockMovementsDao
+                                            .latestPurchaseForProduct(
+                                              product.id,
+                                            ),
+                                        builder: (context, snapshot) {
+                                          final purchased =
+                                              stockPurchaseDateFromNote(
+                                                snapshot.data?.note,
+                                              );
+                                          final date = purchased == null
+                                              ? null
+                                              : DateTime.tryParse(purchased);
+                                          return date == null
+                                              ? const SizedBox.shrink()
+                                              : Text(
+                                                  'Last purchased: ${DateFormat('d MMM yyyy').format(date)}',
+                                                );
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        '${product.stockQty} in stock',
+                                        style: TextStyle(
+                                          color: stockLevelColor(
+                                            context,
+                                            product,
+                                          ),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      if (!product.isActive) ...[
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          'Disabled',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  if (!wideCard)
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: actions,
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (wideCard)
+                              Positioned(right: 8, bottom: 4, child: actions),
+                          ],
+                        ),
                       ),
-                      onTap: () => _openForm(context, existing: product),
                     );
                   },
                 ),

@@ -7,6 +7,7 @@ import '../../domain/entities/user.dart';
 import '../../domain/services/auth_service.dart';
 import '../../domain/services/license_service.dart';
 import '../../domain/services/password_rules.dart';
+import '../users/users_screen.dart' show primaryDeviceForUserChangesProvider;
 
 class SupportRecoveryDialog extends ConsumerStatefulWidget {
   final String initialPassword;
@@ -52,6 +53,23 @@ class _SupportRecoveryState extends ConsumerState<SupportRecoveryDialog> {
     try {
       final auth = ref.read(authServiceProvider);
       if (users == null) {
+        // Only the primary device's account changes reach the shop's other
+        // devices (the shop server refuses them from any other), so a reset
+        // done here on a joined till would hold on this till alone.
+        ref.invalidate(primaryDeviceForUserChangesProvider);
+        final bool primary;
+        try {
+          primary = await ref.read(primaryDeviceForUserChangesProvider.future);
+        } catch (_) {
+          throw StateError(
+            'Connect to the shop server first: a password reset has to reach every device in the shop.',
+          );
+        }
+        if (!primary) {
+          throw StateError(
+            "Reset passwords on the shop's primary device. A reset done on this device would not reach the shop's other devices.",
+          );
+        }
         await ref
             .read(licenseServiceProvider)
             .authorizeSupport(supportPassword.text);

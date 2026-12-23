@@ -144,6 +144,20 @@ void main() {
   Future<Product> stored(WidgetTester tester, String id) async => (await tester.runAsync(() => products.findById(id)))!;
 
   group('Settings > Chemist features', () {
+    testWidgets('saving an already enabled shop adds missing medicine categories', (tester) async {
+      await setUpShop(tester, chemistOn: true);
+      await show(tester, const ChemistSettingsScreen());
+      expect((await tester.runAsync(() => db.select(db.categories).get()))!
+          .map((category) => category.name), isNot(containsAll(commonMedicineCategories)));
+      await tester.ensureVisible(find.byKey(const Key('chemist-save')));
+      await tester.tap(find.byKey(const Key('chemist-save')));
+      await tester.pumpAndSettle();
+      final names = (await tester.runAsync(() => db.select(db.categories).get()))!
+          .map((category) => category.name)
+          .toList();
+      expect(names, containsAll(commonMedicineCategories));
+    });
+
     testWidgets('an administrator turns them on for the shop, with the warning days', (tester) async {
       await setUpShop(tester, chemistOn: false);
       await show(tester, const ChemistSettingsScreen());
@@ -451,13 +465,16 @@ void main() {
     await tester.enterText(find.byKey(const Key('adjust-batch')), 'BX-9');
     await tester.enterText(find.descendant(of: find.byKey(const Key('adjust-expiry')), matching: find.byType(TextField)),
         '06-2027');
-    await tester.tap(find.text('Apply adjustment'));
+    expect(find.byKey(const Key('purchase-date')), findsOneWidget);
+    await tester.tap(find.text('Record purchase'));
     await tester.pumpAndSettle();
     expect((await stored(tester, id)).stockQty, 24);
     final movement = (await tester.runAsync(
         () => (db.select(db.stockMovements)..where((m) => m.productId.equals(id))).getSingle()))!;
     expect(movement.batchNumber, 'BX-9');
     expect(movement.expiryDate, '2027-06-30');
+    expect(movement.movementType, 'purchase');
+    expect(movement.note, startsWith('Purchase date: '));
   });
   testWidgets('Adjust stock with no quantity changes only the expiry of what is in stock (owner, 2026-12-10)',
       (tester) async {

@@ -14,6 +14,7 @@ import 'package:nexapos_mobile/domain/entities/user.dart';
 import 'package:nexapos_mobile/domain/services/auth_service.dart';
 import 'package:nexapos_mobile/domain/services/license_service.dart';
 import 'package:nexapos_mobile/features/auth/support_recovery_dialog.dart';
+import 'package:nexapos_mobile/features/users/users_screen.dart' show primaryDeviceForUserChangesProvider;
 import '../support/fake_secure_storage.dart';
 
 void main() {
@@ -81,4 +82,49 @@ void main() {
     final result = await tester.runAsync(() => auth.login('cashier-one', 'new-password'));
     expect(result!.when(ok: (user) => user.role, failure: (_) => null), UserRole.manager);
   });
+
+  for (final (name, primaryCheck, words) in [
+    ('a joined till', () async => false, "Reset passwords on the shop's primary device."),
+    ('a till that cannot reach the shop server', () async => throw Exception('offline'), 'Connect to the shop server first'),
+  ]) {
+    testWidgets('support recovery is refused on $name, before the support password is used', (tester) async {
+      var asked = false;
+      final container = ProviderContainer(overrides: [
+        appDatabaseProvider.overrideWith((ref) {
+          final db = AppDatabase(NativeDatabase.memory());
+          ref.onDispose(db.close);
+          return db;
+        }),
+        licenseGatewayProvider.overrideWith((ref) => LicenseGateway(MockClient((request) async {
+          asked = true;
+          return http.Response(jsonEncode({'success': true}), 200);
+        }))),
+        primaryDeviceForUserChangesProvider.overrideWith((ref) => primaryCheck()),
+      ]);
+      addTearDown(container.dispose);
+      final auth = container.read(authServiceProvider);
+      await tester.runAsync(() async {
+        await container.read(secureStorageProvider).write(key: 'nexapos.license.activationToken', value: 'device-license');
+        await auth.createUser(name: 'Cashier One', username: 'cashier-one', password: 'old-password', role: UserRole.cashier);
+      });
+      await tester.pumpWidget(UncontrolledProviderScope(container: container,
+        child: const MaterialApp(home: Scaffold(body: SupportRecoveryDialog()))));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('support-code')), 'approved-password');
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Authorize recovery'));
+        for (var attempt = 0; attempt < 100; attempt++) {
+          await tester.pump();
+          if (find.textContaining(words).evaluate().isNotEmpty) break;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(find.textContaining(words), findsOneWidget);
+      expect(asked, isFalse, reason: 'the support password must not be spent on a till that cannot do the reset');
+      expect(find.byType(DropdownButtonFormField<User>), findsNothing);
+      final result = await tester.runAsync(() => auth.login('cashier-one', 'old-password'));
+      expect(result!.when(ok: (user) => user.username, failure: (_) => null), 'cashier-one');
+    });
+  }
 }

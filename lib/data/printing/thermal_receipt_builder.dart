@@ -190,8 +190,6 @@ List<ReceiptPrintLine> receiptPrintLines(ReceiptData data, ReceiptPrintLayout la
   }
   rule();
   text(data.closingLine, centered: true);
-  text(supportFooter, centered: true);
-  // straight under the WhatsApp line (owner, 2026-12-11; it was under the barcode from 2026-12-07)
   text(poweredByLine, centered: true);
   if ((data.settings.receiptFooter ?? '').isNotEmpty) text(data.settings.receiptFooter!, centered: true);
   return out;

@@ -8,6 +8,7 @@ import '../../domain/services/category_service.dart';
 import '../../domain/services/chemist_pricing.dart';
 import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/shop_sections.dart';
+import '../categories/categories_screen.dart' show allCategoriesProvider;
 
 /// Settings > Chemist features (administrators): one switch for the whole shop. On, every till of the shop gets expiry
 /// dates and batches on stock received (and the Expiring soon list), prescription-only medicines (checkout asks for the
@@ -52,6 +53,7 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
     setState(() => _saving = true);
     final added =
         await ref.read(categoryServiceProvider).addMissing(commonMedicineCategories, section: ShopSection.pharmacy);
+    ref.invalidate(allCategoriesProvider);
     if (!mounted) return;
     setState(() => _saving = false);
     ScaffoldMessenger.of(context)
@@ -74,7 +76,6 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
       _saving = true;
       _error = null;
     });
-    final wasOn = ref.read(chemistSettingsProvider).value?.enabled ?? false;
     final result = await saveChemistSettings(
       ref.read(businessSettingsServiceProvider),
       enabled: _enabled ?? false,
@@ -84,10 +85,11 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
       wholesaleFactor: parsePriceFactor(_wholesaleFactor.text),
     );
     if (!mounted) return;
-    // turned on now: the usual medicine categories, each only if the shop does not have it yet
-    final added = result.isOk && !wasOn && (_enabled ?? false)
+    // Include shops that enabled Chemist features before category seeding was added.
+    final added = result.isOk && (_enabled ?? false)
         ? await ref.read(categoryServiceProvider).addMissing(commonMedicineCategories, section: ShopSection.pharmacy)
         : 0;
+    if (added > 0) ref.invalidate(allCategoriesProvider);
     if (!mounted) return;
     result.when(
       ok: (_) {

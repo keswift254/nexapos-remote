@@ -19,7 +19,8 @@ import '../../domain/services/till_sale_service.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../licensing/free_trial.dart';
 import '../../domain/entities/category.dart';
-import '../products/products_screen.dart' show allProductsProvider, productFormCategoriesProvider;
+import '../products/products_screen.dart'
+    show allProductsProvider, productFormCategoriesProvider;
 import '../products/shelf_expiry.dart';
 import '../products/stock_level.dart';
 import 'add_item_actions.dart';
@@ -28,7 +29,8 @@ import 'cart_state.dart';
 import 'held_sales_notifier.dart';
 import 'held_sales_sheet.dart';
 import 'paystack_waiting_screen.dart';
-import '../../data/payments/payment_options_gateway.dart' show paymentOptionsProvider;
+import '../../data/payments/payment_options_gateway.dart'
+    show paymentOptionsProvider;
 import 'prescription_dialog.dart';
 import 'till_payments_panel.dart';
 
@@ -43,7 +45,11 @@ import 'till_payments_panel.dart';
 // 'mpesa_manual' is "Pochi/Buy Goods/Paybill" ("M-Pesa Till/Paybill" until 2.1.2): the customer paid the shop's own
 // Pochi la Biashara, Buy Goods till or paybill, the cashier picks their payment (passed on by the shop phone) and the code
 // is checked with the shop's server before the sale is saved (TillSaleService).
-const _paymentMethodLabels = {'cash': 'Cash', 'paystack': 'M-Pesa', 'mpesa_manual': 'Pochi/Buy Goods/Paybill'};
+const _paymentMethodLabels = {
+  'cash': 'Cash',
+  'paystack': 'M-Pesa',
+  'mpesa_manual': 'Pochi/Buy Goods/Paybill',
+};
 
 /// F8 goes round the payment methods in this order.
 const _paymentCycle = ['cash', 'paystack', 'mpesa_manual'];
@@ -116,8 +122,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   void initState() {
     super.initState();
     final cart = ref.read(cartProvider);
-    _discountController.text = cart.appliedDiscount.cents == 0 ? '' : cart.appliedDiscount.toMajorDouble.toStringAsFixed(2);
-    _cashReceivedController.text = cart.cashReceived.cents == 0 ? '' : cart.cashReceived.toMajorDouble.toStringAsFixed(2);
+    _discountController.text = cart.appliedDiscount.cents == 0
+        ? ''
+        : cart.appliedDiscount.toMajorDouble.toStringAsFixed(2);
+    _cashReceivedController.text = cart.cashReceived.cents == 0
+        ? ''
+        : cart.cashReceived.toMajorDouble.toStringAsFixed(2);
     _phoneController.text = cart.customerPhone;
     CartShortcuts.register(
       owner: this,
@@ -194,13 +204,19 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     if (state.isEmpty || userId == null) return;
     if (_isCashShortfall(state)) {
       if (state.paymentMethod == 'cash' && _restBy == 'till') {
-        _submitTill(ref.read(cartProvider.notifier), userId, cashReceived: state.cashReceived);
+        _submitTill(
+          ref.read(cartProvider.notifier),
+          userId,
+          cashReceived: state.cashReceived,
+        );
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('The cash received is less than the total. Enter enough cash, or take the rest by an M-Pesa prompt '
-              'to their phone or a payment to your Pochi/Buy Goods/Paybill.'),
+          content: Text(
+            'The cash received is less than the total. Enter enough cash, or take the rest by an M-Pesa prompt '
+            'to their phone or a payment to your Pochi/Buy Goods/Paybill.',
+          ),
         ),
       );
       return;
@@ -211,15 +227,23 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// A genuine, entered-but-insufficient cash amount - not simply "nothing typed in" (cents == 0), which is the
   /// existing "didn't bother recording it" case and completes as an ordinary cash sale.
   static bool _isCashShortfall(CartState state) {
-    final total = state.appliedDiscount > state.subtotal ? const Money.zero() : state.subtotal - state.appliedDiscount;
-    return state.paymentMethod == 'cash' && state.cashReceived.cents > 0 && state.cashReceived < total;
+    final total = state.appliedDiscount > state.subtotal
+        ? const Money.zero()
+        : state.subtotal - state.appliedDiscount;
+    return state.paymentMethod == 'cash' &&
+        state.cashReceived.cents > 0 &&
+        state.cashReceived < total;
   }
 
   /// The items shown on the items side: every item on sale, or (something typed in the search) those whose name has it.
   List<Product> _matchesFor(List<Product> products, String query) {
     final needle = query.trim().toLowerCase();
     return products
-        .where((p) => p.isActive && (needle.isEmpty || p.name.toLowerCase().contains(needle)))
+        .where(
+          (p) =>
+              p.isActive &&
+              (needle.isEmpty || p.name.toLowerCase().contains(needle)),
+        )
         .toList();
   }
 
@@ -255,14 +279,21 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// two text fields that were filled in once at start-up are brought in line with it. A
   /// value the cashier is typing already matches the cart, so their cursor is left alone.
   void _syncControllers(CartState next) {
-    final typedDiscount = Money.fromMajor(double.tryParse(_discountController.text.trim()) ?? 0);
+    final typedDiscount = Money.fromMajor(
+      double.tryParse(_discountController.text.trim()) ?? 0,
+    );
     if (typedDiscount != next.appliedDiscount) {
-      _discountController.text =
-          next.appliedDiscount.cents == 0 ? '' : next.appliedDiscount.toMajorDouble.toStringAsFixed(2);
+      _discountController.text = next.appliedDiscount.cents == 0
+          ? ''
+          : next.appliedDiscount.toMajorDouble.toStringAsFixed(2);
     }
-    final typedCash = Money.fromMajor(double.tryParse(_cashReceivedController.text.trim()) ?? 0);
+    final typedCash = Money.fromMajor(
+      double.tryParse(_cashReceivedController.text.trim()) ?? 0,
+    );
     if (typedCash != next.cashReceived) {
-      _cashReceivedController.text = next.cashReceived.cents == 0 ? '' : next.cashReceived.toMajorDouble.toStringAsFixed(2);
+      _cashReceivedController.text = next.cashReceived.cents == 0
+          ? ''
+          : next.cashReceived.toMajorDouble.toStringAsFixed(2);
     }
     if (_phoneController.text != next.customerPhone) {
       _phoneController.text = next.customerPhone;
@@ -275,7 +306,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   Future<void> _holdSale() async {
     final chosen = await showDialog<String>(
       context: context,
-      builder: (_) => _HoldSaleDialog(initialName: ref.read(cartProvider).customerName),
+      builder: (_) =>
+          _HoldSaleDialog(initialName: ref.read(cartProvider).customerName),
     );
     if (chosen == null || !mounted) return;
     final user = ref.read(sessionProvider);
@@ -292,7 +324,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       _restBy = 'prompt';
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Sale held as "${held.label}". Find it under Held sales.')),
+      SnackBar(
+        content: Text(
+          'Sale held as "${held.label}". Find it under Held sales.',
+        ),
+      ),
     );
     _searchFocus.requestFocus();
   }
@@ -301,9 +337,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     if (!await addProductToCart(context, ref, product) || !mounted) return;
     _searchController.clear();
     setState(() => _query = '');
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Added "${product.name}".'), duration: const Duration(seconds: 1)),
-    );
   }
 
   /// [product] is already in the cart: one more goes on its line (owner, 2026-12-19: "clicking it again will increase the
@@ -315,13 +348,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final items = ref.read(cartProvider).items;
     final index = items.indexWhere((item) => item.productId == product.id);
     if (index >= 0) {
-      ref.read(cartProvider.notifier).updateQuantity(index, items[index].quantity + 1);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Added one more "${product.name}" (${items[index].quantity + 1} on that line).'),
-          duration: const Duration(seconds: 1),
-        ),
-      );
+      ref
+          .read(cartProvider.notifier)
+          .updateQuantity(index, items[index].quantity + 1);
     }
     setState(() {
       _query = '';
@@ -341,7 +370,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       }
       final line = lineId == null ? null : _lineKeys[lineId]?.currentContext;
       if (line == null || !mounted) return;
-      await Scrollable.ensureVisible(line, duration: const Duration(milliseconds: 250), alignment: 0.3);
+      await Scrollable.ensureVisible(
+        line,
+        duration: const Duration(milliseconds: 250),
+        alignment: 0.3,
+      );
       if (mounted) _linePlusFocus[lineId]?.requestFocus();
     });
   }
@@ -358,9 +391,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     OutlineInputBorder border(double width) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: scheme.primary, width: width),
-        );
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: scheme.primary, width: width),
+    );
     final inCart = <String, int>{};
     for (final item in cartState.items) {
       final id = item.productId;
@@ -376,7 +409,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       list = productsAsync.hasError
           ? const Padding(
               padding: EdgeInsets.all(16),
-              child: Text('The items could not be loaded. Close this screen and open it again.'),
+              child: Text(
+                'The items could not be loaded. Close this screen and open it again.',
+              ),
             )
           : const Center(child: CircularProgressIndicator());
     } else if (shown.isEmpty) {
@@ -401,11 +436,21 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               key: Key('cart-search-result-${product.id}'),
               dense: true,
               title: Text(product.name),
-              subtitle: details.line(context, product.priceFor(cartState.saleType).format(), product.id, product.categoryId,
-                  key: Key('cart-search-details-${product.id}')),
-              trailing: _SearchPlace(product: product, inCart: inCart[product.id]),
+              subtitle: details.line(
+                context,
+                product.priceFor(cartState.saleType).format(),
+                product.id,
+                product.categoryId,
+                key: Key('cart-search-details-${product.id}'),
+              ),
+              trailing: _SearchPlace(
+                product: product,
+                inCart: inCart[product.id],
+              ),
               // a medicine sold in packs always asks how it is sold this time (Chemist features)
-              onTap: () => inCart.containsKey(product.id) && !(asksForPack && product.packs.isNotEmpty)
+              onTap: () =>
+                  inCart.containsKey(product.id) &&
+                      !(asksForPack && product.packs.isNotEmpty)
                   ? _showInCart(product)
                   : _addFromSearch(cart, product),
             ),
@@ -436,7 +481,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       hintText: 'Search by name, or scan a barcode...',
                       prefixIcon: Icon(Icons.search, color: scheme.primary),
                       filled: true,
-                      fillColor: scheme.primaryContainer.withValues(alpha: 0.35),
+                      fillColor: scheme.primaryContainer.withValues(
+                        alpha: 0.35,
+                      ),
                       border: border(2),
                       enabledBorder: border(2),
                       focusedBorder: border(3),
@@ -487,9 +534,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           Icon(Icons.shopping_cart_outlined, color: theme.colorScheme.primary),
           const SizedBox(width: 8),
           Text(
-            count == 0 ? 'Cart' : 'Cart · $count ${count == 1 ? 'item' : 'items'}',
+            count == 0
+                ? 'Cart'
+                : 'Cart · $count ${count == 1 ? 'item' : 'items'}',
             key: const Key('sale-cart-header'),
-            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),
@@ -539,7 +590,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
     // (checkout reads the switch again itself, and refuses a prescription-only medicine sold without one)
     if (!chemistOn || !mounted) return mounted ? (prescription: null) : null;
-    final medicine = await ref.read(checkoutServiceProvider).prescriptionOnlyIn(items);
+    final medicine = await ref
+        .read(checkoutServiceProvider)
+        .prescriptionOnlyIn(items);
     if (medicine == null) return (prescription: null);
     if (!mounted) return null;
     _askingPrescription = true;
@@ -548,7 +601,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       given = await showPrescriptionDialog(
         context,
         medicineName: medicine,
-        initial: listEquals(_lastPrescriptionCart, items) ? _lastPrescription : null,
+        initial: listEquals(_lastPrescriptionCart, items)
+            ? _lastPrescription
+            : null,
       );
     } finally {
       _askingPrescription = false;
@@ -568,7 +623,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   }) async {
     if (paymentMethod != 'cash' && _refusedByFreeTrial()) return;
     if (!mounted) return;
-    if (paymentMethod == 'paystack' && !usePaymentPage && !looksLikeMpesaNumber(ref.read(cartProvider).customerPhone)) {
+    if (paymentMethod == 'paystack' &&
+        !usePaymentPage &&
+        !looksLikeMpesaNumber(ref.read(cartProvider).customerPhone)) {
       _showError('Enter the customer\'s M-Pesa number, like 0712 345 678.');
       return;
     }
@@ -708,17 +765,19 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
     setState(() => _submitting = true);
     final state = ref.read(cartProvider);
-    final outcome = await ref.read(tillSaleServiceProvider).complete(
-      cart: state.items,
-      discount: state.appliedDiscount,
-      saleType: state.saleType,
-      userId: userId,
-      typedCode: _tillCodeController.text,
-      acceptAmount: acceptAmount,
-      cashReceived: cashReceived,
-      knownAmounts: _tillPanelKey.currentState?.amounts ?? const {},
-      prescription: rx,
-    );
+    final outcome = await ref
+        .read(tillSaleServiceProvider)
+        .complete(
+          cart: state.items,
+          discount: state.appliedDiscount,
+          saleType: state.saleType,
+          userId: userId,
+          typedCode: _tillCodeController.text,
+          acceptAmount: acceptAmount,
+          cashReceived: cashReceived,
+          knownAmounts: _tillPanelKey.currentState?.amounts ?? const {},
+          prescription: rx,
+        );
     if (!mounted) return;
     setState(() => _submitting = false);
     switch (outcome) {
@@ -731,29 +790,45 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         context.go('/');
         context.push('/receipt/${outcome.sale.id}');
         if (outcome.change.cents > 0) {
-          messenger.showSnackBar(SnackBar(
-            duration: const Duration(seconds: 10),
-            content: Text('The customer paid ${outcome.paid!.format()}. Give back ${outcome.change.format()} in cash.'),
-          ));
+          messenger.showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 10),
+              content: Text(
+                'The customer paid ${outcome.paid!.format()}. Give back ${outcome.change.format()} in cash.',
+              ),
+            ),
+          );
         }
       case TillSaleNeedsConfirmation():
         final paid = outcome.paid;
-        final paidWords = outcome.payments > 1 ? 'The customer\'s ${outcome.payments} payments add up to' : 'The customer paid';
+        final paidWords = outcome.payments > 1
+            ? 'The customer\'s ${outcome.payments} payments add up to'
+            : 'The customer paid';
         final goAhead = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: Text(paid == null ? 'Amount not read' : 'The customer paid more'),
-            content: Text(paid == null
-                ? 'The amount in this M-Pesa message could not be read. Check the message on the shop phone. '
-                    'Did the customer pay at least ${outcome.total.format()}${outcome.split ? ' (what the cash did not cover)' : ''}?'
-                : outcome.split
-                    ? '$paidWords ${paid.format()} towards the ${outcome.total.format()} still owed. '
+            title: Text(
+              paid == null ? 'Amount not read' : 'The customer paid more',
+            ),
+            content: Text(
+              paid == null
+                  ? 'The amount in this M-Pesa message could not be read. Check the message on the shop phone. '
+                        'Did the customer pay at least ${outcome.total.format()}${outcome.split ? ' (what the cash did not cover)' : ''}?'
+                  : outcome.split
+                  ? '$paidWords ${paid.format()} towards the ${outcome.total.format()} still owed. '
                         'Give back ${(paid - outcome.total).format()} in cash and complete the sale?'
-                    : '$paidWords ${paid.format()} for a sale of ${outcome.total.format()}. '
-                        'Give back ${(paid - outcome.total).format()} in cash and complete the sale?'),
+                  : '$paidWords ${paid.format()} for a sale of ${outcome.total.format()}. '
+                        'Give back ${(paid - outcome.total).format()} in cash and complete the sale?',
+            ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Complete the sale')),
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Complete the sale'),
+              ),
             ],
           ),
         );
@@ -780,7 +855,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<CartState>(cartProvider, (previous, next) => _syncControllers(next));
+    ref.listen<CartState>(
+      cartProvider,
+      (previous, next) => _syncControllers(next),
+    );
     final cartState = ref.watch(cartProvider);
     final cart = ref.read(cartProvider.notifier);
     final userId = ref.watch(sessionProvider)?.id;
@@ -794,7 +872,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final cashOnly = ref.watch(freeTrialLimitsProvider).value ?? false;
     // Settings > Payment Settings (2.1.16): with Paystack off the card payment page is not offered (the M-Pesa prompt goes
     // the way the shop chose - its server decides). Asked only once M-Pesa is chosen; unknown (offline): offered.
-    final paymentPageOn = cartState.paymentMethod != 'paystack' ||
+    final paymentPageOn =
+        cartState.paymentMethod != 'paystack' ||
         (ref.watch(paymentOptionsProvider).value?.paystackEnabled ?? true);
     if (cashOnly && cartState.paymentMethod != 'cash') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -807,12 +886,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final wide = MediaQuery.sizeOf(context).width >= splitSaleScreenWidth;
     // each cart line's category, expiry and stock (owner, 2026-12-19)
     final details = _LineDetails.of(context, ref);
-    final productById = {for (final p in productsAsync.value ?? const <Product>[]) p.id: p};
+    final productById = {
+      for (final p in productsAsync.value ?? const <Product>[]) p.id: p,
+    };
     Widget lineDetails(int i) {
       final item = cartState.items[i];
-      final product = item.productId == null ? null : productById[item.productId];
-      return details.line(context, '${item.unitPrice.format()} each', item.productId, product?.categoryId,
-          stockOf: product, key: Key('cart-line-details-${item.lineId}'));
+      final product = item.productId == null
+          ? null
+          : productById[item.productId];
+      return details.line(
+        context,
+        '${item.unitPrice.format()} each',
+        item.productId,
+        product?.categoryId,
+        stockOf: product,
+        key: Key('cart-line-details-${item.lineId}'),
+      );
     }
 
     final cartList = ListView(
@@ -831,7 +920,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               child: TextButton.icon(
                 onPressed: () => showHeldSalesSheet(context),
                 icon: const Icon(Icons.pause_circle_outline),
-                label: Text('$heldCount held ${heldCount == 1 ? 'sale is' : 'sales are'} waiting'),
+                label: Text(
+                  '$heldCount held ${heldCount == 1 ? 'sale is' : 'sales are'} waiting',
+                ),
               ),
             ),
           ),
@@ -839,14 +930,24 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           Card(
             key: cartState.items[i].productId == null
                 ? null
-                : _lineKeys.putIfAbsent(cartState.items[i].lineId, GlobalKey.new),
-            color: cartState.items[i].productId != null && cartState.items[i].productId == _shownProductId
+                : _lineKeys.putIfAbsent(
+                    cartState.items[i].lineId,
+                    GlobalKey.new,
+                  ),
+            color:
+                cartState.items[i].productId != null &&
+                    cartState.items[i].productId == _shownProductId
                 ? Theme.of(context).colorScheme.primaryContainer
                 : null,
-            shape: cartState.items[i].productId != null && cartState.items[i].productId == _shownProductId
+            shape:
+                cartState.items[i].productId != null &&
+                    cartState.items[i].productId == _shownProductId
                 ? RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: Theme.of(context).colorScheme.primary, width: 2),
+                    side: BorderSide(
+                      color: Theme.of(context).colorScheme.primary,
+                      width: 2,
+                    ),
                   )
                 : null,
             child: ListTile(
@@ -858,10 +959,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       children: [
                         lineDetails(i),
                         _LinePriceType(
-                          key: Key('cart-line-type-${cartState.items[i].lineId}'),
-                          wholesale: cartState.items[i].wholesaleIn(cartState.saleType),
-                          onPressed: () =>
-                              cart.setLineWholesale(i, !cartState.items[i].wholesaleIn(cartState.saleType)),
+                          key: Key(
+                            'cart-line-type-${cartState.items[i].lineId}',
+                          ),
+                          wholesale: cartState.items[i].wholesaleIn(
+                            cartState.saleType,
+                          ),
+                          onPressed: () => cart.setLineWholesale(
+                            i,
+                            !cartState.items[i].wholesaleIn(cartState.saleType),
+                          ),
                         ),
                       ],
                     )
@@ -878,27 +985,27 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   IconButton(
                     key: cartState.items[i].productId == null
                         ? null
-                        : Key(cartState.items[i].packName == null
-                            ? 'cart-line-plus-${cartState.items[i].productId}'
-                            : 'cart-line-plus-${cartState.items[i].productId}-${cartState.items[i].packName}'),
+                        : Key(
+                            cartState.items[i].packName == null
+                                ? 'cart-line-plus-${cartState.items[i].productId}'
+                                : 'cart-line-plus-${cartState.items[i].productId}-${cartState.items[i].packName}',
+                          ),
                     focusNode: cartState.items[i].productId == null
                         ? null
-                        : _linePlusFocus.putIfAbsent(cartState.items[i].lineId, FocusNode.new),
+                        : _linePlusFocus.putIfAbsent(
+                            cartState.items[i].lineId,
+                            FocusNode.new,
+                          ),
                     tooltip: 'One more',
                     icon: const Icon(Icons.add_circle_outline),
-                    onPressed: () => cart.updateQuantity(
-                      i,
-                      cartState.items[i].quantity + 1,
-                    ),
+                    onPressed: () =>
+                        cart.updateQuantity(i, cartState.items[i].quantity + 1),
                   ),
                   IconButton(
                     icon: const Icon(Icons.delete_outline),
                     tooltip: 'Remove from sale',
-                    onPressed: () => _confirmRemove(
-                      cart,
-                      i,
-                      cartState.items[i].displayName,
-                    ),
+                    onPressed: () =>
+                        _confirmRemove(cart, i, cartState.items[i].displayName),
                   ),
                 ],
               ),
@@ -951,7 +1058,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                         ),
                       )
                     : Tooltip(
-                        message: 'Switch the payment method (${CartShortcuts.switchPaymentHint})',
+                        message:
+                            'Switch the payment method (${CartShortcuts.switchPaymentHint})',
                         child: entry.key == 'paystack'
                             ? _MpesaChip(
                                 label: entry.value,
@@ -987,16 +1095,24 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             keyboardType: TextInputType.phone,
             onChanged: cart.setCustomerPhone,
           ),
-          if (paymentPageOn) Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const Key('use-payment-page'),
-              onPressed: (_submitting || cartState.isEmpty || userId == null)
-                  ? null
-                  : () => _submit(cart, 'paystack', userId, usePaymentPage: true),
-              child: const Text('Customer pays by card instead? Open the payment page'),
+          if (paymentPageOn)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const Key('use-payment-page'),
+                onPressed: (_submitting || cartState.isEmpty || userId == null)
+                    ? null
+                    : () => _submit(
+                        cart,
+                        'paystack',
+                        userId,
+                        usePaymentPage: true,
+                      ),
+                child: const Text(
+                  'Customer pays by card instead? Open the payment page',
+                ),
+              ),
             ),
-          ),
         ],
         const SizedBox(height: 16),
         Row(
@@ -1006,9 +1122,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 key: const Key('cart-discount'),
                 controller: _discountController,
                 decoration: InputDecoration(
-                  labelText: cartState.discountPercent > 0 ? 'Discount (${cartState.discountPercent}%)' : 'Discount',
+                  labelText: cartState.discountPercent > 0
+                      ? 'Discount (${cartState.discountPercent}%)'
+                      : 'Discount',
                 ),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 // typing an amount is the manual discount (it ends a percent discount)
                 onChanged: (value) => cart.setDiscount(
                   Money.fromMajor(double.tryParse(value.trim()) ?? 0),
@@ -1023,7 +1143,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 key: const Key('cart-discount-10'),
                 label: const Text('10% off'),
                 selected: cartState.discountPercent == quickDiscountPercent,
-                onSelected: (on) => cart.setDiscountPercent(on ? quickDiscountPercent : 0),
+                onSelected: (on) =>
+                    cart.setDiscountPercent(on ? quickDiscountPercent : 0),
               ),
             ],
           ],
@@ -1087,7 +1208,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   key: const Key('rest-prompt'),
                   label: const Text('Prompt to their phone'),
                   selected: _restBy == 'prompt',
-                  onSelected: _submitting ? null : (_) => setState(() => _restBy = 'prompt'),
+                  onSelected: _submitting
+                      ? null
+                      : (_) => setState(() => _restBy = 'prompt'),
                 ),
                 ChoiceChip(
                   key: const Key('rest-till'),
@@ -1111,11 +1234,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 codeFocus: _tillCodeFocus,
                 total: total - cartState.cashReceived,
                 // the one new payment of exactly the rest completes the sale - never while the cash is still being typed
-                onAutoPay: (_submitting || userId == null || _cashFocus.hasFocus)
+                onAutoPay:
+                    (_submitting || userId == null || _cashFocus.hasFocus)
                     ? null
                     : (payment) {
                         _tillCodeController.text = payment.code;
-                        _submitTill(cart, userId, cashReceived: ref.read(cartProvider).cashReceived);
+                        _submitTill(
+                          cart,
+                          userId,
+                          cashReceived: ref.read(cartProvider).cashReceived,
+                        );
                       },
               )
             else ...[
@@ -1135,10 +1263,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 onPressed: _submitting || userId == null
                     ? null
                     : () => _submitSplitPaystack(
-                          cart,
-                          userId,
-                          cartState.cashReceived,
-                        ),
+                        cart,
+                        userId,
+                        cartState.cashReceived,
+                      ),
                 icon: const Icon(Icons.phone_android),
                 label: Text(
                   'Send M-Pesa prompt for ${(total - cartState.cashReceived).format()}',
@@ -1163,24 +1291,40 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Tooltip(
-                message: '${cartState.paymentMethod == 'paystack' ? 'Send the M-Pesa prompt' : 'Complete the sale'} (${CartShortcuts.completeHint})',
+                message:
+                    '${cartState.paymentMethod == 'paystack' ? 'Send the M-Pesa prompt' : 'Complete the sale'} (${CartShortcuts.completeHint})',
                 child: FilledButton(
-                // M-Pesa is in Safaricom's green, here as on its choice above
-                style: cartState.paymentMethod == 'paystack'
-                    ? FilledButton.styleFrom(backgroundColor: safaricomGreenDeep, foregroundColor: Colors.white)
-                    : null,
-                onPressed: (_submitting || cartState.isEmpty || userId == null || (cashShortfall && (_restBy != 'till' || cashOnly)))
-                    ? null
-                    : cashShortfall
-                        ? () => _submitTill(cart, userId, cashReceived: cartState.cashReceived)
-                        : () => _submit(cart, cartState.paymentMethod, userId),
-                child: _submitting
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(cartState.paymentMethod == 'paystack' ? 'Send M-Pesa prompt' : 'Complete Sale'),
+                  // M-Pesa is in Safaricom's green, here as on its choice above
+                  style: cartState.paymentMethod == 'paystack'
+                      ? FilledButton.styleFrom(
+                          backgroundColor: safaricomGreenDeep,
+                          foregroundColor: Colors.white,
+                        )
+                      : null,
+                  onPressed:
+                      (_submitting ||
+                          cartState.isEmpty ||
+                          userId == null ||
+                          (cashShortfall && (_restBy != 'till' || cashOnly)))
+                      ? null
+                      : cashShortfall
+                      ? () => _submitTill(
+                          cart,
+                          userId,
+                          cashReceived: cartState.cashReceived,
+                        )
+                      : () => _submit(cart, cartState.paymentMethod, userId),
+                  child: _submitting
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(
+                          cartState.paymentMethod == 'paystack'
+                              ? 'Send M-Pesa prompt'
+                              : 'Complete Sale',
+                        ),
                 ),
               ),
             ),
@@ -1202,10 +1346,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           const Divider(height: 1),
           Expanded(child: cartList),
           // side by side, the buttons are under the cart they complete; on a phone they are at the foot of the screen
-          if (wide) ...[
-            const Divider(height: 1),
-            checkoutBar,
-          ],
+          if (wide) ...[const Divider(height: 1), checkoutBar],
         ],
       ),
     );
@@ -1253,7 +1394,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
 /// The M-Pesa payment choice, in Safaricom's green: outlined in green until chosen, then filled green with white writing.
 class _MpesaChip extends StatelessWidget {
-  const _MpesaChip({required this.label, required this.selected, required this.onSelected});
+  const _MpesaChip({
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
 
   final String label;
   final bool selected;
@@ -1262,7 +1407,9 @@ class _MpesaChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // green writing on the screen's own background: the darker green on a light one, Safaricom's own on a dark one
-    final ink = Theme.of(context).brightness == Brightness.dark ? safaricomGreen : safaricomGreenDeep;
+    final ink = Theme.of(context).brightness == Brightness.dark
+        ? safaricomGreen
+        : safaricomGreenDeep;
     return ChoiceChip(
       key: const Key('payment-mpesa'),
       label: Text(label),
@@ -1270,8 +1417,14 @@ class _MpesaChip extends StatelessWidget {
       onSelected: (_) => onSelected(),
       selectedColor: safaricomGreenDeep,
       checkmarkColor: Colors.white,
-      side: BorderSide(color: selected ? safaricomGreenDeep : safaricomGreen, width: 1.5),
-      labelStyle: TextStyle(color: selected ? Colors.white : ink, fontWeight: FontWeight.w700),
+      side: BorderSide(
+        color: selected ? safaricomGreenDeep : safaricomGreen,
+        width: 1.5,
+      ),
+      labelStyle: TextStyle(
+        color: selected ? Colors.white : ink,
+        fontWeight: FontWeight.w700,
+      ),
     );
   }
 }
@@ -1282,7 +1435,11 @@ class _MpesaChip extends StatelessWidget {
 /// an M-Pesa prompt for the remainder, both surfaced right below this.
 /// A cart line's own price: Retail or Wholesale - tap to switch just this line (1.0.101: a sale can mix them).
 class _LinePriceType extends StatelessWidget {
-  const _LinePriceType({super.key, required this.wholesale, required this.onPressed});
+  const _LinePriceType({
+    super.key,
+    required this.wholesale,
+    required this.onPressed,
+  });
 
   final bool wholesale;
   final VoidCallback onPressed;
@@ -1291,7 +1448,9 @@ class _LinePriceType extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Tooltip(
-      message: wholesale ? 'Sell this line at the retail price' : 'Sell this line at the wholesale price',
+      message: wholesale
+          ? 'Sell this line at the retail price'
+          : 'Sell this line at the wholesale price',
       child: ActionChip(
         avatar: const Icon(Icons.swap_horiz, size: 16),
         label: Text(wholesale ? 'Wholesale' : 'Retail'),
@@ -1315,9 +1474,9 @@ class _ChangeDueRow extends StatelessWidget {
     final change = cashReceived - total;
     final short = change.isNegative;
     final style = Theme.of(context).textTheme.titleMedium?.copyWith(
-          fontWeight: FontWeight.bold,
-          color: short ? Theme.of(context).colorScheme.error : null,
-        );
+      fontWeight: FontWeight.bold,
+      color: short ? Theme.of(context).colorScheme.error : null,
+    );
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -1350,9 +1509,17 @@ class _SearchPlace extends StatelessWidget {
             key: Key('cart-search-in-cart-${product.id}'),
             margin: const EdgeInsets.only(right: 6),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)),
-            child: Text('In cart × $inCart',
-                style: label?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w600)),
+            decoration: BoxDecoration(
+              color: scheme.primary,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              'In cart × $inCart',
+              style: label?.copyWith(
+                color: scheme.onPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         Container(
           key: Key('cart-search-in-inventory-${product.id}'),
@@ -1363,7 +1530,10 @@ class _SearchPlace extends StatelessWidget {
           ),
           child: Text(
             stock > 0 ? '$stock in stock' : 'None in stock',
-            style: label?.copyWith(color: stockLevelColor(context, product), fontWeight: FontWeight.w700),
+            style: label?.copyWith(
+              color: stockLevelColor(context, product),
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ],
@@ -1377,11 +1547,18 @@ class _LineDetails {
   _LineDetails._(this.categoryNames, this.expiries, this.today, this.soonLimit);
 
   factory _LineDetails.of(BuildContext context, WidgetRef ref) {
-    final categories = ref.watch(productFormCategoriesProvider).value ?? const <Category>[];
+    final categories =
+        ref.watch(productFormCategoriesProvider).value ?? const <Category>[];
     final expiries = chemistFeaturesOn(ref)
-        ? (ref.watch(shelfExpiryProvider).value ?? const <String, ShelfExpiry>{})
+        ? (ref.watch(shelfExpiryProvider).value ??
+              const <String, ShelfExpiry>{})
         : const <String, ShelfExpiry>{};
-    return _LineDetails._({for (final c in categories) c.id: c.name}, expiries, shelfToday(ref), shelfSoonLimit(ref));
+    return _LineDetails._(
+      {for (final c in categories) c.id: c.name},
+      expiries,
+      shelfToday(ref),
+      shelfSoonLimit(ref),
+    );
   }
 
   final Map<String, String> categoryNames;
@@ -1392,8 +1569,14 @@ class _LineDetails {
   final String? soonLimit;
 
   /// [stockOf]: also the product's stock, green above its reorder level and red at or below it (on a cart line).
-  Widget line(BuildContext context, String price, String? productId, String? categoryId,
-      {Product? stockOf, Key? key}) {
+  Widget line(
+    BuildContext context,
+    String price,
+    String? productId,
+    String? categoryId, {
+    Product? stockOf,
+    Key? key,
+  }) {
     final category = categoryId == null ? null : categoryNames[categoryId];
     final expiry = productId == null ? null : expiries[productId];
     return Text.rich(
@@ -1405,14 +1588,24 @@ class _LineDetails {
             const TextSpan(text: ' · '),
             TextSpan(
               text: expiry.label(today: today, soonLimit: soonLimit),
-              style: shelfExpiryStyle(context, expiry, today, soonLimit: soonLimit),
+              style: shelfExpiryStyle(
+                context,
+                expiry,
+                today,
+                soonLimit: soonLimit,
+              ),
             ),
           ],
           if (stockOf != null) ...[
             const TextSpan(text: ' · '),
             TextSpan(
-              text: stockOf.stockQty > 0 ? '${stockOf.stockQty} in stock' : 'None in stock',
-              style: TextStyle(color: stockLevelColor(context, stockOf), fontWeight: FontWeight.w600),
+              text: stockOf.stockQty > 0
+                  ? '${stockOf.stockQty} in stock'
+                  : 'None in stock',
+              style: TextStyle(
+                color: stockLevelColor(context, stockOf),
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ],

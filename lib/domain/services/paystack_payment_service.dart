@@ -261,7 +261,7 @@ class PaystackPaymentService {
         // Only an M-Pesa prompt can be "over": on a payment page the customer simply is not done yet.
         return viaPrompt && _promptEndedStatuses.contains(verify.status) ? PaystackPollEnded(verify.reason) : const PaystackPollWaiting();
       }
-      final result = await _checkoutService.finalizePaystackSale(saleId);
+      final result = await _checkoutService.finalizePaystackSale(saleId, mpesaReceipt: verify.receipt);
       final PaystackPollOutcome outcome =
           result.when(ok: PaystackPollPaid.new, failure: (_) => const PaystackPollWaiting());
       return outcome;
@@ -269,6 +269,32 @@ class PaystackPaymentService {
       return const PaystackPollWaiting();
     } on PaystackException {
       return const PaystackPollWaiting();
+    }
+  }
+
+  /// A previously paid Daraja sale may have been finalized before its callback
+  /// supplied the M-Pesa code. Recheck it when its receipt is reopened, without
+  /// changing the sale's paid status or blocking the receipt from appearing.
+  Future<bool> recoverDarajaReceipt(Sale sale) async {
+    if (!sale.isPaid || sale.paymentMethod != 'paystack') return false;
+    final reference = await _checkoutService.paystackReferenceFor(sale.id);
+    if (reference == null || reference.startsWith('daraja-receipt:')) return false;
+    final credentials = await _credentials.load();
+    if (!credentials.isConfigured) return false;
+    try {
+      final verify = await _gateway.verify(
+        baseUrl: credentials.baseUrl,
+        apiKey: credentials.apiKey,
+        reference: reference,
+        expectedAmount: sale.gatewayPortion,
+        currency: credentials.currency,
+      );
+      if (!verify.success || verify.receipt == null) return false;
+      return await _checkoutService.saveVerifiedDarajaReceipt(sale.id, verify.receipt!);
+    } on PaystackOfflineException {
+      return false;
+    } on PaystackException {
+      return false;
     }
   }
 
