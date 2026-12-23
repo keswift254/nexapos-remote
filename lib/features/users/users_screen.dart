@@ -36,8 +36,9 @@ class UsersScreen extends ConsumerWidget {
   Future<bool> _canManageUsers(BuildContext context, WidgetRef ref) async {
     try {
       ref.invalidate(primaryDeviceForUserChangesProvider);
-      if (await ref.read(primaryDeviceForUserChangesProvider.future))
+      if (await ref.read(primaryDeviceForUserChangesProvider.future)) {
         return true;
+      }
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
