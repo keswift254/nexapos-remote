@@ -48,6 +48,25 @@ class InviteResult {
   const InviteResult({required this.code, required this.expiresAt});
 }
 
+/// The shop's owner dashboard code (2026-12-25): made on the primary device, never expires, links one dashboard once.
+class DashboardCode {
+  final String code;
+  final String madeAt;
+  const DashboardCode({required this.code, required this.madeAt});
+}
+
+/// Whether the shop has an unused owner dashboard code (the server keeps only a hash, so never the code itself).
+class DashboardCodeStatus {
+  final bool waiting;
+  final String madeAt;
+  final String lastUsedAt;
+  const DashboardCodeStatus({
+    required this.waiting,
+    required this.madeAt,
+    required this.lastUsedAt,
+  });
+}
+
 class SettlementResult {
   final String subaccountCode;
   final bool isVerified;
@@ -375,6 +394,55 @@ class PlatformOnboardingGateway {
     return InviteResult(
       code: (response['code'] as String? ?? '').trim(),
       expiresAt: (response['expires_at'] as String? ?? '').trim(),
+    );
+  }
+
+  /// Makes the shop's owner dashboard code (primary device only): typed on nexapos.cc/dashboard to link this shop.
+  /// It never expires and works once; making a new one cancels the unused one. Shown once: the server keeps a hash.
+  Future<DashboardCode> makeDashboardCode({
+    required String baseUrl,
+    required String apiKey,
+  }) async {
+    final response = await platformRequest(
+      _client,
+      'POST',
+      'dashboard_link_code',
+      baseUrl,
+      apiKey: apiKey,
+      body: const {},
+    );
+    if (response['success'] != true) {
+      throw PaystackException(
+        platformResponseMessage(response, 'Could not make the owner dashboard code.'),
+      );
+    }
+    return DashboardCode(
+      code: (response['code'] as String? ?? '').trim(),
+      madeAt: (response['made_at'] as String? ?? '').trim(),
+    );
+  }
+
+  /// Whether an unused owner dashboard code is waiting (so making a new one would cancel it).
+  Future<DashboardCodeStatus> dashboardCodeStatus({
+    required String baseUrl,
+    required String apiKey,
+  }) async {
+    final response = await platformRequest(
+      _client,
+      'GET',
+      'dashboard_link_code',
+      baseUrl,
+      apiKey: apiKey,
+    );
+    if (response['success'] != true) {
+      throw PaystackException(
+        platformResponseMessage(response, 'Could not check the owner dashboard code.'),
+      );
+    }
+    return DashboardCodeStatus(
+      waiting: response['waiting'] == true,
+      madeAt: (response['made_at'] as String? ?? '').trim(),
+      lastUsedAt: (response['last_used_at'] as String? ?? '').trim(),
     );
   }
 

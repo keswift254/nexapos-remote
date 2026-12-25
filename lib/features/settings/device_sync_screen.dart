@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -61,6 +62,8 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
 
   LanHostAdvertiser? _advertiser;
   InviteResult? _generatedInvite;
+  DashboardCode? _dashboardCode;
+  bool _makingDashboardCode = false;
   Timer? _countdownTimer;
   Duration? _timeRemaining;
   bool _generating = false;
@@ -431,6 +434,74 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
     } finally {
       if (mounted) setState(() => _generating = false);
     }
+  }
+
+  // --- Owner dashboard code (2026-12-25): made once, never expires, links one dashboard once ---
+
+  Future<void> _makeDashboardCode(PaystackCredentials credentials) async {
+    final gateway = ref.read(platformOnboardingGatewayProvider);
+    setState(() => _makingDashboardCode = true);
+    try {
+      // Asked first: a till that is not the main device hears so before any password, and an unused code is not
+      // cancelled without the owner saying so.
+      final status = await gateway.dashboardCodeStatus(
+        baseUrl: credentials.baseUrl,
+        apiKey: credentials.apiKey,
+      );
+      if (!mounted) return;
+      if (status.waiting) {
+        final made = _shortDate(status.madeAt);
+        final replace = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Make a new code?'),
+            content: Text(
+              'This shop already has an owner dashboard code that has not been used'
+              '${made.isEmpty ? '' : ' (made $made)'}. A new code cancels it: the old one will stop working.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Keep the old code'),
+              ),
+              FilledButton(
+                key: const Key('dashboard-code-replace'),
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Make a new code'),
+              ),
+            ],
+          ),
+        );
+        if (replace != true || !mounted) return;
+      }
+      final approval = await requestSensitiveApproval(
+        context,
+        action: 'Make owner dashboard code',
+      );
+      if (approval == null || !mounted) return;
+      await ref
+          .read(sensitiveActionProvider)
+          .consume(approval, 'Make owner dashboard code');
+      final code = await gateway.makeDashboardCode(
+        baseUrl: credentials.baseUrl,
+        apiKey: credentials.apiKey,
+      );
+      if (!mounted) return;
+      setState(() => _dashboardCode = code);
+    } catch (e) {
+      _showMessage(_onboardingError(e));
+    } finally {
+      if (mounted) setState(() => _makingDashboardCode = false);
+    }
+  }
+
+  /// "2026-12-25 10:15:21" (UTC, as the server sends it) as a local DD-MM-YYYY date; '' when unreadable.
+  static String _shortDate(String utc) {
+    final parsed = DateTime.tryParse('${utc.trim().replaceFirst(' ', 'T')}Z');
+    if (parsed == null) return '';
+    final local = parsed.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(local.day)}-${two(local.month)}-${local.year}';
   }
 
   void _startCountdown(String expiresAt) {
@@ -932,6 +1003,80 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
     );
   }
 
+  Widget _buildDashboardCodeCard(PaystackCredentials credentials) {
+    final code = _dashboardCode;
+    return Card(
+      key: const Key('dashboard-code-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Owner dashboard code',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'See this shop\'s sales from anywhere at nexapos.cc/dashboard. Make a code once and type it there '
+              'under Link a shop. The code never expires and works only once. Making a new code cancels one '
+              'that has not been used.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const Key('make-dashboard-code'),
+              onPressed: _makingDashboardCode
+                  ? null
+                  : () => _makeDashboardCode(credentials),
+              icon: const Icon(Icons.dashboard_outlined),
+              label: Text(code == null ? 'Make dashboard code' : 'Make a new code'),
+            ),
+            if (code != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  children: [
+                    SelectableText(
+                      code.code,
+                      key: const Key('dashboard-code-value'),
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 2,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Shown only now: copy it or write it down. It never expires and works once.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 4),
+                    TextButton.icon(
+                      key: const Key('dashboard-code-copy'),
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: code.code));
+                        if (mounted) _showMessage('Code copied.');
+                      },
+                      icon: const Icon(Icons.copy, size: 18),
+                      label: const Text('Copy code'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildConnectedView(PaystackCredentials credentials) {
     final invite = _generatedInvite;
     final remaining = _timeRemaining;
@@ -1055,6 +1200,8 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 16),
+        _buildDashboardCodeCard(credentials),
         const SizedBox(height: 16),
         Card(
           child: Padding(
