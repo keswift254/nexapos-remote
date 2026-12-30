@@ -165,14 +165,64 @@ void main() {
     expect(find.textContaining('The shop does not know this key'), findsOneWidget);
   });
 
-  testWidgets('Android says no: nothing is switched on, and the restricted-settings steps are shown', (tester) async {
+  // Owner, 2026-12-30 (Android 15): "App was denied access to SMS" - Android refuses at once for an app installed from
+  // a file. The steps come up right away, with a button to App info, and coming back with SMS allowed finishes it.
+  Future<void> backToTheApp(WidgetTester tester) async {
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Android says no: nothing is switched on, and the restricted-settings steps come up at once', (tester) async {
     forwarding.grantOnAsk = false;
     await pump(tester);
     await tester.enterText(find.byKey(const Key('sms-key-field')), _key);
     await tapTurnOn(tester);
     expect(forwarding.calls, isNot(contains('enable')));
+    expect(find.byKey(const Key('sms-denied-dialog')), findsOneWidget);
+    expect(find.textContaining('App was denied access to SMS'), findsWidgets);
+    expect(find.textContaining('Allow restricted settings'), findsWidgets);
+    await tester.tap(find.byKey(const Key('sms-denied-open-settings')));
+    await tester.pumpAndSettle();
+    expect(forwarding.calls, contains('openAppSettings'));
+    expect(find.byKey(const Key('sms-denied-dialog')), findsNothing);
+    expect(find.byKey(const Key('sms-permission-help')), findsOneWidget, reason: 'the steps stay on the page');
+  });
+
+  testWidgets('back from App info with SMS allowed: it switches on by itself', (tester) async {
+    forwarding.grantOnAsk = false;
+    await pump(tester);
+    await tester.enterText(find.byKey(const Key('sms-key-field')), _key);
+    await tapTurnOn(tester);
+    await tester.tap(find.byKey(const Key('sms-denied-open-settings')));
+    await tester.pumpAndSettle();
+    // In App info: Allow restricted settings, then Permissions > SMS > Allow.
+    forwarding.permission = true;
+    await backToTheApp(tester);
+    expect(forwarding.calls.where((c) => c == 'enable').length, 1);
+    expect(find.text('On: payment messages are passed on'), findsOneWidget);
+    expect(find.byKey(const Key('sms-permission-help')), findsNothing);
+  });
+
+  testWidgets('back from App info still not allowed: nothing is switched on, the steps stay', (tester) async {
+    forwarding.grantOnAsk = false;
+    await pump(tester);
+    await tester.enterText(find.byKey(const Key('sms-key-field')), _key);
+    await tapTurnOn(tester);
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+    expect(forwarding.calls, isNot(contains('openAppSettings')));
+    await backToTheApp(tester);
+    expect(forwarding.calls, isNot(contains('enable')));
     expect(find.byKey(const Key('sms-permission-help')), findsOneWidget);
-    expect(find.textContaining('Allow restricted settings'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('sms-open-settings')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sms-open-settings')));
@@ -283,6 +333,20 @@ void main() {
       expect(find.text('On: sending to the PC at 192.168.1.10:47825'), findsOneWidget);
       expect(find.textContaining('The PC answered: it takes this phone'), findsOneWidget);
       expect(forwarding.enabled, isFalse, reason: 'passing on to the shop server is a separate switch');
+    });
+
+    testWidgets("Android says no to the Wi-Fi way too: back from App info with SMS allowed, it switches on", (tester) async {
+      forwarding.grantOnAsk = false;
+      await pump(tester);
+      await tester.enterText(find.byKey(const Key('sms-wifi-link')), link);
+      await tapWifi(tester, 'sms-wifi-turn-on');
+      expect(find.byKey(const Key('sms-denied-dialog')), findsOneWidget);
+      expect(forwarding.calls, isNot(contains('enableWifi')));
+      await tester.tap(find.byKey(const Key('sms-denied-open-settings')));
+      await tester.pumpAndSettle();
+      forwarding.permission = true;
+      await backToTheApp(tester);
+      expect(forwarding.calls.where((c) => c == 'enableWifi').length, 1);
     });
 
     testWidgets("something that is not the PC's link: nothing is switched on", (tester) async {
