@@ -119,8 +119,12 @@ void main() {
       },
     );
 
+    // Changed on purpose in 2.1.28 (owner, 2026-12-30: "after a device is revoked from the main shop make it return
+    // to the payments page"): a removed device lands on the activation (payments) screen even when it also holds a
+    // license of its own. That license is not lost - it is still the owner's at the license server ("Already paid?
+    // Restore my license").
     test(
-      'confirmed $code removal still leaves a separately, genuinely activated license usable',
+      'confirmed $code removal puts a separately activated license away too: the payments page, saying why',
       () async {
         await service.confirmJoinedMembership();
         final storage = container.read(secureStorageProvider);
@@ -130,8 +134,17 @@ void main() {
         );
         statusCode = code;
         await service.verifyJoinedMembership();
-        expect(await service.hasValidCachedLicense(), true);
-        expect(await service.hasAppAccess(), true);
+        expect(await service.hasValidCachedLicense(), false);
+        expect(await service.hasAppAccess(), false);
+        expect(
+          (await service.endedLicense())?.reason,
+          LicenseEndReason.removedFromShop,
+        );
+        expect(
+          (await container.read(paystackCredentialsServiceProvider).load())
+              .isConfigured,
+          false,
+        );
       },
     );
   }

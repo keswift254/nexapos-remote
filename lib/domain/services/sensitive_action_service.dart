@@ -195,6 +195,24 @@ class SensitiveActionService {
     );
   }
 
+  /// The authenticator key of the administrator who just gave [approval] (an approval that required the
+  /// authenticator code, still fresh and unused), or null. 2.1.28: the shop's main device sends it to the shop's
+  /// server (kept encrypted there) when the owner turns on signing in on a new device, so the owner signs in there
+  /// with the authenticator entry they already use. Never stored or shown anywhere else.
+  Future<String?> authenticatorSecretFor(ActionApproval approval) async {
+    if (approval._used || !clock.now().isBefore(approval.expires)) return null;
+    final secret = (await _state(approval.userId))['secret'] as String?;
+    return secret != null && isAuthenticatorKey(secret) ? secret : null;
+  }
+
+  /// The current 6-digit code for [secret] (by this device's clock).
+  String currentCode(String secret) => OTP.generateTOTPCodeString(
+    secret,
+    clock.now().millisecondsSinceEpoch,
+    algorithm: Algorithm.SHA1,
+    isGoogle: true,
+  );
+
   Future<void> consume(ActionApproval approval, String action) async {
     if (approval._used ||
         approval.action != action ||

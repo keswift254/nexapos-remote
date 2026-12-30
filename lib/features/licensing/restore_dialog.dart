@@ -9,16 +9,21 @@ import '../../domain/services/license_purchase_service.dart';
 /// fresh install is a new device, so this proves they own the email they paid
 /// with (a 6-digit code is emailed to it) and moves the license here. Pops `true`
 /// once this device has been activated.
-Future<bool?> showRestoreDialog(BuildContext context) {
+///
+/// [initialEmail] fills the email in (the shop's sign-in email, when a device that just became the main device
+/// moves the license over - 2.1.28); otherwise the last email used for a purchase is.
+Future<bool?> showRestoreDialog(BuildContext context, {String? initialEmail}) {
   return showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => const _RestoreDialog(),
+    builder: (_) => _RestoreDialog(initialEmail: initialEmail),
   );
 }
 
 class _RestoreDialog extends ConsumerStatefulWidget {
-  const _RestoreDialog();
+  const _RestoreDialog({this.initialEmail});
+
+  final String? initialEmail;
 
   @override
   ConsumerState<_RestoreDialog> createState() => _RestoreDialogState();
@@ -41,6 +46,11 @@ class _RestoreDialogState extends ConsumerState<_RestoreDialog> {
   }
 
   Future<void> _prefillEmail() async {
+    final given = widget.initialEmail?.trim() ?? '';
+    if (given.isNotEmpty) {
+      _emailController.text = given;
+      return;
+    }
     String? last;
     try {
       last = await ref.read(licensePurchaseServiceProvider).lastEmail();

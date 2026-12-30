@@ -49,6 +49,30 @@ class InviteResult {
 }
 
 /// The shop's owner dashboard code (2026-12-25): made on the primary device, never expires, links one dashboard once.
+/// Whether this shop can be signed in to on a new device with its email and authenticator code (2.1.28).
+class ShopSigninStatus {
+  final bool enabled;
+  final String email;
+  const ShopSigninStatus({required this.enabled, this.email = ''});
+}
+
+/// A new device signed in to its shop: the shop it joined and, for an installed app, a one-time grant to become the
+/// shop's main device (valid [grantHours]), with which device is the main device now.
+class ShopSigninJoin {
+  final int shopId;
+  final String? primaryToken;
+  final int grantHours;
+  final String primaryLabel;
+  final DateTime? primaryLastSeen;
+  const ShopSigninJoin({
+    required this.shopId,
+    this.primaryToken,
+    this.grantHours = 24,
+    this.primaryLabel = '',
+    this.primaryLastSeen,
+  });
+}
+
 class DashboardCode {
   final String code;
   final String madeAt;
@@ -422,6 +446,113 @@ class PlatformOnboardingGateway {
     );
   }
 
+  /// Whether signing in on a new device with the shop's email + authenticator code is on (main device only).
+  Future<ShopSigninStatus> shopSigninStatus({
+    required String baseUrl,
+    required String apiKey,
+  }) async {
+    final response = await platformRequest(_client, 'GET', 'shop_signin', baseUrl, apiKey: apiKey);
+    if (response['success'] != true) {
+      throw PaystackException(platformResponseMessage(response, 'Could not check signing in on new devices.'));
+    }
+    return ShopSigninStatus(
+      enabled: response['enabled'] == true,
+      email: (response['email'] as String? ?? '').trim(),
+    );
+  }
+
+  /// Turns it on with [email] and the administrator's authenticator key ([secret]), proved by a current [code].
+  Future<ShopSigninStatus> turnOnShopSignin({
+    required String baseUrl,
+    required String apiKey,
+    required String email,
+    required String secret,
+    required String code,
+  }) async {
+    final response = await platformRequest(
+      _client,
+      'POST',
+      'shop_signin',
+      baseUrl,
+      apiKey: apiKey,
+      body: {'email': email, 'secret': secret, 'code': code},
+    );
+    if (response['success'] != true) {
+      throw PaystackException(platformResponseMessage(response, 'Could not turn on signing in on new devices.'));
+    }
+    return ShopSigninStatus(
+      enabled: response['enabled'] == true,
+      email: (response['email'] as String? ?? '').trim(),
+    );
+  }
+
+  Future<void> turnOffShopSignin({
+    required String baseUrl,
+    required String apiKey,
+  }) async {
+    final response = await platformRequest(
+      _client,
+      'POST',
+      'shop_signin',
+      baseUrl,
+      apiKey: apiKey,
+      body: const {'enabled': false},
+    );
+    if (response['success'] != true) {
+      throw PaystackException(platformResponseMessage(response, 'Could not turn off signing in on new devices.'));
+    }
+  }
+
+  /// This (newly registered) device signs in to its shop with the shop's email and a current authenticator code.
+  Future<ShopSigninJoin> shopSigninJoin({
+    required String baseUrl,
+    required String apiKey,
+    required String email,
+    required String code,
+  }) async {
+    final response = await platformRequest(
+      _client,
+      'POST',
+      'shop_signin_join',
+      baseUrl,
+      apiKey: apiKey,
+      body: {'email': email.trim(), 'code': code.trim()},
+    );
+    if (response['success'] != true) {
+      throw PaystackException(platformResponseMessage(response, 'Could not sign in to the shop.'));
+    }
+    final primary = response['primary'];
+    final token = response['primary_token'];
+    return ShopSigninJoin(
+      shopId: response['shop_id'] is num ? (response['shop_id'] as num).toInt() : 0,
+      primaryToken: token is String && token.isNotEmpty ? token : null,
+      grantHours: response['grant_hours'] is num ? (response['grant_hours'] as num).toInt() : 24,
+      primaryLabel: primary is Map ? (primary['label'] as String? ?? '').trim() : '',
+      primaryLastSeen: primary is Map ? parsePlatformUtc(primary['last_seen_at']) : null,
+    );
+  }
+
+  /// With the grant from [shopSigninJoin], this device becomes the shop's main device; the former main device leaves
+  /// the shop. Returns the names of the devices that left.
+  Future<List<String>> takePrimaryWithSignin({
+    required String baseUrl,
+    required String apiKey,
+    required String token,
+  }) async {
+    final response = await platformRequest(
+      _client,
+      'POST',
+      'shop_signin_take_primary',
+      baseUrl,
+      apiKey: apiKey,
+      body: {'token': token},
+    );
+    if (response['success'] != true) {
+      throw PaystackException(platformResponseMessage(response, 'Could not make this the main device.'));
+    }
+    return ((response['removed'] as List?) ?? const []).whereType<String>().toList();
+  }
+
   /// Whether an unused owner dashboard code is waiting (so making a new one would cancel it).
   Future<DashboardCodeStatus> dashboardCodeStatus({
     required String baseUrl,
@@ -691,4 +822,12 @@ class PlatformOnboardingGateway {
         )
         .toList();
   }
+}
+
+/// A platform MySQL DATETIME ("2026-12-30 08:00:00", always UTC) or ISO string; null when missing or unreadable.
+DateTime? parsePlatformUtc(Object? value) {
+  if (value is! String || value.trim().isEmpty) return null;
+  final text = value.trim();
+  final iso = text.contains('T') ? text : '${text.replaceFirst(' ', 'T')}Z';
+  return DateTime.tryParse(iso)?.toUtc();
 }

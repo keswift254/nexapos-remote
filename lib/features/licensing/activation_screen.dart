@@ -110,6 +110,15 @@ class _LicenseEndedBannerState extends ConsumerState<_LicenseEndedBanner> {
         Colors.orange.shade800,
         Icons.timer_off_outlined,
       ),
+      LicenseEndReason.removedFromShop => (
+        'This device was removed from the shop',
+        "The shop's main device took this device out of the shop (or another "
+            'device became the main device), so the shop\'s data was cleared '
+            'from here. To use NexaPOS on this device again, buy a license '
+            'below, restore one you paid for, or join a shop.',
+        scheme.error,
+        Icons.phonelink_erase,
+      ),
     };
 
     return _NoticeBox(color: color, icon: icon, title: title, body: body);

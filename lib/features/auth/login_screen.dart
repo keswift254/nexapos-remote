@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/services/session_service.dart';
 import '../../domain/services/app_security_service.dart';
+import '../../domain/services/update_service.dart';
+import '../licensing/activation_update_notice.dart';
+import '../settings/shop_signin_offer.dart';
 import 'support_recovery_dialog.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -19,7 +22,37 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _passwordController = TextEditingController();
   bool _submitting = false;
   bool _waitingForDeviceAuthentication = false;
+  bool _checkingForUpdate = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // A device that just signed in to its shop with the shop's email lands here once its data has arrived: this is
+    // where it is asked whether to become the main device (2.1.28).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) offerMainDevice(context, ref);
+    });
+  }
+
+  /// "Check for updates" (installed apps): asks now instead of waiting for the two-minute background check. An
+  /// update found shows in the box at the top, with its Download & Install button.
+  Future<void> _checkForUpdate() async {
+    setState(() => _checkingForUpdate = true);
+    String words;
+    try {
+      final result = await ref.read(updateServiceProvider).checkForUpdate();
+      ref.read(updateAvailabilityProvider.notifier).applyResult(result);
+      words = result.updateAvailable
+          ? 'NexaPOS ${result.latest?.version ?? ''} is ready to install - see the top of this screen.'
+          : 'NexaPOS is up to date (version ${result.currentVersion}).';
+    } catch (_) {
+      words = 'Could not check for updates. Check the internet connection and try again.';
+    }
+    if (!mounted) return;
+    setState(() => _checkingForUpdate = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(words)));
+  }
 
   @override
   void dispose() {
@@ -92,6 +125,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // An update is installed from here too, before anyone signs in (2.1.28).
+                  const ActivationUpdateNotice(
+                    message: 'You can update this device right now, before signing in.',
+                  ),
                   // The NexaPOS logo (2.1.16, was a plain till icon and the name): on a white rounded tile, since the
                   // logo has a white background and the screen may be dark.
                   Center(
@@ -193,6 +230,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     icon: const Icon(Icons.lock_reset),
                     label: const Text('Forgot login details?'),
                   ),
+                  if (!kIsWeb)
+                    TextButton.icon(
+                      key: const Key('login-check-update'),
+                      onPressed: _submitting || _checkingForUpdate ? null : _checkForUpdate,
+                      icon: _checkingForUpdate
+                          ? const SizedBox(
+                              height: 16,
+                              width: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.system_update_alt),
+                      label: const Text('Check for updates'),
+                    ),
                 ],
               ),
             ),
