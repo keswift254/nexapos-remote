@@ -27,7 +27,7 @@ class SmsForwardingScreen extends ConsumerStatefulWidget {
   ConsumerState<SmsForwardingScreen> createState() => _SmsForwardingScreenState();
 }
 
-class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
+class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> with WidgetsBindingObserver {
   late final TextEditingController _key = TextEditingController(text: widget.initialKey ?? '');
   late final http.Client _client = widget.httpClient ?? http.Client();
   SmsForwardingStatus? _status;
@@ -35,6 +35,10 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
   String? _problem;
   String? _note;
   bool _permissionHelp = false;
+
+  /// What was being switched on when Android said no ('server' or 'wifi'): finished by itself when the person comes
+  /// back from App info with the permission allowed (owner, 2026-12-30: Android 15's "App was denied access to SMS").
+  String? _waitingForPermission;
   Timer? _timer;
   final TextEditingController _wifiLink = TextEditingController();
   bool _wifiBusy = false;
@@ -49,6 +53,7 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (_supported) {
       unawaited(_refresh());
       _timer = Timer.periodic(const Duration(seconds: 10), (_) => _refresh());
@@ -57,6 +62,7 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _key.dispose();
     _wifiLink.dispose();
@@ -72,6 +78,62 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
       // The next refresh tries again.
     }
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _supported) unawaited(_backFromSettings());
+  }
+
+  /// Back in NexaPOS (from App info, most likely): if SMS is now allowed, finish what was being switched on.
+  Future<void> _backFromSettings() async {
+    await _refresh();
+    final waiting = _waitingForPermission;
+    if (waiting == null || _status?.permission != true || !mounted || _busy || _wifiBusy) return;
+    _waitingForPermission = null;
+    setState(() => _permissionHelp = false);
+    if (waiting == 'wifi') {
+      await _turnOnWifi();
+    } else if (waiting == 'server') {
+      await _turnOn();
+    }
+  }
+
+  /// Android refused SMS. From Android 13 it refuses at once, without asking, for an app installed from a file (not
+  /// from a store) - "Restricted setting", or on Android 15 and later "App was denied access to SMS". Only the person
+  /// can lift that, in App info: say exactly how, right away, with the button.
+  Future<void> _explainDenied(String waitingFor) async {
+    _waitingForPermission = waitingFor;
+    setState(() => _permissionHelp = true);
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('sms-denied-dialog'),
+        icon: const Icon(Icons.sms_failed_outlined),
+        title: const Text('Allow NexaPOS to receive SMS'),
+        content: const SingleChildScrollView(child: Text(_permissionSteps)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Later')),
+          FilledButton.icon(
+            key: const Key('sms-denied-open-settings'),
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.settings_outlined),
+            label: const Text('Open App info'),
+          ),
+        ],
+      ),
+    );
+    if (open == true) await _forwarding.openAppSettings();
+  }
+
+  static const _permissionSteps =
+      'Android blocks text messages for apps installed from a file (not from the Play Store) - that is the "App was '
+      'denied access to SMS" or "Restricted setting" message. To allow it:\n'
+      '1. Tap Open App info.\n'
+      '2. Tap the three dots at the top right > Allow restricted settings, and confirm with your PIN or fingerprint.\n'
+      '3. Tap Permissions > SMS > Allow.\n'
+      '4. Come back to NexaPOS: it switches on by itself.\n\n'
+      'No "Allow restricted settings" in the three dots? Tap Permissions > SMS once first (Android says it is '
+      'restricted), go back, and look again.';
 
   static const _movedToWifi = 'That is the PC\'s Wi-Fi link. It goes in the box below, Over the shop\'s Wi-Fi, so it '
       'was moved there: tap Turn on under it.';
@@ -118,10 +180,8 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
       }
       final allowed = await _forwarding.requestPermission();
       if (!allowed) {
-        setState(() {
-          _permissionHelp = true;
-          _problem = 'Android has not let NexaPOS receive text messages yet, so nothing was switched on.';
-        });
+        setState(() => _problem = 'Android has not let NexaPOS receive text messages yet, so nothing was switched on.');
+        if (mounted) await _explainDenied('server');
         return;
       }
       final on = await _forwarding.enable(key: key, address: _address);
@@ -140,8 +200,11 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
 
   Future<void> _allowAgain() async {
     final allowed = await _forwarding.requestPermission();
-    if (!allowed && mounted) setState(() => _permissionHelp = true);
     await _refresh();
+    if (!allowed && mounted) {
+      setState(() => _permissionHelp = true);
+      await _explainDenied('again');
+    }
   }
 
   Future<void> _turnOff() async {
@@ -341,10 +404,8 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
     try {
       final allowed = await _forwarding.requestPermission();
       if (!allowed) {
-        setState(() {
-          _permissionHelp = true;
-          _wifiProblem = 'Android has not let NexaPOS receive text messages yet, so nothing was switched on.';
-        });
+        setState(() => _wifiProblem = 'Android has not let NexaPOS receive text messages yet, so nothing was switched on.');
+        if (mounted) await _explainDenied('wifi');
         return;
       }
       if (!await _forwarding.enableWifi(_wifiLink.text.trim())) {
@@ -530,14 +591,7 @@ class _SmsForwardingScreenState extends ConsumerState<SmsForwardingScreen> {
           children: [
             Text('Let NexaPOS receive text messages', style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),
-            const Text(
-              'If Android said "Restricted setting", or did not ask at all (Android 13 and later do this for apps that '
-              'did not come from a store):\n'
-              '1. Tap Open App info below.\n'
-              '2. Tap the three dots at the top right > Allow restricted settings, and confirm.\n'
-              '3. Tap Permissions > SMS > Allow.\n'
-              '4. Come back here and tap Turn on again.',
-            ),
+            const Text(_permissionSteps),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               key: const Key('sms-open-settings'),

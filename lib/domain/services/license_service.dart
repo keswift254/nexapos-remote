@@ -14,6 +14,7 @@ import '../../data/payments/platform_http_client.dart';
 import 'license_lease.dart';
 import 'paystack_credentials_service.dart';
 import 'session_service.dart';
+import 'shop_signin_service.dart';
 import 'sync_service.dart';
 import 'trial_device_fingerprint.dart';
 
@@ -148,6 +149,10 @@ enum LicenseEndReason {
 
   /// The free trial's hours are over.
   trialEnded,
+
+  /// The shop's server says this device is no longer in its shop: the main device removed it (Connected Devices),
+  /// or another device became the main device by signing in (2.1.28). Its shop data was cleared from here.
+  removedFromShop,
 }
 
 /// Why the license this device used to hold no longer counts - what the
@@ -659,6 +664,8 @@ class LicenseService {
       LicenseEndReason.shopLicenseExpired => null,
       // Never reported: a free trial was never the shop's license.
       LicenseEndReason.trialEnded => null,
+      // Not the license ending: this device left the shop.
+      LicenseEndReason.removedFromShop => null,
     };
     if (state == null) return;
     if (await storage.read(key: _endReportedKey) == '$stamp') return;
@@ -774,7 +781,11 @@ class LicenseService {
   /// here - still works normally afterward via hasValidCachedLicense,
   /// exactly as clearJoinedMembership already preserves for a voluntary
   /// leave; only the joined-shop membership and its data are cleared.
-  Future<void> _blockMembership(Map<String, dynamic> membership) async {
+  Future<void> _blockMembership(
+    Map<String, dynamic> membership, {
+    bool confirmedByServer = false,
+  }) async {
+    if (confirmedByServer) return _removedFromShop();
     await _ref.read(appDatabaseProvider).resetForFreshStart();
     await _ref.read(paystackCredentialsServiceProvider).clearRegistration();
     await _dropLease();
@@ -805,7 +816,10 @@ class LicenseService {
             );
         if (status.shopId != membership['shopId'] ||
             status.status == 'disabled') {
-          await _blockMembership(membership);
+          await _blockMembership(
+            membership,
+            confirmedByServer: status.status == 'disabled',
+          );
         } else {
           await _writeMembership(status.shopId);
           // The platform also knows what the shop's main device reported about
@@ -820,13 +834,77 @@ class LicenseService {
         _notifyAccessChanged();
       } on PaystackException catch (e) {
         if (e.statusCode == 401 || e.statusCode == 403) {
-          await _blockMembership(membership);
+          await _blockMembership(membership, confirmedByServer: true);
         } else {
           _notifyAccessChanged();
         }
       }
     },
   );
+
+  /// A device that did not join by invite (it founded the shop, or holds a license of its own - e.g. the former main
+  /// device after a handover) has no membership for [verifyJoinedMembership] to check, so a removal used to leave it
+  /// signed in with every sync refused: "remaining logged in but doing nothing" (owner, 2026-12-30). Once the sync
+  /// has been refused (401/403 - see [SyncService.takeRefusal]) the shop's server is asked directly, and a device it
+  /// no longer knows is taken out exactly like a removed joined device ([_removedFromShop]). Any other answer (a
+  /// refusal for another reason, offline) changes nothing.
+  Future<void> _checkStillInShop() async {
+    final sync = _ref.read(syncServiceProvider);
+    if (!sync.takeRefusal()) return;
+    await sync.exclusive(() async {
+      if (await _membership() != null) return;
+      if (await sync.hasPendingShopChange) return;
+      final credentials = await _ref
+          .read(paystackCredentialsServiceProvider)
+          .load();
+      if (!credentials.isConfigured) return;
+      try {
+        final status = await _ref
+            .read(platformOnboardingGatewayProvider)
+            .getClientStatus(
+              baseUrl: credentials.baseUrl,
+              apiKey: credentials.apiKey,
+            );
+        if (status.status == 'disabled') await _removedFromShop();
+      } on PaystackException catch (e) {
+        // Only the shop server's own refusal ({"status": false, ...} from its device check) decides: a firewall or
+        // proxy in front of it answering 401/403 must never wipe a shop's device.
+        if ((e.statusCode == 401 || e.statusCode == 403) &&
+            e.body?['status'] == false) {
+          await _removedFromShop();
+        }
+      } catch (_) {
+        // Offline or a server fault: nothing is decided. The next refused sync asks again.
+      }
+    });
+  }
+
+  /// The shop's server confirmed this device is out of its shop. Owner, 2026-12-30: "after a device is revoked from
+  /// the main shop make it return to the payments page instead of remaining logged in but doing nothing". So, for
+  /// every kind of device: the shop's data is wiped (it belongs to the shop, and everything this device sent is on
+  /// the server), the registration and any shop license it followed are dropped, whoever was signed in is signed
+  /// out, and a license of its own is put away too - it lands on the activation (payments) screen, which says why.
+  /// A paid license is not lost: it is still the owner's at the license server ("Already paid? Restore my license",
+  /// or "Move paid license to this device" on the shop's new main device). The device gets a fresh identity: the
+  /// old one is disabled on the shop's server for good and would stop it from ever joining or signing in again.
+  Future<void> _removedFromShop() async {
+    final storage = _ref.read(secureStorageProvider);
+    final database = _ref.read(appDatabaseProvider);
+    await database.resetForFreshStart();
+    await _ref.read(paystackCredentialsServiceProvider).clearRegistration();
+    await _dropLease();
+    await storage.delete(key: _membershipKey);
+    await storage.delete(key: shopSigninOfferKey);
+    await _ref.read(sessionProvider.notifier).logout();
+    await database.regenerateDeviceIdentity();
+    await _clearLicense(
+      storage,
+      end: LicenseEnd(
+        reason: LicenseEndReason.removedFromShop,
+        noticedAt: _ref.read(clockProvider).now(),
+      ),
+    );
+  }
 
   Future<void> _resetQueue = Future.value();
 
@@ -1128,6 +1206,7 @@ class LicenseService {
   /// cached token and locks the app back to the activation screen.
   Future<void> backgroundVerify() async {
     await verifyJoinedMembership();
+    await _checkStillInShop();
     await _enforceLease();
     final storage = _ref.read(secureStorageProvider);
     final token = await storage.read(key: _tokenKey);

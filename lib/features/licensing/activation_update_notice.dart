@@ -20,8 +20,18 @@ import '../settings/web_update_button.dart';
 /// install the Software Update screen does. Nothing here needs a license.
 /// Deliberately says only the version (never the release-notes text or a
 /// download link), like the Software Update screen.
+///
+/// Also on the sign-in screen (2.1.28, owner: "make it possible to run updates via login form in native apps"):
+/// a till nobody can sign in to - a forgotten password, a fix the sign-in itself needs - can still be updated.
 class ActivationUpdateNotice extends ConsumerStatefulWidget {
-  const ActivationUpdateNotice({super.key});
+  const ActivationUpdateNotice({
+    super.key,
+    this.message =
+        'You can update this device right now - it does not need a license.',
+  });
+
+  /// What it says under "Update available" in the installed apps.
+  final String message;
 
   @override
   ConsumerState<ActivationUpdateNotice> createState() =>
@@ -89,10 +99,7 @@ class _ActivationUpdateNoticeState
                 if (kIsWeb)
                   const WebUpdateButton()
                 else ...[
-                  const Text(
-                    'You can update this device right now - it does not need a '
-                    'license.',
-                  ),
+                  Text(widget.message),
                   const SizedBox(height: 12),
                   if (install.installing) ...[
                     LinearProgressIndicator(

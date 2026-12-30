@@ -188,6 +188,20 @@ class SyncService {
 
   Future<void> _tail = Future.value();
   String? lastError;
+
+  /// Set when the shop's server refused this device outright (401/403) during a sync; read and cleared by
+  /// LicenseService, which then asks the server whether this device is still in its shop (2.1.28).
+  bool _refused = false;
+
+  /// The shop's server refused this device outright (401/403).
+  void noteRefused() => _refused = true;
+
+  /// Whether a sync was refused since the last call, and forget it.
+  bool takeRefusal() {
+    final refused = _refused;
+    _refused = false;
+    return refused;
+  }
   DateTime? lastSuccess;
   final progress = ValueNotifier<SyncProgress>(
     const SyncProgress('Ready to sync'),
@@ -452,6 +466,7 @@ class SyncService {
       // No internet right now (or a slow server) - try again next cycle.
     } on PaystackException catch (e) {
       lastError = e.message;
+      if (e.statusCode == 401 || e.statusCode == 403) noteRefused();
       // Backend rejected something (not yet joined a shop, bad key,
       // ...) - try again next cycle rather than surfacing an error from
       // a background process the user didn't explicitly trigger.
