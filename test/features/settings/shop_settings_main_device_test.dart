@@ -144,6 +144,24 @@ void main() {
           reason: 'Save waits 8 seconds, not the 25 a server call may take');
     });
 
+    test('till phones: only the server saying "not the main device" refuses; unreachable lets the set-up say so itself', () async {
+      Future<String?> tillPhone(_Server server, {bool connected = true, bool joined = true}) async {
+        final container = ProviderContainer(overrides: [
+          paystackCredentialsServiceProvider.overrideWithValue(_Credentials(connected: connected)),
+          platformOnboardingGatewayProvider.overrideWithValue(server.gateway()),
+          licenseServiceProvider.overrideWithValue(_Membership(joined)),
+        ]);
+        addTearDown(container.dispose);
+        return container.read(shopSettingsGateProvider).tillPhoneRefusal();
+      }
+
+      expect(await tillPhone(_Server()..mainDevice = true), isNull);
+      expect(await tillPhone(_Server()..mainDevice = false), ShopSettingsGate.tillPhoneNotMainDevice);
+      expect(await tillPhone(_Server()..offline = true), isNull);
+      expect(await tillPhone(_Server()..mainDevice = false, connected: false), isNull);
+      expect(ShopSettingsGate.tillPhoneNotMainDevice, contains('M-Pesa messages from this phone'));
+    });
+
     test("a shop connection that cannot be read does not block the screen (the server still refuses)", () async {
       final server = _Server()..mainDevice = false;
       expect(await ask(server, unreadable: true), isNull);

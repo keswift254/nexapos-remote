@@ -17,6 +17,9 @@ import 'paystack_credentials_service.dart';
 ///    each time, like the Users screen does).
 ///  - When the server cannot be reached, a device that founded its shop (it never joined one) may go on - the owner's
 ///    main PC must not lose its settings screen when the internet is down - and a device that joined a shop may not.
+///
+/// Till phones (security check 2026-12-30, owner: "do only this") follow the same rule: set up and removed on the main
+/// device only - see [tillPhoneRefusal].
 final shopSettingsGateProvider = Provider<ShopSettingsGate>((ref) => ShopSettingsGate(ref));
 
 class ShopSettingsGate {
@@ -33,25 +36,46 @@ class ShopSettingsGate {
       "Connect to the internet first: the shop's settings are changed on the main device, and this device could not "
       'check whether it is the main device.';
 
+  static const tillPhoneNotMainDevice =
+      "Till phones are set up and removed on the shop's main device only. Do it there. To have an Android phone pass "
+      'messages on, paste the key the main device shows into M-Pesa messages from this phone.';
+
   /// Null when this device may change the shop's settings, otherwise the words to show.
   Future<String?> refusal() async {
-    // This only spares a joined device a change that would be set aside: the shop server is what refuses it. So when this
-    // device's shop connection cannot even be read, the settings screen is not blocked over it.
+    switch (await _ask()) {
+      case _Answer.mayChange:
+        return null;
+      case _Answer.notMainDevice:
+        return notMainDevice;
+      case _Answer.couldNotCheck:
+        return await _ref.read(licenseServiceProvider).isJoinedMember ? joinedOffline : null;
+    }
+  }
+
+  /// Null when this device may set a till phone up or remove one, otherwise the words to show. Only the server's "not the
+  /// main device" refuses here: when the server cannot be reached, the set-up itself cannot work and says so.
+  Future<String?> tillPhoneRefusal() async => await _ask() == _Answer.notMainDevice ? tillPhoneNotMainDevice : null;
+
+  Future<_Answer> _ask() async {
+    // This only spares a joined device a change the shop server would refuse: the server is what refuses it. So when this
+    // device's shop connection cannot even be read, the screen is not blocked over it.
     final PaystackCredentials credentials;
     try {
       credentials = await _ref.read(paystackCredentialsServiceProvider).load();
     } catch (_) {
-      return null;
+      return _Answer.mayChange;
     }
-    if (!credentials.isConfigured) return null;
+    if (!credentials.isConfigured) return _Answer.mayChange;
     try {
       final status = await _ref
           .read(platformOnboardingGatewayProvider)
           .getClientStatus(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey)
           .timeout(wait);
-      return status.isOwner ? null : notMainDevice;
+      return status.isOwner ? _Answer.mayChange : _Answer.notMainDevice;
     } catch (_) {
-      return await _ref.read(licenseServiceProvider).isJoinedMember ? joinedOffline : null;
+      return _Answer.couldNotCheck;
     }
   }
 }
+
+enum _Answer { mayChange, notMainDevice, couldNotCheck }

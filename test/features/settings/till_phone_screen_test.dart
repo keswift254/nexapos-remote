@@ -1,17 +1,23 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:nexapos_mobile/core/utils/money.dart';
 import 'package:nexapos_mobile/data/payments/payment_inbox_gateway.dart';
+import 'package:nexapos_mobile/data/payments/platform_onboarding_gateway.dart';
 import 'package:nexapos_mobile/data/payments/platform_http_client.dart';
 import 'package:nexapos_mobile/domain/entities/paystack_credentials.dart';
 import 'package:nexapos_mobile/domain/entities/user.dart';
 import 'package:nexapos_mobile/domain/entities/user_role.dart';
 import 'package:nexapos_mobile/domain/services/paystack_credentials_service.dart';
 import 'package:nexapos_mobile/domain/services/session_service.dart';
+import 'package:nexapos_mobile/domain/services/shop_settings_gate.dart';
 import 'package:nexapos_mobile/features/settings/till_phone_screen.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -40,6 +46,13 @@ class _Credentials implements PaystackCredentialsService {
 }
 
 const _key = 'npk_0123456789abcdef0123456789abcdef0123456789abcdef';
+
+/// The shop server's answer to "is this the main device?" (security check 2026-12-30: till phones are set up and removed on
+/// the main device only). [mainDevice] null = the server cannot be reached.
+PlatformOnboardingGateway _server({bool? mainDevice = true}) => PlatformOnboardingGateway(MockClient((request) async {
+      if (mainDevice == null) throw http.ClientException('no route');
+      return http.Response(jsonEncode({'success': true, 'status': 'active', 'shop_id': 12, 'is_owner': mainDevice}), 200);
+    }));
 
 class _Inbox extends PaymentInboxGateway {
   List<TillPhone> phoneList = [
@@ -96,7 +109,8 @@ void main() {
   late _Inbox inbox;
   String? copied;
 
-  Future<void> pump(WidgetTester tester, {UserRole role = UserRole.admin, bool connected = true, List<TillPhone>? phones}) async {
+  Future<void> pump(WidgetTester tester,
+      {UserRole role = UserRole.admin, bool connected = true, List<TillPhone>? phones, bool? mainDevice = true}) async {
     tester.view.physicalSize = const Size(1000, 2600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -114,6 +128,7 @@ void main() {
         sessionProvider.overrideWith(() => _Session(role)),
         paystackCredentialsServiceProvider.overrideWithValue(_Credentials(connected)),
         paymentInboxGatewayProvider.overrideWithValue(inbox),
+        platformOnboardingGatewayProvider.overrideWithValue(_server(mainDevice: mainDevice)),
       ],
       child: const MaterialApp(home: TillPhoneScreen()),
     ));
@@ -219,6 +234,7 @@ void main() {
         sessionProvider.overrideWith(() => _Session(UserRole.admin)),
         paystackCredentialsServiceProvider.overrideWithValue(_Credentials(true)),
         paymentInboxGatewayProvider.overrideWithValue(inbox),
+        platformOnboardingGatewayProvider.overrideWithValue(_server()),
       ],
       child: MaterialApp.router(routerConfig: router),
     ));
@@ -291,6 +307,33 @@ void main() {
     expect(find.byKey(const Key('till-phone-3')), findsOneWidget);
   });
 
+  testWidgets('a device that is not the main one says where to set a phone up, before any password', (tester) async {
+    await pump(tester, mainDevice: false);
+    await tester.tap(find.byKey(const Key('till-phone-set-up')));
+    await settle(tester);
+    expect(find.text(ShopSettingsGate.tillPhoneNotMainDevice), findsOneWidget);
+    expect(find.byKey(const Key('till-phone-password')), findsNothing, reason: 'no password is asked for');
+    expect(inbox.added, isEmpty);
+  });
+
+  testWidgets('a device that is not the main one cannot remove a phone either', (tester) async {
+    await pump(tester, mainDevice: false);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Remove'));
+    await settle(tester);
+    expect(find.text(ShopSettingsGate.tillPhoneNotMainDevice), findsOneWidget);
+    expect(find.byKey(const Key('till-phone-remove-password')), findsNothing);
+    expect(inbox.removed, isEmpty);
+    expect(find.byKey(const Key('till-phone-3')), findsOneWidget);
+  });
+
+  testWidgets('the server cannot be reached: the set-up goes on (and says what the shop answers)', (tester) async {
+    await pump(tester, mainDevice: null);
+    await tester.tap(find.byKey(const Key('till-phone-set-up')));
+    await settle(tester);
+    expect(find.byKey(const Key('till-phone-password')), findsOneWidget);
+    expect(find.text(ShopSettingsGate.tillPhoneNotMainDevice), findsNothing);
+  });
+
   testWidgets('with five phones no more can be set up', (tester) async {
     await pump(tester);
     inbox.phoneList = [for (var i = 1; i <= 5; i++) TillPhone(id: i, label: 'Phone $i')];
@@ -318,4 +361,12 @@ void main() {
     expect(find.byKey(const Key('till-phone-problem')), findsOneWidget);
     expect(find.textContaining('not connected to the shop sync service'), findsOneWidget);
   });
+}
+
+/// Lets the fake shop server's answer (outside the fake clock) arrive, then draws again.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 4; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.pumpAndSettle();
+  }
 }
