@@ -5,6 +5,7 @@ import '../../domain/entities/category.dart';
 import '../../domain/services/business_settings_service.dart';
 import '../../domain/services/category_service.dart';
 import '../../domain/services/shop_sections.dart';
+import '../../domain/services/shop_settings_gate.dart';
 import '../categories/categories_screen.dart' show allCategoriesProvider;
 import 'inventory_category_review_screen.dart';
 
@@ -29,6 +30,14 @@ class _ShopSectionsScreenState extends ConsumerState<ShopSectionsScreen> {
 
   Future<void> _turn(bool on) async {
     setState(() => _saving = true);
+    // the shop's settings are changed on its main device only (the shop server refuses them from any other)
+    final refusal = await ref.read(shopSettingsGateProvider).refusal();
+    if (!mounted) return;
+    if (refusal != null) {
+      setState(() => _saving = false);
+      _say(refusal);
+      return;
+    }
     await ref.read(businessSettingsServiceProvider).updateCategorySections(enabled: on);
     // turned on: the usual medicine categories that are in no section yet go in Pharmacy
     final moved = on ? await ref.read(categoryServiceProvider).putMedicineCategoriesInPharmacy() : 0;

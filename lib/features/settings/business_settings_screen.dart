@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../data/printing/thermal_printer_service.dart';
 import '../../domain/entities/business_settings.dart';
 import '../../domain/services/business_settings_service.dart';
+import '../../domain/services/shop_settings_gate.dart';
 import '../../domain/services/theme_settings.dart';
 
 part 'business_settings_screen.g.dart';
@@ -180,6 +181,15 @@ class _BusinessSettingsScreenState
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _submitting = true);
+
+    // the shop's settings are changed on its main device only (the shop server refuses them from any other)
+    final refusal = await ref.read(shopSettingsGateProvider).refusal();
+    if (!mounted) return;
+    if (refusal != null) {
+      setState(() => _submitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refusal)));
+      return;
+    }
 
     final result = await ref
         .read(businessSettingsServiceProvider)
