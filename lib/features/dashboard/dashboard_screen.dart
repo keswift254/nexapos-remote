@@ -34,6 +34,7 @@ import '../checkout/cart_notifier.dart';
 import '../licensing/free_trial.dart';
 import '../settings/biometric_setup_banner.dart';
 import '../settings/clock_health_banner.dart';
+import '../settings/shop_signin_setup.dart';
 import '../settings/wifi_till_checks_banner.dart';
 import 'ios_add_to_home_screen_dialog.dart';
 import 'product_search_dialog.dart';
@@ -856,6 +857,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                   // On the PC that receives the till phone's messages over the Wi-Fi: payments that may be made up.
                   const WifiTillChecksBanner(),
                   const BiometricSetupBanner(),
+                  // The shop's email for signing in on new devices, on the main device, until one is set (2.1.30).
+                  const ShopSigninEmailBanner(),
                   if (homeScreenInstall.shouldOffer) ...[
                     const SizedBox(height: 12),
                     Card(

@@ -48,13 +48,46 @@ class InviteResult {
   const InviteResult({required this.code, required this.expiresAt});
 }
 
-/// The shop's owner dashboard code (2026-12-25): made on the primary device, never expires, links one dashboard once.
-/// Whether this shop can be signed in to on a new device with its email and authenticator code (2.1.28).
+/// Whether this shop can be signed in to on a new device with its email (2.1.28; on by default with an emailed code
+/// since 2.1.30), as the shop's main device sees it.
 class ShopSigninStatus {
   final bool enabled;
   final String email;
-  const ShopSigninStatus({required this.enabled, this.email = ''});
+
+  /// A code sent to [email] proved it (or it is the email the shop's license was bought with). 2.1.28/2.1.29 set it
+  /// without one.
+  final bool emailConfirmed;
+
+  /// Signing in needs the administrator's authenticator code as well as the emailed one.
+  final bool authenticator;
+
+  /// No email is set yet: the dashboard asks an administrator for one.
+  final bool needsEmail;
+
+  /// The email the shop's license was bought with, offered when no code has proved it yet.
+  final String suggestedEmail;
+
+  const ShopSigninStatus({
+    required this.enabled,
+    this.email = '',
+    this.emailConfirmed = false,
+    this.authenticator = false,
+    this.needsEmail = false,
+    this.suggestedEmail = '',
+  });
+
+  factory ShopSigninStatus.fromJson(Map<String, dynamic> json) => ShopSigninStatus(
+    enabled: json['enabled'] == true,
+    email: (json['email'] as String? ?? '').trim(),
+    emailConfirmed: json['email_confirmed'] == true,
+    authenticator: json['authenticator'] == true,
+    needsEmail: json['needs_email'] == true,
+    suggestedEmail: (json['suggested_email'] as String? ?? '').trim(),
+  );
 }
+
+/// Why a sign-in on a new device needs one more step (the server's `reason`).
+const shopSigninAuthenticatorRequired = 'authenticator_required';
 
 /// A new device signed in to its shop: the shop it joined and, for an installed app, a one-time grant to become the
 /// shop's main device (valid [grantHours]), with which device is the main device now.
@@ -446,49 +479,101 @@ class PlatformOnboardingGateway {
     );
   }
 
-  /// Whether signing in on a new device with the shop's email + authenticator code is on (main device only).
+  /// Whether signing in on a new device with the shop's email is on (main device only). Asking is also what switches
+  /// it on for a shop that paid (the shop's server takes the email the license was bought with).
   Future<ShopSigninStatus> shopSigninStatus({
     required String baseUrl,
     required String apiKey,
   }) async {
     final response = await platformRequest(_client, 'GET', 'shop_signin', baseUrl, apiKey: apiKey);
-    if (response['success'] != true) {
-      throw PaystackException(platformResponseMessage(response, 'Could not check signing in on new devices.'));
-    }
-    return ShopSigninStatus(
-      enabled: response['enabled'] == true,
-      email: (response['email'] as String? ?? '').trim(),
-    );
+    return _signinStatus(response, 'Could not check signing in on new devices.');
   }
 
-  /// Turns it on with [email] and the administrator's authenticator key ([secret]), proved by a current [code].
-  Future<ShopSigninStatus> turnOnShopSignin({
+  ShopSigninStatus _signinStatus(Map<String, dynamic> response, String fallback) {
+    if (response['success'] != true) {
+      throw PaystackException(platformResponseMessage(response, fallback));
+    }
+    return ShopSigninStatus.fromJson(response);
+  }
+
+  /// Sends a code to [email] to confirm it as the shop's email. [userId] and [password] are the administrator's own:
+  /// the shop's server checks them. Returns how many minutes the code works.
+  Future<int> startShopSigninEmail({
     required String baseUrl,
     required String apiKey,
     required String email,
-    required String secret,
-    required String code,
+    required String userId,
+    required String password,
   }) async {
     final response = await platformRequest(
       _client,
       'POST',
-      'shop_signin',
+      'shop_signin_email_start',
       baseUrl,
       apiKey: apiKey,
-      body: {'email': email, 'secret': secret, 'code': code},
+      body: {'email': email.trim(), 'user_id': userId, 'password': password},
     );
     if (response['success'] != true) {
-      throw PaystackException(platformResponseMessage(response, 'Could not turn on signing in on new devices.'));
+      throw PaystackException(platformResponseMessage(response, 'Could not send the code.'));
     }
-    return ShopSigninStatus(
-      enabled: response['enabled'] == true,
-      email: (response['email'] as String? ?? '').trim(),
-    );
+    return response['minutes'] is num ? (response['minutes'] as num).toInt() : 15;
   }
 
-  Future<void> turnOffShopSignin({
+  /// The emailed [code] sets [email] as the shop's email and turns sign-in on. With [secret] (the administrator's
+  /// authenticator key) and a current [secretCode] from it, signing in needs that authenticator's code too.
+  Future<ShopSigninStatus> confirmShopSigninEmail({
     required String baseUrl,
     required String apiKey,
+    required String email,
+    required String code,
+    String? secret,
+    String? secretCode,
+  }) async {
+    final response = await platformRequest(
+      _client,
+      'POST',
+      'shop_signin_email_confirm',
+      baseUrl,
+      apiKey: apiKey,
+      body: {
+        'email': email.trim(),
+        'code': code.trim(),
+        'secret': ?secret,
+        if (secret != null) 'secret_code': secretCode ?? '',
+      },
+    );
+    return _signinStatus(response, 'Could not confirm the email.');
+  }
+
+  /// Adds the administrator's authenticator ([secret], proved by a current [code]), or removes it ([secret] null).
+  Future<ShopSigninStatus> setShopSigninAuthenticator({
+    required String baseUrl,
+    required String apiKey,
+    required String userId,
+    required String password,
+    String? secret,
+    String? code,
+  }) async {
+    final response = await platformRequest(
+      _client,
+      'POST',
+      'shop_signin_authenticator',
+      baseUrl,
+      apiKey: apiKey,
+      body: {
+        'user_id': userId,
+        'password': password,
+        if (secret == null) 'remove': true else ...{'secret': secret, 'code': code ?? ''},
+      },
+    );
+    return _signinStatus(response, 'Could not change the authenticator.');
+  }
+
+  /// Turns it off (the email is kept) or back on.
+  Future<ShopSigninStatus> switchShopSignin({
+    required String baseUrl,
+    required String apiKey,
+    required bool on,
   }) async {
     final response = await platformRequest(
       _client,
@@ -496,19 +581,41 @@ class PlatformOnboardingGateway {
       'shop_signin',
       baseUrl,
       apiKey: apiKey,
-      body: const {'enabled': false},
+      body: {'enabled': on},
     );
-    if (response['success'] != true) {
-      throw PaystackException(platformResponseMessage(response, 'Could not turn off signing in on new devices.'));
-    }
+    return _signinStatus(response, on ? 'Could not turn on signing in on new devices.' : 'Could not turn off signing in on new devices.');
   }
 
-  /// This (newly registered) device signs in to its shop with the shop's email and a current authenticator code.
+  /// This (newly registered) device asks for a sign-in code to [email]. The answer is the same whether or not a shop
+  /// uses that email; returns the server's words.
+  Future<String> requestShopSigninCode({
+    required String baseUrl,
+    required String apiKey,
+    required String email,
+  }) async {
+    final response = await platformRequest(
+      _client,
+      'POST',
+      'shop_signin_code',
+      baseUrl,
+      apiKey: apiKey,
+      body: {'email': email.trim()},
+    );
+    if (response['success'] != true) {
+      throw PaystackException(platformResponseMessage(response, 'Could not send the code.'));
+    }
+    return platformResponseMessage(response, 'If this email is set up for signing in, a code has been sent to it.');
+  }
+
+  /// This (newly registered) device signs in to its shop with the shop's email and the code emailed to it ([emailCode])
+  /// and, when the shop has one, the administrator's authenticator [code] (a 422 with reason
+  /// [shopSigninAuthenticatorRequired] asks for it).
   Future<ShopSigninJoin> shopSigninJoin({
     required String baseUrl,
     required String apiKey,
     required String email,
-    required String code,
+    required String emailCode,
+    String code = '',
   }) async {
     final response = await platformRequest(
       _client,
@@ -516,7 +623,11 @@ class PlatformOnboardingGateway {
       'shop_signin_join',
       baseUrl,
       apiKey: apiKey,
-      body: {'email': email.trim(), 'code': code.trim()},
+      body: {
+        'email': email.trim(),
+        'email_code': emailCode.trim(),
+        if (code.trim().isNotEmpty) 'code': code.trim(),
+      },
     );
     if (response['success'] != true) {
       throw PaystackException(platformResponseMessage(response, 'Could not sign in to the shop.'));

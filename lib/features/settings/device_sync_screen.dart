@@ -24,6 +24,7 @@ import '../../domain/services/shop_safety_service.dart';
 import '../../domain/services/sensitive_action_service.dart';
 import '../../domain/services/shop_signin_service.dart';
 import 'sensitive_action_dialog.dart';
+import 'shop_signin_setup.dart';
 import 'save_recovery.dart';
 import '../../app.dart' show hasAnyUsersProvider;
 import '../dashboard/dashboard_screen.dart' show dashboardDataProvider;
@@ -53,9 +54,14 @@ class DeviceSyncScreen extends ConsumerStatefulWidget {
 class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
   final _deviceLabelController = TextEditingController();
   final _manualCodeController = TextEditingController();
-  // Sign in with the shop's email + authenticator code (2.1.28).
+  // Sign in with the shop's email (2.1.28): the code emailed there (2.1.30) and, when the shop has one, the
+  // administrator's authenticator code.
   final _signinEmailController = TextEditingController();
   final _signinCodeController = TextEditingController();
+  final _signinAuthenticatorController = TextEditingController();
+  bool _signinCodeSent = false;
+  bool _signinNeedsAuthenticator = false;
+  bool _sendingSigninCode = false;
   Future<ShopSigninStatus>? _signinStatus;
   bool _changingSignin = false;
 
@@ -136,6 +142,7 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
     _manualCodeController.dispose();
     _signinEmailController.dispose();
     _signinCodeController.dispose();
+    _signinAuthenticatorController.dispose();
     _manualCodeOtherController.dispose();
     _scanSub?.cancel();
     _scanner?.dispose();
@@ -256,29 +263,80 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
     await _register(baseUrl: nexaposPlatformBaseUrl, inviteCode: code);
   }
 
-  /// Joins the shop with its email and the authenticator code instead of an invite code (2.1.28).
+  /// Step 1 of signing in with the shop's email (2.1.30): this device registers (as any new device does - signing in
+  /// moves it into the shop afterwards) and asks for a code to that email. The server answers the same whether or not
+  /// a shop uses the email.
+  Future<void> _sendSigninCode() async {
+    final label = _deviceLabelController.text.trim();
+    if (label.isEmpty) return _showMessage('Enter a label for this device.');
+    final email = _signinEmailController.text.trim();
+    if (!shopSigninEmailOk(email)) {
+      return _showMessage('Enter the shop\'s email (the one it signs in with).');
+    }
+    if (await ref.read(licenseServiceProvider).membershipBlocked) {
+      _showMessage('Shop access ended. Contact support to recover the retained local records.');
+      return;
+    }
+    setState(() => _sendingSigninCode = true);
+    try {
+      if (await ref.read(authServiceProvider).hasAnyUsers()) {
+        throw StateError('Reconnect the existing shop first, then use Switch shop to preserve a recovery backup.');
+      }
+      final gateway = ref.read(platformOnboardingGatewayProvider);
+      final registration = await gateway.registerDevice(
+        baseUrl: nexaposPlatformBaseUrl,
+        deviceId: await ref.read(syncMetadataProvider).deviceId(),
+        deviceLabel: label,
+        registrationSecret: await ref.read(syncMetadataProvider).registrationSecret(),
+      );
+      final words = await gateway.requestShopSigninCode(
+        baseUrl: nexaposPlatformBaseUrl,
+        apiKey: registration.apiKey,
+        email: email,
+      );
+      if (!mounted) return;
+      setState(() {
+        _signinCodeSent = true;
+        _signinNeedsAuthenticator = false;
+        _signinCodeController.clear();
+        _signinAuthenticatorController.clear();
+      });
+      _showMessage(words);
+    } catch (e) {
+      _showMessage(e is StateError ? e.message : _onboardingError(e));
+    } finally {
+      if (mounted) setState(() => _sendingSigninCode = false);
+    }
+  }
+
+  /// Step 2: joins the shop with the emailed code (and the authenticator code when the shop has one) instead of an
+  /// invite code.
   Future<void> _signInToShop() async {
     final label = _deviceLabelController.text.trim();
     if (label.isEmpty) return _showMessage('Enter a label for this device.');
     final email = _signinEmailController.text.trim();
-    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
-      return _showMessage('Enter the email the shop\'s main device set for signing in.');
+    if (!shopSigninEmailOk(email)) {
+      return _showMessage('Enter the shop\'s email (the one it signs in with).');
     }
     final code = _signinCodeController.text.replaceAll(RegExp(r'\s'), '');
     if (!RegExp(r'^\d{6}$').hasMatch(code)) {
-      return _showMessage('Enter the 6-digit code from your authenticator app.');
+      return _showMessage('Enter the 6-digit code from the email.');
+    }
+    final authenticator = _signinAuthenticatorController.text.replaceAll(RegExp(r'\s'), '');
+    if (_signinNeedsAuthenticator && !RegExp(r'^\d{6}$').hasMatch(authenticator)) {
+      return _showMessage('Enter the 6-digit code from the shop administrator\'s authenticator app.');
     }
     await _register(
       baseUrl: nexaposPlatformBaseUrl,
       inviteCode: null,
-      signIn: (email: email, code: code),
+      signIn: (email: email, code: code, authenticator: _signinNeedsAuthenticator ? authenticator : ''),
     );
   }
 
   Future<void> _register({
     required String baseUrl,
     required String? inviteCode,
-    ({String email, String code})? signIn,
+    ({String email, String code, String authenticator})? signIn,
   }) async {
     final joining = inviteCode != null || signIn != null;
     if (widget.joinOnly &&
@@ -335,7 +393,8 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
                   baseUrl: baseUrl,
                   apiKey: registration.apiKey,
                   email: signIn.email,
-                  code: signIn.code,
+                  emailCode: signIn.code,
+                  code: signIn.authenticator,
                 );
           } else {
             await ref
@@ -362,7 +421,10 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
             .saveDeviceLabel(_deviceLabelController.text.trim());
       });
       ref.invalidate(currentPaymentCredentialsProvider);
-      if (signIn != null) _signinCodeController.clear();
+      if (signIn != null) {
+        _signinCodeController.clear();
+        _signinAuthenticatorController.clear();
+      }
       _showMessage(
         joining
             ? 'Connected - your data will sync with the rest of that shop shortly.'
@@ -421,6 +483,14 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
         } catch (_) {}
       }
       ref.invalidate(currentPaymentCredentialsProvider);
+      // The emailed code was right and the shop also needs its administrator's authenticator code: show that field
+      // (the emailed code stays good for the next try).
+      if (signIn != null &&
+          e is PaystackException &&
+          e.body?['reason'] == shopSigninAuthenticatorRequired &&
+          mounted) {
+        setState(() => _signinNeedsAuthenticator = true);
+      }
       _showMessage(_onboardingError(e));
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -1051,9 +1121,10 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
     );
   }
 
-  /// "Sign in with the shop's email" on the join screen (2.1.28): no invite code, no trip to the main device.
+  /// "Sign in with the shop's email" on the join screen (2.1.28; an emailed code since 2.1.30): no invite code, no trip
+  /// to the main device.
   List<Widget> _buildSigninJoinSection(RegistrationLookup? existing) {
-    final blocked = _submitting || existing?.isDisabled == true;
+    final blocked = _submitting || _sendingSigninCode || existing?.isDisabled == true;
     return [
       Text(
         'Sign in with the shop\'s email',
@@ -1061,9 +1132,8 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
       ),
       const SizedBox(height: 4),
       Text(
-        'If the shop\'s main device turned on "Sign in on new devices" (Sync & Invites), enter that email and the '
-        'code from your authenticator app. The shop\'s data comes to this device, and you will be asked whether '
-        'to make it the main device.',
+        'Enter the shop\'s email (the one it paid with, or the one set on the main device) and we email a code there. '
+        'The shop\'s data comes to this device, and you will be asked whether to make it the main device.',
         style: Theme.of(context).textTheme.bodySmall,
       ),
       const SizedBox(height: 8),
@@ -1073,26 +1143,71 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
         keyboardType: TextInputType.emailAddress,
         autocorrect: false,
         decoration: const InputDecoration(labelText: 'Shop email'),
+        onChanged: (_) {
+          if (_signinCodeSent) {
+            setState(() {
+              _signinCodeSent = false;
+              _signinNeedsAuthenticator = false;
+            });
+          }
+        },
+        onSubmitted: (_) => blocked || _signinCodeSent ? null : _sendSigninCode(),
       ),
       const SizedBox(height: 8),
-      TextField(
-        key: const Key('signin-code'),
-        controller: _signinCodeController,
-        keyboardType: TextInputType.number,
-        maxLength: 7,
-        decoration: const InputDecoration(
-          labelText: 'Authenticator code',
-          counterText: '',
+      if (!_signinCodeSent)
+        FilledButton.icon(
+          key: const Key('signin-send-code'),
+          onPressed: blocked ? null : _sendSigninCode,
+          icon: _sendingSigninCode ? _smallSpinner() : const Icon(Icons.mail_outline),
+          label: const Text('Email me a code'),
+        )
+      else ...[
+        TextField(
+          key: const Key('signin-code'),
+          controller: _signinCodeController,
+          keyboardType: TextInputType.number,
+          maxLength: 7,
+          decoration: const InputDecoration(
+            labelText: 'Code from the email',
+            counterText: '',
+          ),
+          onSubmitted: (_) => blocked || _signinNeedsAuthenticator ? null : _signInToShop(),
         ),
-        onSubmitted: (_) => blocked ? null : _signInToShop(),
-      ),
-      const SizedBox(height: 12),
-      FilledButton.icon(
-        key: const Key('signin-join'),
-        onPressed: blocked ? null : _signInToShop,
-        icon: _submitting ? _smallSpinner() : const Icon(Icons.login),
-        label: const Text('Sign in to the shop'),
-      ),
+        if (_signinNeedsAuthenticator) ...[
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('signin-authenticator'),
+            controller: _signinAuthenticatorController,
+            keyboardType: TextInputType.number,
+            maxLength: 7,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Code from the administrator\'s authenticator app',
+              counterText: '',
+            ),
+            onSubmitted: (_) => blocked ? null : _signInToShop(),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton.icon(
+              key: const Key('signin-join'),
+              onPressed: blocked ? null : _signInToShop,
+              icon: _submitting ? _smallSpinner() : const Icon(Icons.login),
+              label: const Text('Sign in to the shop'),
+            ),
+            TextButton(
+              key: const Key('signin-resend'),
+              onPressed: blocked ? null : _sendSigninCode,
+              child: _sendingSigninCode ? _smallSpinner() : const Text('Send a new code'),
+            ),
+          ],
+        ),
+      ],
       const SizedBox(height: 20),
       const Divider(),
       const SizedBox(height: 8),
@@ -1104,39 +1219,73 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
     ];
   }
 
-  // --- Sign in on new devices (2.1.28): the main device turns it on with an email and its authenticator ---
+  // --- Sign in on new devices (2.1.28; on by default with an emailed code since 2.1.30), on the main device ---
 
-  Future<void> _turnOnSignin(PaystackCredentials credentials, ShopSigninStatus? current) async {
-    final service = ref.read(shopSigninServiceProvider);
+  /// Sets (or changes, or confirms) the shop's email: the administrator's password, then a code sent there.
+  Future<void> _setSigninEmail(PaystackCredentials credentials, ShopSigninStatus? current) async {
+    final updated = await showShopSigninEmailSetup(
+      context,
+      initialEmail: current == null
+          ? ''
+          : (current.email.isNotEmpty ? current.email : current.suggestedEmail),
+      credentials: credentials,
+    );
+    if (updated == null || !mounted) return;
+    setState(() {
+      _signinStatus = Future.value(updated);
+    });
+    _showMessage(
+      'On. On a new device choose Join an existing shop and sign in with ${updated.email}: a code is emailed there.',
+    );
+  }
+
+  Future<void> _addSigninAuthenticator(PaystackCredentials credentials) async {
+    final approval = await requestSensitiveApproval(context, action: turnOnShopSigninAction);
+    if (approval == null || !mounted) return;
+    final password = await askShopSigninPassword(
+      context,
+      title: 'Add your authenticator',
+      message: 'Signing in on a new device will need your authenticator code as well as the code emailed to the '
+          'shop. Enter your password once more: the shop\'s server checks it.',
+    );
+    if (password == null || !mounted) return;
     setState(() => _changingSignin = true);
     try {
-      // Asked first: a till that is not the main device hears so before any password.
-      final status = await service.status(credentials: credentials);
+      final updated = await ref
+          .read(shopSigninServiceProvider)
+          .addAuthenticator(approval: approval, password: password, credentials: credentials);
       if (!mounted) return;
-      final email = await showDialog<String>(
-        context: context,
-        builder: (_) => _SigninEmailDialog(
-          initial: status.email.isNotEmpty ? status.email : current?.email ?? '',
-        ),
-      );
-      if (email == null || !mounted) return;
-      if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
-        _showMessage('Enter a valid email address.');
-        return;
-      }
-      final approval = await requestSensitiveApproval(
-        context,
-        action: turnOnShopSigninAction,
-      );
-      if (approval == null || !mounted) return;
-      final updated = await service.turnOn(email: email, approval: approval, credentials: credentials);
-      if (!mounted) return;
-      setState(() => _signinStatus = Future.value(updated));
-      _showMessage(
-        'On. On the new device choose Join an existing shop and sign in with ${updated.email} and your authenticator code.',
-      );
+      setState(() {
+        _signinStatus = Future.value(updated);
+      });
+      _showMessage('Signing in on a new device now needs your authenticator code too.');
     } catch (e) {
-      _showMessage(_onboardingError(e));
+      _showMessage(shopSigninProblem(e));
+    } finally {
+      if (mounted) setState(() => _changingSignin = false);
+    }
+  }
+
+  Future<void> _removeSigninAuthenticator(PaystackCredentials credentials) async {
+    final password = await askShopSigninPassword(
+      context,
+      title: 'Stop asking for the authenticator?',
+      message: 'Signing in on a new device will need only the code emailed to the shop. Enter your password to '
+          'confirm.',
+    );
+    if (password == null || !mounted) return;
+    setState(() => _changingSignin = true);
+    try {
+      final updated = await ref
+          .read(shopSigninServiceProvider)
+          .removeAuthenticator(password: password, credentials: credentials);
+      if (!mounted) return;
+      setState(() {
+        _signinStatus = Future.value(updated);
+      });
+      _showMessage('Signing in on a new device now needs only the emailed code.');
+    } catch (e) {
+      _showMessage(shopSigninProblem(e));
     } finally {
       if (mounted) setState(() => _changingSignin = false);
     }
@@ -1148,8 +1297,9 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Turn off sign-in on new devices?'),
         content: const Text(
-          'The shop\'s email and authenticator code will no longer open this shop on a new device. Invite codes '
-          'still work. You can turn it on again at any time.',
+          'The shop\'s email will no longer open this shop on a new device. Invite codes still work. If this device '
+          'is lost, only an invite code from another device of the shop can bring the shop to a new one. You can turn '
+          'it on again at any time.',
         ),
         actions: [
           TextButton(
@@ -1165,17 +1315,29 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    await _switchSignin(credentials, on: false);
+  }
+
+  Future<void> _switchSignin(PaystackCredentials credentials, {required bool on}) async {
     setState(() => _changingSignin = true);
     try {
-      await ref.read(shopSigninServiceProvider).turnOff(credentials: credentials);
+      final updated = await ref.read(shopSigninServiceProvider).turn(on: on, credentials: credentials);
       if (!mounted) return;
-      setState(() => _signinStatus = Future.value(const ShopSigninStatus(enabled: false)));
-      _showMessage('Sign-in on new devices is off.');
+      setState(() {
+        _signinStatus = Future.value(updated);
+      });
+      _showMessage(on ? 'Sign-in on new devices is on.' : 'Sign-in on new devices is off.');
     } catch (e) {
-      _showMessage(_onboardingError(e));
+      _showMessage(shopSigninProblem(e));
     } finally {
       if (mounted) setState(() => _changingSignin = false);
     }
+  }
+
+  String _signinState(ShopSigninStatus status) {
+    if (status.needsEmail) return 'Off - set the shop\'s email to turn it on';
+    if (!status.enabled) return 'Off (the email ${status.email} is kept)';
+    return 'On - sign in with ${status.email}';
   }
 
   Widget _buildSigninCard(PaystackCredentials credentials) {
@@ -1190,6 +1352,7 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
             final status = snapshot.data;
             final error = snapshot.error;
             final notMain = error is PaystackException && error.statusCode == 403;
+            final small = Theme.of(context).textTheme.bodySmall;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1199,50 +1362,92 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Move this shop to a new phone or PC without coming back to this device. Turn this on, then on '
-                  'the new device choose Join an existing shop and sign in with the email and the code from the '
-                  'authenticator you use here. The shop\'s data goes to the new device, and it asks whether to '
-                  'become the main device - if it does, this device leaves the shop.',
-                  style: Theme.of(context).textTheme.bodySmall,
+                  'Move this shop to a new phone or PC without coming back to this device - for example if this one '
+                  'is lost. On the new device choose Join an existing shop and sign in with the shop\'s email: a code '
+                  'is emailed there. The shop\'s data goes to the new device, and it asks whether to become the main '
+                  'device - if it does, this device leaves the shop.',
+                  style: small,
                 ),
                 const SizedBox(height: 12),
                 if (snapshot.connectionState == ConnectionState.waiting)
                   const LinearProgressIndicator()
                 else if (notMain)
                   Text(
-                    'Only the shop\'s main device can turn this on.',
+                    'Only the shop\'s main device can change this.',
                     key: const Key('shop-signin-not-main'),
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: small,
                   )
                 else ...[
-                  if (status != null)
+                  if (status != null) ...[
                     Text(
-                      status.enabled ? 'On - sign in with ${status.email}' : 'Off',
+                      _signinState(status),
                       key: const Key('shop-signin-state'),
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                    )
-                  else if (error != null)
+                    ),
+                    if (status.email.isNotEmpty && !status.emailConfirmed) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'This email was never confirmed with a code. Confirm it, so you know the sign-in codes reach it.',
+                        key: const Key('shop-signin-unconfirmed'),
+                        style: small?.copyWith(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ],
+                    if (status.email.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        status.authenticator
+                            ? 'A new device also needs the code from the administrator\'s authenticator app.'
+                            : 'A new device needs only the code emailed to the shop.',
+                        key: const Key('shop-signin-authenticator-state'),
+                        style: small,
+                      ),
+                    ],
+                  ] else if (error != null)
                     Text(
                       'Could not check: ${_onboardingError(error)}',
-                      style: Theme.of(context).textTheme.bodySmall,
+                      style: small,
                     ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      OutlinedButton.icon(
-                        key: const Key('shop-signin-turn-on'),
-                        onPressed: _changingSignin ? null : () => _turnOnSignin(credentials, status),
-                        icon: const Icon(Icons.mail_lock_outlined),
-                        label: Text(status?.enabled == true ? 'Change email' : 'Turn on'),
-                      ),
-                      if (status?.enabled == true)
-                        TextButton(
-                          key: const Key('shop-signin-turn-off'),
-                          onPressed: _changingSignin ? null : () => _turnOffSignin(credentials),
-                          child: const Text('Turn off'),
+                      if (status != null) ...[
+                        OutlinedButton.icon(
+                          key: const Key('shop-signin-turn-on'),
+                          onPressed: _changingSignin ? null : () => _setSigninEmail(credentials, status),
+                          icon: const Icon(Icons.mail_lock_outlined),
+                          label: Text(
+                            status.needsEmail
+                                ? 'Set the shop\'s email'
+                                : (status.emailConfirmed ? 'Change email' : 'Confirm or change email'),
+                          ),
                         ),
+                        if (!status.needsEmail && !status.enabled)
+                          FilledButton(
+                            key: const Key('shop-signin-switch-on'),
+                            onPressed: _changingSignin ? null : () => _switchSignin(credentials, on: true),
+                            child: const Text('Turn on'),
+                          ),
+                        if (status.enabled && !status.authenticator)
+                          TextButton(
+                            key: const Key('shop-signin-add-authenticator'),
+                            onPressed: _changingSignin ? null : () => _addSigninAuthenticator(credentials),
+                            child: const Text('Also ask for my authenticator'),
+                          ),
+                        if (status.enabled && status.authenticator)
+                          TextButton(
+                            key: const Key('shop-signin-remove-authenticator'),
+                            onPressed: _changingSignin ? null : () => _removeSigninAuthenticator(credentials),
+                            child: const Text('Stop asking for the authenticator'),
+                          ),
+                        if (status.enabled)
+                          TextButton(
+                            key: const Key('shop-signin-turn-off'),
+                            onPressed: _changingSignin ? null : () => _turnOffSignin(credentials),
+                            child: const Text('Turn off'),
+                          ),
+                      ],
                       if (status == null && error != null)
                         TextButton(
                           onPressed: () => setState(() => _signinStatus = null),
@@ -1810,60 +2015,3 @@ class _DeviceSyncScreenState extends ConsumerState<DeviceSyncScreen> {
   }
 }
 
-/// The email for "Sign in on new devices" (2.1.28). Owns its text controller, so it lives as long as the dialog does
-/// (including its closing animation).
-class _SigninEmailDialog extends StatefulWidget {
-  const _SigninEmailDialog({required this.initial});
-
-  final String initial;
-
-  @override
-  State<_SigninEmailDialog> createState() => _SigninEmailDialogState();
-}
-
-class _SigninEmailDialogState extends State<_SigninEmailDialog> {
-  late final TextEditingController _email = TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    _email.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Sign in on new devices'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'The email to sign in with on a new device. With it you will use the code from the authenticator '
-            'you use on this device - after your password, you are asked for it now.',
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('signin-setup-email'),
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            autocorrect: false,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'Email'),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('signin-setup-continue'),
-          onPressed: () => Navigator.of(context).pop(_email.text.trim()),
-          child: const Text('Continue'),
-        ),
-      ],
-    );
-  }
-}
