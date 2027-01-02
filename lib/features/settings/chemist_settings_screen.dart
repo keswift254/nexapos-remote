@@ -8,6 +8,7 @@ import '../../domain/services/category_service.dart';
 import '../../domain/services/chemist_pricing.dart';
 import '../../domain/services/chemist_settings.dart';
 import '../../domain/services/shop_sections.dart';
+import '../../domain/services/shop_settings_gate.dart';
 import '../categories/categories_screen.dart' show allCategoriesProvider;
 
 /// Settings > Chemist features (administrators): one switch for the whole shop. On, every till of the shop gets expiry
@@ -76,6 +77,16 @@ class _ChemistSettingsScreenState extends ConsumerState<ChemistSettingsScreen> {
       _saving = true;
       _error = null;
     });
+    // the shop's settings are changed on its main device only (the shop server refuses them from any other)
+    final refusal = await ref.read(shopSettingsGateProvider).refusal();
+    if (!mounted) return;
+    if (refusal != null) {
+      setState(() {
+        _saving = false;
+        _error = refusal;
+      });
+      return;
+    }
     final result = await saveChemistSettings(
       ref.read(businessSettingsServiceProvider),
       enabled: _enabled ?? false,

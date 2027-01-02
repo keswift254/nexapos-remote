@@ -7,25 +7,51 @@ import '../../core/secure_storage_provider.dart';
 import '../../data/payments/platform_onboarding_gateway.dart';
 import '../../data/payments/platform_http_client.dart';
 import '../entities/paystack_credentials.dart';
+import '../entities/user_role.dart';
 import 'paystack_credentials_service.dart';
 import 'sensitive_action_service.dart';
+import 'session_service.dart';
 
-/// Sign in on a new device with the shop's email and authenticator code (2.1.28). Owner, 2026-12-30: "instead of
-/// having to go to the main device and changing the transfer ... a login using email and authenticator code (on a new
-/// device) will transfer the data and you'll be asked if you want to change the primary device to that current one".
+/// Sign in on a new device with the shop's email (2.1.28). Owner, 2026-12-30: "instead of having to go to the main
+/// device and changing the transfer ... a login using email and authenticator code (on a new device) will transfer the
+/// data and you'll be asked if you want to change the primary device to that current one". ON BY DEFAULT since 2.1.30
+/// (owner, 2027-01-02), with a code emailed to the shop's email plus the administrator's authenticator code when the
+/// shop has one.
 ///
-///  - The shop's MAIN device turns it on once (Sync & Invites): an email address plus the authenticator key its
-///    administrator already uses (so there is no second authenticator entry), kept encrypted on the shop's server.
-///  - A NEW device signs in on the join screen with that email and a current code: it joins the shop like an invite
-///    code does and its data downloads. An installed app also gets a one-time grant (24 hours) to become the main
-///    device, kept here as the [ShopSigninOffer] until it is used or turned down.
+///  - THE SHOP'S EMAIL: a shop that paid starts with the email its license was bought with (the shop's server takes
+///    it when the main device asks). The others see a card on the main device's dashboard: an administrator enters an
+///    email with their password and confirms it with a code sent there. An administrator who has an authenticator on
+///    this device adds it at the same time, so signing in needs its code too.
+///  - A NEW device signs in on the join screen: the email, then the code emailed to it (and the authenticator code if
+///    the shop has one). It joins the shop like an invite code does and its data downloads. An installed app also gets
+///    a one-time grant (24 hours) to become the main device, kept here as the [ShopSigninOffer] until it is used or
+///    turned down.
 ///  - Once the data is here, the sign-in screen asks "Make this the main device?": yes makes it the main device, the
 ///    former main device leaves the shop (it goes back to the payments page), and the paid license is moved here with
 ///    the license restore (a code emailed to the license email).
 const shopSigninOfferKey = 'nexapos.shopSignin.primaryOffer';
 
-/// What turning sign-in on is approved as (password + authenticator code).
+/// What adding the administrator's authenticator to sign-in is approved as (password + authenticator code).
 const turnOnShopSigninAction = 'Turn on sign-in on new devices';
+
+/// Where "Later" on the dashboard's "set the shop's email" card is kept (when it was pressed).
+const shopSigninEmailLaterKey = 'nexapos.shopSignin.emailLater';
+
+/// How long "Later" hides the dashboard card.
+const shopSigninEmailLaterFor = Duration(hours: 24);
+
+/// An email address the shop's server takes.
+bool shopSigninEmailOk(String email) => RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email.trim()) && email.trim().length <= 190;
+
+/// A confirmation on its way: the email a code was sent to, and the administrator's authenticator key to add with it
+/// (held only until the code is typed in, never stored).
+class ShopSigninPendingEmail {
+  const ShopSigninPendingEmail({required this.email, required this.password, this.secret, this.minutes = 15});
+  final String email;
+  final String password;
+  final String? secret;
+  final int minutes;
+}
 
 /// The waiting "make this the main device?" question on a device that signed in to its shop.
 class ShopSigninOffer {
@@ -94,13 +120,106 @@ class ShopSigninService {
         .shopSigninStatus(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey);
   }
 
-  /// Turns it on with [email] and the authenticator key of the administrator who gave [approval] (which must have
-  /// asked for the authenticator code). A current code from that key goes along, which the server checks.
-  Future<ShopSigninStatus> turnOn({
+  /// Whether the signed-in administrator has an authenticator on this device (then it is added with the email).
+  Future<bool> hasAuthenticator() async {
+    final user = _ref.read(sessionProvider);
+    if (user == null) return false;
+    return _ref.read(sensitiveActionProvider).isEnrolled(user.id);
+  }
+
+  /// Step 1 of setting the shop's email: [password] (and, when the administrator has an authenticator here,
+  /// [authenticatorCode]) is checked on this device, then the shop's server checks the password again and emails a
+  /// code to [email].
+  Future<ShopSigninPendingEmail> startEmail({
     required String email,
-    required ActionApproval approval,
+    required String password,
+    String? authenticatorCode,
     PaystackCredentials? credentials,
   }) async {
+    final user = _ref.read(sessionProvider);
+    if (user == null || user.role != UserRole.admin) {
+      throw StateError('Sign in as an administrator first.');
+    }
+    email = email.trim().toLowerCase();
+    if (!shopSigninEmailOk(email)) throw StateError('Enter a valid email address.');
+    if (password.isEmpty) throw StateError('Enter your password.');
+    final sensitive = _ref.read(sensitiveActionProvider);
+    String? secret;
+    if (await sensitive.isEnrolled(user.id)) {
+      final approval = await sensitive.approve(
+        username: user.username,
+        password: password,
+        code: (authenticatorCode ?? '').replaceAll(RegExp(r'\s'), ''),
+        action: turnOnShopSigninAction,
+      );
+      secret = await sensitive.authenticatorSecretFor(approval);
+      await sensitive.consume(approval, turnOnShopSigninAction);
+    } else {
+      await sensitive.verifyPassword(user.username, password);
+    }
+    credentials = await _credentials(credentials);
+    final minutes = await _ref
+        .read(platformOnboardingGatewayProvider)
+        .startShopSigninEmail(
+          baseUrl: credentials.baseUrl,
+          apiKey: credentials.apiKey,
+          email: email,
+          userId: user.id,
+          password: password,
+        );
+    return ShopSigninPendingEmail(email: email, password: password, secret: secret, minutes: minutes);
+  }
+
+  /// Sends the code again (the administrator's password was checked for the first one).
+  Future<ShopSigninPendingEmail> resendEmail(ShopSigninPendingEmail pending, {PaystackCredentials? credentials}) async {
+    final user = _ref.read(sessionProvider);
+    if (user == null) throw StateError('Sign in as an administrator first.');
+    credentials = await _credentials(credentials);
+    final minutes = await _ref
+        .read(platformOnboardingGatewayProvider)
+        .startShopSigninEmail(
+          baseUrl: credentials.baseUrl,
+          apiKey: credentials.apiKey,
+          email: pending.email,
+          userId: user.id,
+          password: pending.password,
+        );
+    return ShopSigninPendingEmail(email: pending.email, password: pending.password, secret: pending.secret, minutes: minutes);
+  }
+
+  /// Step 2: the emailed [code] sets the email and turns sign-in on (with the administrator's authenticator, if any).
+  Future<ShopSigninStatus> confirmEmail(
+    ShopSigninPendingEmail pending,
+    String code, {
+    PaystackCredentials? credentials,
+  }) async {
+    code = code.replaceAll(RegExp(r'\s'), '');
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) throw StateError('Enter the 6-digit code from the email.');
+    credentials = await _credentials(credentials);
+    final secret = pending.secret;
+    final status = await _ref
+        .read(platformOnboardingGatewayProvider)
+        .confirmShopSigninEmail(
+          baseUrl: credentials.baseUrl,
+          apiKey: credentials.apiKey,
+          email: pending.email,
+          code: code,
+          secret: secret,
+          secretCode: secret == null ? null : _ref.read(sensitiveActionProvider).currentCode(secret),
+        );
+    await _ref.read(secureStorageProvider).delete(key: shopSigninEmailLaterKey);
+    return status;
+  }
+
+  /// Adds the authenticator of the administrator who gave [approval] (it must have asked for the authenticator code);
+  /// the shop's server checks [password] too.
+  Future<ShopSigninStatus> addAuthenticator({
+    required ActionApproval approval,
+    required String password,
+    PaystackCredentials? credentials,
+  }) async {
+    final user = _ref.read(sessionProvider);
+    if (user == null) throw StateError('Sign in as an administrator first.');
     final sensitive = _ref.read(sensitiveActionProvider);
     final secret = await sensitive.authenticatorSecretFor(approval);
     if (secret == null) {
@@ -110,21 +229,51 @@ class ShopSigninService {
     credentials = await _credentials(credentials);
     return _ref
         .read(platformOnboardingGatewayProvider)
-        .turnOnShopSignin(
+        .setShopSigninAuthenticator(
           baseUrl: credentials.baseUrl,
           apiKey: credentials.apiKey,
-          email: email.trim(),
+          userId: user.id,
+          password: password,
           secret: secret,
           code: sensitive.currentCode(secret),
         );
   }
 
-  Future<void> turnOff({PaystackCredentials? credentials}) async {
+  /// Signing in no longer needs the authenticator code ([password] is the administrator's, checked here and by the
+  /// shop's server).
+  Future<ShopSigninStatus> removeAuthenticator({required String password, PaystackCredentials? credentials}) async {
+    final user = _ref.read(sessionProvider);
+    if (user == null) throw StateError('Sign in as an administrator first.');
+    await _ref.read(sensitiveActionProvider).verifyPassword(user.username, password);
     credentials = await _credentials(credentials);
-    await _ref
+    return _ref
         .read(platformOnboardingGatewayProvider)
-        .turnOffShopSignin(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey);
+        .setShopSigninAuthenticator(
+          baseUrl: credentials.baseUrl,
+          apiKey: credentials.apiKey,
+          userId: user.id,
+          password: password,
+        );
   }
+
+  /// Off keeps the email (it is never switched on again by itself); on needs an email set.
+  Future<ShopSigninStatus> turn({required bool on, PaystackCredentials? credentials}) async {
+    credentials = await _credentials(credentials);
+    return _ref
+        .read(platformOnboardingGatewayProvider)
+        .switchShopSignin(baseUrl: credentials.baseUrl, apiKey: credentials.apiKey, on: on);
+  }
+
+  /// Whether the dashboard's "set the shop's email" card was put off (for [shopSigninEmailLaterFor]).
+  Future<bool> emailCardPutOff() async {
+    final raw = await _ref.read(secureStorageProvider).read(key: shopSigninEmailLaterKey);
+    final at = DateTime.tryParse(raw ?? '');
+    return at != null && _ref.read(clockProvider).now().isBefore(at.add(shopSigninEmailLaterFor));
+  }
+
+  Future<void> putOffEmailCard() => _ref
+      .read(secureStorageProvider)
+      .write(key: shopSigninEmailLaterKey, value: _ref.read(clockProvider).now().toUtc().toIso8601String());
 
   /// Keeps the grant a sign-in gave (nothing to keep for a web device, which gets none).
   Future<void> saveOffer(ShopSigninJoin join, String email) async {

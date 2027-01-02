@@ -14,6 +14,7 @@ import '../../domain/entities/paystack_credentials.dart';
 import '../../domain/entities/user_role.dart';
 import '../../domain/services/paystack_credentials_service.dart';
 import '../../domain/services/session_service.dart';
+import '../../domain/services/shop_settings_gate.dart';
 import '../licensing/free_trial.dart';
 import 'wifi_till_card.dart';
 
@@ -129,6 +130,7 @@ class _TillPhoneScreenState extends ConsumerState<TillPhoneScreen> {
   Future<void> _setUp({bool thisPhone = false}) async {
     final user = ref.read(sessionProvider);
     if (user == null) return;
+    if (!await _mainDevice() || !mounted) return;
     final answer = await showDialog<({String label, String password})>(
       context: context,
       builder: (_) => const _SetUpDialog(),
@@ -176,11 +178,30 @@ class _TillPhoneScreenState extends ConsumerState<TillPhoneScreen> {
     _say('$what copied.');
   }
 
+  /// Till phones are set up and removed on the shop's main device only (security check 2026-12-30): asked before the
+  /// password, so a joined device says where to do it instead of taking a password the shop server would refuse anyway.
+  Future<bool> _mainDevice() async {
+    setState(() => _busy = true);
+    final String? refusal;
+    try {
+      refusal = await ref.read(shopSettingsGateProvider).tillPhoneRefusal();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return false;
+    if (refusal != null) {
+      _say(refusal);
+      return false;
+    }
+    return true;
+  }
+
   // ---- remove a phone -----------------------------------------------------------------------------------------------------
 
   Future<void> _remove(TillPhone phone) async {
     final user = ref.read(sessionProvider);
     if (user == null) return;
+    if (!await _mainDevice() || !mounted) return;
     final password = await showDialog<String>(
       context: context,
       builder: (_) => _RemoveDialog(label: phone.label),

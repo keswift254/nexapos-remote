@@ -14,10 +14,12 @@ import 'package:nexapos_mobile/data/repositories/category_repository_impl.dart';
 import 'package:nexapos_mobile/data/repositories/product_repository_impl.dart';
 import 'package:nexapos_mobile/data/repositories/user_repository_impl.dart';
 import 'package:nexapos_mobile/domain/entities/category.dart';
+import 'package:nexapos_mobile/domain/entities/paystack_credentials.dart';
 import 'package:nexapos_mobile/domain/entities/product.dart';
 import 'package:nexapos_mobile/domain/entities/user.dart';
 import 'package:nexapos_mobile/domain/entities/user_role.dart';
 import 'package:nexapos_mobile/domain/services/auth_service.dart';
+import 'package:nexapos_mobile/domain/services/paystack_credentials_service.dart';
 import 'package:nexapos_mobile/domain/services/session_service.dart';
 import 'package:nexapos_mobile/domain/services/stock_service.dart';
 import 'package:nexapos_mobile/features/dashboard/dashboard_screen.dart' show expiryAlertProvider;
@@ -30,6 +32,17 @@ import 'package:nexapos_mobile/features/settings/chemist_settings_screen.dart';
 
 /// Chemist features (1.0.100) screens on a real (in-memory) database: the switch in Settings, the Expiring soon list
 /// with its write-off, and the product form and Adjust stock with their chemist fields - shown only while the switch is on.
+/// This device is in no shop, so the settings screens save without asking a shop server (2.1.29: a joined device asks
+/// the server whether it is the main device first - see shop_settings_main_device_test.dart).
+class _NoShopConnection implements PaystackCredentialsService {
+  @override
+  Future<PaystackCredentials> load() async =>
+      const PaystackCredentials(baseUrl: '', apiKey: '', currency: 'KES', defaultEmail: '');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Session extends SessionNotifier {
   _Session(this.user);
   final User user;
@@ -81,6 +94,7 @@ void main() {
       sessionProvider.overrideWith(() => _Session(owner)),
       appDatabaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(clock),
+      paystackCredentialsServiceProvider.overrideWithValue(_NoShopConnection()),
     ]);
     addTearDown(container.dispose);
   }
